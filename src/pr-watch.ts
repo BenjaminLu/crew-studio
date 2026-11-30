@@ -59,6 +59,10 @@ export class HttpError extends Error { constructor(public status: number, public
 const enc = encodeURIComponent;
 const repoPath = (repo: string) => { if (!R.repoOk(repo)) throw new Error("invalid repository"); const [o, r] = repo.split("/"); return `/repos/${o}/${r}`; };
 const SHA = /^[0-9a-f]{7,40}$/i;
+/** GET path of a compare that answers only whether `a` is in `b`: its second page of one commit carries the status
+ *  without the changed files, which the first page always holds (up to 300 patches: over the 1 MB Studio reads between
+ *  commits far apart, so a containment that only needs the status would read as unknown). */
+const comparePath = (repo: string, a: string, b: string) => `${repoPath(repo)}/compare/${a}...${b}?per_page=1&page=2`;
 
 /** GET answers kept with their ETag: a later identical GET asks If-None-Match, and a 304 (which GitHub does not count
  *  against the rate limit) reuses the kept answer. Bounded; dropped when the token changes. */
@@ -493,7 +497,7 @@ export function createPrWatch(d: PrWatchDeps) {
       } catch (e) { if (e instanceof RateLimited || e instanceof OverBudget) throw e; return null; } });
     const contains = (repo: string, head: string, deployed: string) => once(compareCache, `${repo}|${head}|${deployed}`.toLowerCase(), async () => {
       if (!SHA.test(head) || !SHA.test(deployed)) return null; if (head.toLowerCase().startsWith(deployed.toLowerCase()) || deployed.toLowerCase().startsWith(head.toLowerCase())) return true;
-      try { const c = await g.get(`${repoPath(repo)}/compare/${head}...${deployed}`); return c?.status === "ahead" || c?.status === "identical"; } catch (e) { if (e instanceof RateLimited || e instanceof OverBudget) throw e; return null; } });
+      try { const c = await g.get(comparePath(repo, head, deployed)); return c?.status === "ahead" || c?.status === "identical"; } catch (e) { if (e instanceof RateLimited || e instanceof OverBudget) throw e; return null; } });
     const latestDeploy = (repo: string, q: string) => once(deployCache, `${repo}|${q}`.toLowerCase(), async () => { const l = await g.get(`${repoPath(repo)}/deployments?${q}&per_page=5`); return Array.isArray(l) ? l[0] ?? null : null; });
     // the newest of a query's last five deployments whose latest status is success (or active): its commit
     const successfulCache = new Map<string, Promise<string | null>>();
@@ -1568,7 +1572,7 @@ export function createPrWatch(d: PrWatchDeps) {
     const fileOf = (repo: string, path: string, ref: string | undefined) => once(fileCache, `${repo}|${path}|${ref ?? ""}`, async () => { try { const j = await g.get(`${repoPath(repo)}/contents/${path.split("/").map(enc).join("/")}${ref ? `?ref=${enc(ref)}` : ""}`);
       return j?.type === "file" && j.encoding === "base64" && typeof j.content === "string" && Number(j.size) <= 200_000 ? Buffer.from(j.content, "base64").toString("utf8") : null; } catch (e) { if (e instanceof RateLimited || e instanceof OverBudget) throw e; return null; } });
     const has_ = (repo: string, commit: string, tip: string) => once(cmpCache, `${repo}|${commit}|${tip}`.toLowerCase(), async () => { if (commit.toLowerCase() === tip.toLowerCase()) return true;
-      try { const c = await g.get(`${repoPath(repo)}/compare/${commit}...${tip}`); return c?.status === "ahead" || c?.status === "identical"; } catch (e) { if (e instanceof RateLimited || e instanceof OverBudget) throw e; return null; } });
+      try { const c = await g.get(comparePath(repo, commit, tip)); return c?.status === "ahead" || c?.status === "identical"; } catch (e) { if (e instanceof RateLimited || e instanceof OverBudget) throw e; return null; } });
     // CI on a tag's commit: green when nothing failed and nothing still runs (no CI at all reads "none")
     const ciOf = (repo: string, sha: string) => once(ciCache, `${repo}|${sha}`.toLowerCase(), async () => {
       const runs = (await g.get(`${repoPath(repo)}/commits/${sha}/check-runs?per_page=100`))?.check_runs ?? [], st = await g.get(`${repoPath(repo)}/commits/${sha}/status`);

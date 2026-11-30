@@ -276,7 +276,8 @@ A merged pull request stays on the page until it runs in production. Two more ta
   default is `develop`) sets a production environment detected by "branch" on that branch, or those rows are left out.
 - **Environments**: the same settings as the open rows (or the repository's own GitHub environments), read against the
   **merge commit** (squash or merge), never the old head: an environment has the pull request when the commit it runs
-  contains the merge commit (`compare`). A GitHub Deployment environment: its newest successful deployment of the last
+  contains the merge commit (`compare`, read at its second page of one commit: the status without the changed files, which
+  the first page carries and which pass the 1 MB Studio reads between commits far apart). A GitHub Deployment environment: its newest successful deployment of the last
   five; a check run: on the merge commit; a branch deployment and an image tag in a file: as for the open rows.
 - **State**: merged → each pre-production environment → in production. A row waits on the environment after the
   furthest one that has it (the first when none does). In every production environment it moves to "Live", from the
