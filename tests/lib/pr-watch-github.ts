@@ -232,7 +232,10 @@ export function prWatchGitHub(data = fixtureData()) {
     if ((k = /^\/deployments\/(\d+)\/statuses$/.exec(rest))) { const d = data.deployments.find((x) => x.id === Number(k![1])); return d ? json([{ state: d.state }]) : nf(); }
     if ((k = /^\/compare\/([0-9a-f]{7,40})\.\.\.([0-9a-f]{7,40})$/.exec(rest))) { const [a, b] = [k[1], k[2]];
       const full = (s: string) => data.prs.map(data.head).find((h) => h.startsWith(s)) ?? Object.keys(data.contains).find((h) => h.startsWith(s)) ?? s;
-      const A = full(a), B = full(b); return json({ status: A === B ? "identical" : (data.contains[B] ?? []).includes(A) ? "ahead" : "diverged" }); }
+      const A = full(a), B = full(b), status = A === B ? "identical" : (data.contains[B] ?? []).includes(A) ? "ahead" : "diverged";
+      // as GitHub: the first page carries the changed files (up to 300 patches, over 1 MB between distant commits), a
+      // later page only the commits; the status is on every page
+      return json(q.get("page") === "2" ? { status, files: [] } : { status, files: Array.from({ length: 300 }, (_, i) => ({ filename: `f${i}.go`, patch: "+".repeat(4000) })) }); }
     unknown.push(`${method} ${p}`); return nf();
   }
   return { knobs, get notModified() { return notModified; }, origin: `http://127.0.0.1:${server.port}`, calls, unknown, data, setRateLimited: (v: boolean) => { rateLimited = v; }, stop: () => server.stop(true) };
