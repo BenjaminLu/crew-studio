@@ -12,6 +12,7 @@ import { checkedTempDir } from "./lib/git-hygiene.mjs";
 import { freePort, waitUp } from "./boot.mjs";
 import { Skills } from "../src/skills";
 import { SkillPackages } from "../src/skillpkg/index";
+import { resolveBin } from "../src/skillpkg/recipes";
 import { skillFolder, startRegistry } from "./lib/skill-fixtures";
 import { pidAlive } from "../src/parent-watch";
 const { ok, end } = suite("skill-prepare-shutdown");
@@ -70,6 +71,22 @@ try {
       ok(removed, "the data folder is removed in one go"); }
     finally { if (app.exitCode === null && app.signalCode === null) { app.kill("SIGTERM"); await exited; } }
   }
+  // ---------- every step takes the abort: a Homebrew install (not sandboxed, not roundExec) ends with Studio ----------
+  { const prefix = join(root, "brew"), bin = join(prefix, "bin"), data = join(root, "brew-data"); mkdirSync(bin, { recursive: true }); mkdirSync(data, { recursive: true });
+    writeFileSync(join(bin, "brew"), `#!/bin/sh\necho $$ > '${join(root, "brew.pid")}'\nexec /bin/sleep 120\n`, { mode: 0o755 });
+    const stop = new AbortController(), t0 = Date.now();
+    const got = resolveBin("fakebin", { dataDir: data, path: "/nonexistent", brew: join(bin, "brew"), recipes: [{ id: "fakebin", version: "1", bins: { fakebin: "bin/fakebin" }, sources: [], brew: "fakebin" }], signal: stop.signal });
+    ok(await until(() => existsSync(join(root, "brew.pid")), 5000), "the brew install is running");
+    stop.abort(); const r = await got, took = Date.now() - t0, bp = Number(readFileSync(join(root, "brew.pid"), "utf8").trim());
+    ok(took < 5000 && r.state === "missing" && /stopped with Studio/.test(r.reason?.en ?? ""), "Studio's stop ends a brew install at once and says so", JSON.stringify([took, r]));
+    ok(await until(() => !pidAlive(bp), 3000), "and the brew process is gone", String(bp)); }
+  // ---------- stop() is bounded: a prepare that never ends does not hold Studio's shutdown ----------
+  { const data = join(root, "cap", "data"); mkdirSync(data, { recursive: true });
+    const skills = new Skills(data, { list: () => [], get: () => null, sourceSkill: () => null } as any);
+    const pk = new SkillPackages({ dataDir: data, skills, brew: false, uv: false });
+    (pk as any).running.set("stuck@v1", new Promise(() => {}));
+    const t0 = Date.now(); await pk.stop(300); const took = Date.now() - t0;
+    ok(took >= 250 && took < 2000, "stop() with a prepare that never settles returns at its bound", `${took} ms`); }
 } catch (e) {
   ok(false, String((e as any)?.stack ?? e));
 } finally { fx.stop(); rmSync(root, { recursive: true, force: true }); }

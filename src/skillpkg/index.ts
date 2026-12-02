@@ -123,11 +123,14 @@ export class SkillPackages {
   /**
    * Studio's stop (src/server.ts shutdown): abort every prepare in flight and wait until each has ended, its sandboxed
    * children killed and its partial env and cache removed, so nothing writes under data/envs once Studio has exited.
-   * A prepare runs detached in its own process group (roundExec), so it would otherwise outlive Studio.
+   * A prepare runs detached in its own process group (roundExec), so it would otherwise outlive Studio. Every step takes
+   * the abort; the wait is still bounded (capMs), so a step that does not end never holds Studio's shutdown.
    */
-  async stop(): Promise<void> {
+  async stop(capMs = 10_000): Promise<void> {
     this.stopping.abort();
-    await Promise.allSettled([...this.running.values()]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([Promise.allSettled([...this.running.values()]), new Promise<void>((r) => { timer = setTimeout(r, capMs); })]);
+    clearTimeout(timer);
   }
   gc(keepNewerThanMs = 0) { return gcEnvs(this.o.dataDir, this.o.inUse?.() ?? new Set(), keepNewerThanMs); }
   /** A short readiness line for the Crew page, the viewer and Firstmate (en and zh-TW). */
