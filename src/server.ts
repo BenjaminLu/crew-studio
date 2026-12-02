@@ -77,6 +77,7 @@ import { createImprove } from "./improve";
 import { createChanges } from "./changes";
 import { createProjectOverview } from "./project-overview";
 import { createPrWatch, FOLLOW_WORKFLOW } from "./pr-watch";
+import { modelJudge } from "./pr-watch-missed";
 import { FocusStore, readReport } from "./observe/focus";
 import { FOLLOW_BRANCHES } from "./pr-watch-follow";
 import { createM7 } from "./m7";
@@ -214,7 +215,8 @@ gh.onChange = s => send("github", s);
 // Pull requests (#/prs, docs/units/pr-watch.md): every pull request the captain is on, read on the shared poller under its own key
 // Studio's own event log (data/events.jsonl): read by the retro; pull requests write their go-live signals to it
 const studioLog = new StudioLog(join(DATA, "events.jsonl"));
-const prWatch = createPrWatch({ dataDir: DATA, poller: githubPoller, notify: (t, d) => send(t, d), log: studioLog });
+// "may be missed" verdicts through Studio's own model path (the provider the captain chose); both are read when a judge runs
+const prWatch = createPrWatch({ dataDir: DATA, poller: githubPoller, notify: (t, d) => send(t, d), log: studioLog, judge: modelJudge(() => agents, () => pickProvider()) });
 // what the captain is looking at, in memory only (src/observe/focus.ts): the board reports it, studio_now reads it
 const focus = new FocusStore(DATA);
 setInterval(() => send("ping", Date.now()), 20_000);
