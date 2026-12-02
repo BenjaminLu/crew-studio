@@ -6,6 +6,7 @@
 //   POST /api/prs/watch {url}      a github.com repository or pull request address; POST /api/prs/unwatch {repo}|{pr}
 //   POST /api/prs/restore {pr?}    bring excluded pull requests back
 //   POST /api/prs/ship/mark {prs}  mark merged pull requests as in production by hand; POST /api/prs/ship/undo {pr} takes one back
+//   POST /api/prs/missed/ok {pr,service}  a service a release may have missed is not needed; POST /api/prs/missed/undo takes it back
 //   POST /api/prs/settings         which pull requests, evidence sources, required reviewers, environments, groups
 //   POST /api/prs/order {order}    the captain's order; POST /api/prs/deps {pr,on}; POST /api/prs/group {pr,group}
 //   POST /api/prs/accept           take the proposal (order and dependencies) as Studio's record
@@ -35,6 +36,7 @@ import * as Rel from "./pr-watch-release";
 import * as F from "./pr-watch-follow";
 import * as S from "./pr-watch-slack";
 import * as Env from "./pr-watch-envs";
+import * as M from "./pr-watch-missed";
 import type { StudioLog } from "./rawlog";
 import { oneLine, PR_SIGNALS, RetroStore, shipEvents, signal, type ShipEvent, type ShipMark } from "./retro-signals";
 
@@ -144,6 +146,9 @@ export type State = { schema: 1; settings: Settings; watch: { repos: string[]; p
   /** merged pull requests the captain marked as in production by hand (key: the id in lower case), for teams whose
    *  production version Studio cannot read; dropped when the environments confirm production. Absent in older files. */
   manual?: Record<string, { id: string; at: string }>;
+  /** services the captain marked "not needed" on a merged pull request's "may be missed" line (key: "<id>|<service>" in
+   *  lower case), with undo; dropped with the pull request. Absent in older files. */
+  missedOk?: Record<string, { id: string; service: string; at: string }>;
   /** what Studio last wrote to its event log for each followed merged pull request (key: the id in lower case): the merge,
    *  and each environment's state, so a restart writes no event twice. Dropped with the pull request when it is retired. */
   emitted?: Record<string, ShipMark>;
@@ -178,7 +183,13 @@ export type RawRow = {
 export type MergedRow = { id: string; repo: string; number: number; url: string; title: string; author: string; single: boolean; base: string; mergedAt: string; mergeSha: string;
   envs: { name: string; on: boolean | null; production: boolean; auto?: boolean; pods?: R.EnvPod[] }[]; deps: string[]; body: string; partial: string[];
   /** what it asks for before it goes live (src/pr-watch-release.ts), each with the address it came from */
-  ops: Rel.Op[] };
+  ops: Rel.Op[];
+  /** services a release may have missed (src/pr-watch-missed.ts): per environment a release partly rolled out, and per
+   *  open deploy pull request of the config repository that would leave some behind; with the bounded diff the judge reads */
+  missed?: Missed };
+export type Missed = { envs: { env: string; candidates: M.Candidate[]; unanalysed: M.Unanalysed[] }[];
+  deploys: { pr: string; url: string; env: string; sets: { service: string; tag: string }[]; candidates: M.Candidate[]; unanalysed: M.Unanalysed[] }[];
+  diff: { path: string; patch: string | null }[] };
 export type Snapshot = { schema: 1; at: string | null; me: string | null; rows: RawRow[]; errors: { target: string; en: string; tw: string }[]; single: Record<string, string>;
   depState: Record<string, string>; proposal: { deps: R.Signal[]; hints: R.Hint[] }; changed: Record<string, { at: string; what: Change[] }>; finger: Record<string, any>;
   /** each row's head and when Studio first saw it: a comment that names no commit covers a head seen before it */
@@ -255,7 +266,9 @@ export function cleanSettings(v: any): Settings {
 
 export type PrWatchDeps = { dataDir: string; poller: GitHubPoller; notify?: (type: string, data: unknown) => void; now?: () => number;
   /** Studio's event log: the go-live signals (pr_merged, pr_live, pr_live_partial, pr_drift), the captain's ship marks and incidents */ log?: StudioLog;
-  /** tests lower the caps; production uses MAX_ROWS, MAX_MERGED, READ_BUDGET, DISCOVER_BUDGET and DISCOVER_FILES */ limits?: { rows?: number; reads?: number; autoReads?: number; merged?: number; discoverReads?: number; discoverFiles?: number; discoverDirs?: number } };
+  /** tests lower the caps; production uses MAX_ROWS, MAX_MERGED, READ_BUDGET, DISCOVER_BUDGET and DISCOVER_FILES */ limits?: { rows?: number; reads?: number; autoReads?: number; merged?: number; discoverReads?: number; discoverFiles?: number; discoverDirs?: number; missedReads?: number; judges?: number };
+  /** the model that judges a service a release may have missed (src/pr-watch-missed.ts modelJudge: Studio's own model
+   *  path); without it the candidates are shown with their evidence and no verdict */ judge?: M.JudgeFn };
 /** the cap on reads for a repository's own environments was reached (they are for show: never fails a refresh) */
 class OverAuto extends Error {}
 
@@ -296,6 +309,14 @@ export function createPrWatch(d: PrWatchDeps) {
   // the proposal is derived from the rows' saved facts: rebuild it on load, so one saved by an older Studio (which proposed
   // every body mention as a dependency) never shows or gets accepted; the captain's own dependencies are in state.json
   if (snap.rows?.length && snap.rows.every((r) => r.facts)) { try { snap.proposal = R.signals(snap.rows.map((r) => r.facts)); } catch { snap.proposal = { deps: [], hints: [] }; } }
+  // what the "may be missed" analysis keeps across refreshes (src/pr-watch-missed.ts): each entry's analysis at a merge
+  // commit (the commit fixes the code and the diff), each config commit's changed lines (a commit never changes), and
+  // each verdict by (merge commit, service, service tag, config file sha). <data>/pr-watch/missed.json, 0600, bounded.
+  const missedFile = join(dir, "missed.json");
+  type MissedStore = { analysis: Record<string, M.Analysis>; commits: Record<string, M.ConfigCommit>; verdicts: Record<string, M.Verdict> };
+  const missedStore: MissedStore = read(missedFile, () => ({ analysis: {}, commits: {}, verdicts: {} }));
+  const keepLast = <T>(o: Record<string, T>, n: number) => { const k = Object.keys(o); for (const x of k.slice(0, Math.max(0, k.length - n))) delete o[x]; };
+  const saveMissed = () => { keepLast(missedStore.analysis, 400); keepLast(missedStore.commits, 3000); keepLast(missedStore.verdicts, 800); write(missedFile, missedStore); };
   const etags = new EtagCache(); let etagToken = "";
   let version = 0, ranVersion = -1; // the state a refresh reads: a change while one runs asks for another
   const save = () => { version++; write(stateFile, state); };
@@ -333,7 +354,7 @@ export function createPrWatch(d: PrWatchDeps) {
       // the watch list may have changed while GitHub answered: what was removed meanwhile stays removed
       const w = state.watch, watched = (r: { id: string; repo: string; single: boolean }) => r.single ? has(w.prs, r.id) : has(w.repos, r.repo) && !has(w.excluded, r.id);
       next.rows = next.rows.filter(watched); next.merged = (next.merged ?? []).filter(watched);
-      snap = next; write(snapFile, snap); followShipped(next); queueMicrotask(() => { void followUp().catch(() => {}); }); live.error = null; live.backoffUntil = null; live.failures = 0;
+      snap = next; write(snapFile, snap); followShipped(next); queueMicrotask(() => { void followUp().catch(() => {}); void judgeNew().catch(() => {}); }); live.error = null; live.backoffUntil = null; live.failures = 0;
     } catch (e: any) {
       if (signal.aborted) return;
       live.failures++; live.backoffUntil = new Date(now() + Math.min(15 * 60_000, interval() * 2 ** Math.min(live.failures, 20))).toISOString();
@@ -370,6 +391,7 @@ export function createPrWatch(d: PrWatchDeps) {
     // a record whose pull request is no longer followed at all (shipped dropped it) goes too
     for (const k of Object.keys(emitted)) if (!state.shipped[k] && !(sn.merged ?? []).some((r) => r.id.toLowerCase() === k)) { delete emitted[k]; changed = true; }
     for (const k of Object.keys(manual)) if (!state.shipped[k]) { delete manual[k]; changed = true; } // dropped or no longer followed
+    for (const [k, v] of Object.entries(state.missedOk ?? {})) if (!state.shipped[v.id.toLowerCase()]) { delete state.missedOk![k]; changed = true; }
     const keys = Object.keys(emitted); if (keys.length > 2000) { for (const k of keys.slice(0, keys.length - 2000)) delete emitted[k]; changed = true; }
     // the record first, then the events: a crash between the two loses an event, never writes one twice
     if (changed) write(stateFile, state);
@@ -648,6 +670,99 @@ export function createPrWatch(d: PrWatchDeps) {
     rows.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id));
     out.rows = rows;
     out.proposal = R.signals(rows.map((r) => r.facts));
+    // ---------- a service a release may have missed (docs/units/pr-watch.md "A service a release may have missed") ----------
+    // Only an environment read from several manifests, only a service that does not run the merge while another one does
+    // (or an open deploy pull request would make another run it), and only a service whose entry reaches a symbol the
+    // merge changed is a candidate. Reads within their own cap a refresh; an analysis of an entry at a merge commit and a
+    // config commit's lines are kept across refreshes, so a refresh after the first reads little more than the commit lists.
+    let missedReads = 0, missedDirty = false; const MISSED_READS = d.limits?.missedReads ?? 200;
+    class OverMissed extends Error {}
+    const mget = (path: string) => { if (++missedReads > MISSED_READS) throw new OverMissed(); return g.get(path); };
+    const hard = (e: unknown) => e instanceof RateLimited || e instanceof OverBudget || (e as any)?.name === "AbortError";
+    const treeCache = new Map<string, Promise<Set<string> | "big" | null>>(), srcCache = new Map<string, Promise<string | null>>(), commitList = new Map<string, Promise<string[] | null>>();
+    const treeOf = (repo: string, sha: string) => once(treeCache, `${repo}|${sha}`.toLowerCase(), async (): Promise<Set<string> | "big" | null> => {
+      try { const j = await mget(`${repoPath(repo)}/git/trees/${sha}?recursive=1`); if (j?.truncated) return "big";
+        return new Set((Array.isArray(j?.tree) ? j.tree : []).filter((x: any) => x?.type === "blob" && typeof x.path === "string").map((x: any) => String(x.path)).slice(0, 60_000)); }
+      catch (e) { if (hard(e) || e instanceof OverMissed) throw e; return e instanceof GitHubTooLarge ? "big" : null; } });
+    const srcOf = (repo: string, sha: string, path: string) => once(srcCache, `${repo}|${sha}|${path}`.toLowerCase(), async () => {
+      try { const j = await mget(`${repoPath(repo)}/contents/${path.split("/").map(enc).join("/")}?ref=${sha}`);
+        return j?.type === "file" && j.encoding === "base64" && typeof j.content === "string" && Number(j.size) <= 200_000 ? Buffer.from(j.content, "base64").toString("utf8") : null; }
+      catch (e) { if (hard(e) || e instanceof OverMissed) throw e; return null; } });
+    // the config commits that touched a manifest (newest 30), each read once ever for its changed lines
+    const commitsOf = async (f: R.EnvFile): Promise<M.ConfigCommit[] | null> => {
+      const shas = await once(commitList, `${f.repository}|${f.path}|${f.ref ?? ""}`.toLowerCase(), async () => {
+        try { const l = await mget(`${repoPath(f.repository)}/commits?path=${f.path.split("/").map(enc).join("/")}&per_page=30${f.ref ? `&sha=${enc(f.ref)}` : ""}`); return (Array.isArray(l) ? l : []).map((c: any) => String(c?.sha ?? "")).filter((x: string) => SHA.test(x)); }
+        catch (e) { if (hard(e) || e instanceof OverMissed) throw e; return null; } });
+      if (!shas) return null; const out: M.ConfigCommit[] = [];
+      for (const c of shas) { const k = `${f.repository}@${c}`.toLowerCase(); let got = missedStore.commits[k];
+        if (!got) { try { const j = await mget(`${repoPath(f.repository)}/commits/${c}`); got = M.commitFiles(j?.files); missedStore.commits[k] = got; missedDirty = true; }
+          catch (e) { if (hard(e)) throw e; if (e instanceof OverMissed) break; continue; } }
+        out.push(got); }
+      return out; };
+    const notRead = (en: string, tw: string): M.L => ({ en, tw });
+    /** one lagging service of a merged row: its candidate (with the deterministic evidence), why it could not be analysed, or null (no reachable change: skew only) */
+    const missedOne = async (repo: string, mergeSha: string, changed: { filename: string; patch: string | null }[], env: string, f: R.EnvFile, pod: R.EnvPod, released: { service: string; f: R.EnvFile }[]): Promise<{ c: M.Candidate } | { u: M.Unanalysed } | null> => {
+      const unan = (why: M.L) => ({ u: { env, service: pod.service, path: f.path, tag: pod.tag, why } });
+      try {
+        const text = await contents(f.repository, f.path, f.ref ?? null); if (text == null) return unan(notRead("its manifest could not be read", "讀不到它的 manifest"));
+        const cmd = M.commandOf(text), key = `${repo}|${mergeSha}|${cmd.argv.join("\u0000")}`.toLowerCase();
+        let an = missedStore.analysis[key];
+        if (!an) {
+          // no command or args: nothing to map, so no file list to read
+          const tree = cmd.argv.length ? await treeOf(repo, mergeSha) : new Set<string>();
+          if (tree === "big" || tree === null) return unan(tree === "big" ? notRead("the merge commit's file list is too large for one read", "merge commit 的檔案清單太大，一次讀不完") : notRead("the merge commit's file list could not be read", "讀不到 merge commit 的檔案清單"));
+          const entry = M.entryOf(cmd.argv, tree);
+          const code = changed.filter((x) => /\.(?:go|(?:c|m)?[jt]sx?)$/i.test(x.filename)).slice(0, 30);
+          const ch: M.ChangedFile[] = []; for (const x of code) ch.push({ path: x.filename, patch: x.patch, text: entry.source ? await srcOf(repo, mergeSha, x.filename) : null });
+          an = await M.analyse({ entry, tree, changed: ch, read: (p) => srcOf(repo, mergeSha, p) });
+          missedStore.analysis[key] = an; missedDirty = true; }
+        // no reachable change: version skew only, never shown; not analysed (no entry, another language): said so
+        if (!an.reach.length) return an.why ? unan(an.why) : null;
+        const commits = await commitsOf(f), configSha = M.blobSha(text);
+        return { c: { env, service: pod.service, repository: f.repository, path: f.path, tag: pod.tag, configSha, entry: an.entry, reach: an.reach, envRefs: cmd.env.slice(0, 20),
+          coRelease: commits ? M.coRelease(commits, { path: f.path, template: f.template }, released.map((x) => ({ service: x.service, path: x.f.path, template: x.f.template }))) : [],
+          released: released.map((x) => x.service), key: `${mergeSha}|${pod.service}|${pod.tag ?? ""}|${configSha}`.toLowerCase() } };
+      } catch (e) { if (hard(e)) throw e; if (e instanceof OverMissed) return unan(notRead(`not analysed this refresh: the ${MISSED_READS} reads it may take were used`, `這次刷新沒分析：可用的 ${MISSED_READS} 次讀取已用完`)); return unan(notRead("the analysis failed", "分析失敗")); }
+    };
+    // open pull requests of a config repository with the lines they add per file: a deploy pull request in review
+    const cfgPulls = new Map<string, Promise<{ number: number; files: Record<string, string[]> }[]>>();
+    const deployPulls = (cfg: string) => once(cfgPulls, cfg.toLowerCase(), async () => {
+      try { const l = await mget(`${repoPath(cfg)}/pulls?state=open&per_page=30`), out: { number: number; files: Record<string, string[]> }[] = [];
+        for (const p of (Array.isArray(l) ? l : []).slice(0, 10)) { if (!Number.isSafeInteger(p?.number)) continue; out.push({ number: Number(p.number), files: M.commitFiles(await mget(`${repoPath(cfg)}/pulls/${p.number}/files?per_page=100`)).files }); }
+        return out; }
+      catch (e) { if (hard(e) || e instanceof OverMissed) throw e; return []; } });
+    /** a merged row's "may be missed": each environment of several manifests where some service runs the merge and others
+     *  do not, and each open deploy pull request that would make some run it and leave others behind */
+    const missedOf = async (repo: string, mergeSha: string, envs: MergedRow["envs"], changed: { filename: string; patch: string | null }[]): Promise<Missed | undefined> => {
+      if (!SHA.test(mergeSha)) return undefined;
+      const out: Missed = { envs: [], deploys: [], diff: [] };
+      const multi = R.envsFor(s.settings.environments, repo).filter((e) => e.detect.kind === "files" && R.filesOf(e.detect).length > 1);
+      for (const e of multi) { const shown = envs.find((x) => x.name === e.name); if (!shown?.pods) continue;
+        const files = R.filesOf(e.detect), pair = (p: R.EnvPod) => files.find((f) => f.repository === p.repository && f.path === p.path)!;
+        // a release partly rolled out: some service runs the merge, another does not
+        if (shown.pods.some((p) => p.on === true) && shown.pods.some((p) => p.on === false)) {
+          const released = shown.pods.filter((p) => p.on === true).map((p) => ({ service: p.service, f: pair(p) })), part = { env: e.name, candidates: [] as M.Candidate[], unanalysed: [] as M.Unanalysed[] };
+          for (const p of shown.pods.filter((x) => x.on === false)) { const r = await missedOne(repo, mergeSha, changed, e.name, pair(p), p, released); if (r && "c" in r) part.candidates.push(r.c); else if (r) part.unanalysed.push(r.u); }
+          if (part.candidates.length || part.unanalysed.length) out.envs.push(part); }
+        // preventive: an open pull request of the config repository that edits a manifest of this environment
+        if (!shown.pods.some((p) => p.on === false)) continue;
+        for (const cfg of [...new Set(files.map((f) => f.repository.toLowerCase()))]) {
+          let pulls: { number: number; files: Record<string, string[]> }[];
+          try { pulls = await deployPulls(files.find((f) => f.repository.toLowerCase() === cfg)!.repository); } catch (err) { if (hard(err)) throw err; continue; }
+          for (const pr of pulls) { const sets: { service: string; tag: string; pod: R.EnvPod; on: boolean | null }[] = [];
+            for (const p of shown.pods) { const f = pair(p); if (f.repository.toLowerCase() !== cfg) continue; const tag = (pr.files[f.path] ?? []).map((l) => R.tagOf(l, f.template)).find(Boolean); if (!tag) continue;
+              const sha = R.commitOfTag(tag) ?? await tagSha(repo, tag); sets.push({ service: p.service, tag, pod: p, on: sha ? await contains(repo, mergeSha, sha) : null }); }
+            // it releases this merge when it makes a service that does not run it now run it
+            if (!sets.some((x) => x.on === true && x.pod.on !== true)) continue;
+            const released = [...shown.pods.filter((p) => p.on === true && !sets.some((x) => x.pod === p)), ...sets.filter((x) => x.on === true).map((x) => x.pod)].map((p) => ({ service: p.service, f: pair(p) }));
+            const dep = { pr: R.prId(files.find((f) => f.repository.toLowerCase() === cfg)!.repository, pr.number), url: `https://github.com/${files.find((f) => f.repository.toLowerCase() === cfg)!.repository}/pull/${pr.number}`, env: e.name, sets: sets.map((x) => ({ service: x.service, tag: x.tag })), candidates: [] as M.Candidate[], unanalysed: [] as M.Unanalysed[] };
+            for (const p of shown.pods.filter((x) => x.on === false && !sets.some((y) => y.pod === x && y.on === true))) { const r = await missedOne(repo, mergeSha, changed, e.name, pair(p), p, released); if (r && "c" in r) dep.candidates.push(r.c); else if (r) dep.unanalysed.push(r.u); }
+            if (dep.candidates.length || dep.unanalysed.length) out.deploys.push(dep); } } }
+      if (!out.envs.length && !out.deploys.length) return undefined;
+      // the bounded diff a judge reads (code files first)
+      let left = 12_000; for (const c of [...changed].sort((a, b) => Number(/\.(?:go|[jt]sx?)$/.test(b.filename)) - Number(/\.(?:go|[jt]sx?)$/.test(a.filename))).slice(0, 30)) { const patch = c.patch ? c.patch.slice(0, Math.max(0, Math.min(4000, left))) : null; left -= (patch?.length ?? 0); out.diff.push({ path: c.filename, patch }); }
+      return out; };
+
     // merged pull requests: each environment from the settings (or the repository's own), on when it has the merge commit
     let mergedList = [...mergedFound.values()].sort((a, b) => String(b.pr.merged_at).localeCompare(String(a.pr.merged_at)));
     const maxMerged = d.limits?.merged ?? MAX_MERGED;
@@ -661,9 +776,11 @@ export function createPrWatch(d: PrWatchDeps) {
       // the changed files with their patches: what the diff adds is scanned for the release brief's items
       const files = SHA.test(mergeSha) ? await soft(async () => (await g.pages(`${repoPath(repo)}/pulls/${n}/files`, 3)).map((f: any) => ({ filename: String(f.filename ?? ""), status: String(f.status ?? ""), patch: typeof f.patch === "string" ? f.patch.slice(0, 200_000) : null })), [] as Rel.ChangedFile[], partial, "files") : [];
       const ops = SHA.test(mergeSha) ? Rel.opsOf({ id: R.prId(repo, n), repo, number: n, mergeSha: mergeSha.toLowerCase(), body, files }, s.settings.opsRules ?? Rel.DEFAULT_OPS_RULES).slice(0, 40) : [];
+      const missed = auto || partial.includes("files") ? undefined : await missedOf(repo, mergeSha.toLowerCase(), envs, files);
       return { id: R.prId(repo, n), repo, number: n, url: `https://github.com/${repo}/pull/${n}`, title: String(p.title ?? "").slice(0, 300), author: String(p.user?.login ?? ""), single, base: String(p.base?.ref ?? ""),
-        mergedAt: String(p.merged_at), mergeSha: SHA.test(mergeSha) ? mergeSha.toLowerCase() : "", envs, deps: [...new Set([...(R.blockDeps(body, repo) ?? []), ...R.dependsOnLines(body, repo)])], body, partial, ops };
+        mergedAt: String(p.merged_at), mergeSha: SHA.test(mergeSha) ? mergeSha.toLowerCase() : "", envs, deps: [...new Set([...(R.blockDeps(body, repo) ?? []), ...R.dependsOnLines(body, repo)])], body, partial, ops, ...(missed ? { missed } : {}) };
     })).sort((a, b) => a.mergedAt.localeCompare(b.mergedAt) || a.id.localeCompare(b.id));
+    if (missedDirty) saveMissed();
     out.suggest = { evidenceAccounts: [...commenters.values()].map((c) => ({ login: c.login, prs: c.prs.size })).sort((a, b) => b.prs - a.prs || a.login.localeCompare(b.login)).slice(0, 6) };
     // the state of every pull request a row may depend on that is not itself a row
     const want = new Set<string>([...out.proposal.deps.map((x) => x.on), ...Object.values(s.deps).flatMap((x) => x.on), ...rows.flatMap((r) => r.githubDeps ?? [])]);
@@ -748,11 +865,39 @@ export function createPrWatch(d: PrWatchDeps) {
       const k = r.id.toLowerCase(), auto = R.shipState(r.envs), mk = auto.live ? undefined : s.manual?.[k];
       const st = mk ? { ...auto, live: true, waits: null } : auto, liveAt = mk ? mk.at : st.live ? s.shipped[k]?.liveAt ?? sn.at : null;
       const key = Object.keys(s.deps).find((k) => eq(k, r.id)), on = key ? s.deps[key].on : r.deps;
-      const { body: _b, ...rest } = r;
-      return { ...rest, project: projectOf(r.repo), tab: (st.live ? "live" : "merged") as "live" | "merged", unit: r.repo.split("/")[1],
+      const { body: _b, missed: _m, ...rest } = r, missed = missedView(r, s);
+      return { ...rest, project: projectOf(r.repo), missed, lags: !!missed?.envs.some((e) => e.candidates.some((c) => c.verdict?.verdict === "needs_update" && !c.ok)), tab: (st.live ? "live" : "merged") as "live" | "merged", unit: r.repo.split("/")[1],
         ship: { ...st, liveAt, dropAt: liveAt ? new Date(Date.parse(liveAt) + R.LIVE_KEEP_MS).toISOString() : null, manual: mk ? { at: mk.at } : null },
         deps: on.map((id) => { const m = (sn.merged ?? []).find((x) => eq(x.id, id)); return { id, state: m ? (liveOf(m) ? "live" : "merged") : rowIdsNow().some((x) => eq(x, id)) ? "open" : "other" }; }) };
     }).filter((r) => !r.ship.dropAt || Date.parse(r.ship.dropAt) > now());
+  }
+  /** A merged row's "may be missed" as the page shows it: each candidate with its deterministic evidence (links pinned to
+   *  the merge commit), its verdict when the judge gave one, and the captain's "not needed" mark. */
+  function missedView(r: MergedRow, s: State) {
+    if (!r.missed) return null;
+    const cand = (c: M.Candidate) => { const v = missedStore.verdicts[c.key] ?? null, ok = s.missedOk?.[`${r.id}|${c.service}`.toLowerCase()] ?? null;
+      return { env: c.env, service: c.service, repository: c.repository, path: c.path, tag: c.tag, manifest: `https://github.com/${c.repository}/blob/HEAD/${c.path.split("/").map(enc).join("/")}`,
+        entry: c.entry, envRefs: c.envRefs, coRelease: c.coRelease, released: c.released,
+        reach: c.reach.map((x) => ({ symbol: x.symbol, path: x.path, line: x.line, url: M.pinned(r.repo, r.mergeSha, x.path, x.line), chain: x.chain.map((l) => ({ ...l, url: M.pinned(r.repo, r.mergeSha, l.path, l.line) })) })),
+        verdict: v, judging: !v && !!d.judge, ok: ok ? { at: ok.at } : null }; };
+    return { envs: r.missed.envs.map((e) => ({ env: e.env, candidates: e.candidates.map(cand), unanalysed: e.unanalysed })),
+      deploys: r.missed.deploys.map((x) => ({ pr: x.pr, url: x.url, env: x.env, sets: x.sets, candidates: x.candidates.map(cand), unanalysed: x.unanalysed })) };
+  }
+  /** The judge, on candidates with no verdict yet (a failed one again after RETRY_MS), at most JUDGES a refresh, one at a
+   *  time; each verdict is kept by (merge commit, service, service tag, config file sha). */
+  const JUDGES = 4, RETRY_MS = 6 * 3600_000; let judging: Promise<void> | null = null;
+  function judgeNew(): Promise<void> {
+    if (!d.judge) return Promise.resolve(); if (judging) return judging;
+    judging = (async () => { let n = 0; const max = d.limits?.judges ?? JUDGES, seen = new Set<string>();
+      for (const r of snap.merged ?? []) { if (!r.missed || state.retired.includes(r.id.toLowerCase())) continue;
+        for (const c of [...r.missed.envs.flatMap((e) => e.candidates), ...r.missed.deploys.flatMap((x) => x.candidates)]) {
+          if (seen.has(c.key)) continue; seen.add(c.key);
+          const had = missedStore.verdicts[c.key]; if (had && !(had.failed && now() - Date.parse(had.at) > RETRY_MS)) continue;
+          if (n++ >= max) return;
+          const v = await d.judge!(M.judgeText(c, r, r.missed.diff), M.refsOf(c, r.repo, r.mergeSha)).catch((e: any) => M.failedVerdict(`the model call failed: ${String(e?.message ?? e).slice(0, 200)}`, iso()));
+          missedStore.verdicts[c.key] = v && ["needs_update", "not_needed", "cannot_tell"].includes(v.verdict) ? v : M.failedVerdict("the model's answer was not a valid verdict", iso());
+          saveMissed(); d.notify?.("prs", { count: count(), at: snap.at }); } } })().finally(() => { judging = null; });
+    return judging;
   }
   /** a Slack contact's last check, and whether it still stands: passed, for the member id and workspace set now */
   const slackCheckOf = (login: string) => { const c = contactOf(login), k = state.slackChecks?.[login.toLowerCase()];
@@ -1554,6 +1699,13 @@ export function createPrWatch(d: PrWatchDeps) {
     return { ...out, envConfig: state.envConfig ?? null };
   }
 
+  /** "Before going live": each service judged to need the update (not marked "not needed"), once per environment, with
+   *  the changed declaration it reaches (pinned to the merge commit) as its address */
+  const missedOps = (r: ReturnType<typeof mergedRows>[number]): Rel.Op[] => { const seen = new Set<string>(), out: Rel.Op[] = [];
+    for (const c of [...(r.missed?.envs ?? []).flatMap((e) => e.candidates), ...(r.missed?.deploys ?? []).flatMap((x) => x.candidates)]) {
+      const k = `${c.env}|${c.service}`.toLowerCase(); if (c.verdict?.verdict !== "needs_update" || c.ok || seen.has(k)) continue; seen.add(k);
+      const at = c.reach[0]; out.push({ kind: "missed", pr: r.id, path: at?.path ?? c.path, line: at?.line ?? null, url: at?.url ?? c.manifest, names: [c.service], quote: c.verdict.reason, heading: c.env }); }
+    return out; };
   async function buildBrief(ids: string[]) {
     const token = tokenNow(); if (!token) throw new Error("GitHub is not connected: Studio has no token");
     const rows = mergedRows(snap, state), waiting = rows.filter((r) => r.tab === "merged");
@@ -1617,7 +1769,7 @@ export function createPrWatch(d: PrWatchDeps) {
         units.push({ repo, unit: repo.split("/")[1], prs: b.filter((id) => eq(row(id).repo, repo)), lines, carries: [...carries], noFile: !prodFiles.length }); }
       batches.push({ n: i + 1, of: plan.batches.length, prs: b.map((id) => ({ id: row(id).id, title: row(id).title, url: row(id).url })), units,
         added: plan.added.filter((a) => b.some((x) => eq(x, a.id))), forced: plan.forced.filter((f) => b.some((x) => eq(x, f.pr))),
-        ops: b.flatMap((id) => row(id).ops ?? []) });
+        ops: b.flatMap((id) => [...(row(id).ops ?? []), ...missedOps(row(id))]) });
     }
     return { batches, notMerged: plan.notMerged, selected: ids.length };
   }
@@ -1699,6 +1851,15 @@ export function createPrWatch(d: PrWatchDeps) {
         const note = new RetroStore(d.dataDir).addNote({ text, by: "captain", kind: "incident", route: "#/prs", ref: r.id, pr: r.id });
         signal(d.log, "pr_incident", { pr: r.id, kind, note: note.id }, { actor: "captain" });
         return { ok: true, note: note.id }; }
+      // the captain's "not needed" on a service a release may have missed, and its undo (state.json missedOk)
+      case "missed/ok": case "missed/undo": { if (actor) throw new Error("Only the captain marks a service not needed");
+        const id = String(b?.pr ?? ""), svc = String(b?.service ?? "").trim(); if (!R.splitId(id) || !svc || svc.length > 100 || /[\u0000-\u001f]/.test(svc)) throw new Error("Name a merged pull request and a service");
+        const k = `${id}|${svc}`.toLowerCase(), ok = state.missedOk ??= {};
+        if (name === "missed/ok") { const r = (snap.merged ?? []).find((x) => eq(x.id, id));
+          if (!r?.missed || ![...r.missed.envs.flatMap((e) => e.candidates), ...r.missed.deploys.flatMap((x) => x.candidates)].some((c) => eq(c.service, svc))) throw new Error(`${svc} is not a service that may be missed on ${id}`);
+          delete ok[k]; ok[k] = { id: r.id, service: svc, at: iso() }; state.missedOk = Object.fromEntries(Object.entries(ok).slice(-500)); }
+        else { if (!ok[k]) throw new Error(`${svc} was not marked not needed on ${id}`); delete ok[k]; }
+        write(stateFile, state); return view(); }
       case "brief": { const ids = validIds(b?.prs, 50); if (!ids.length) throw new Error("Choose the merged pull requests to release"); return await buildBrief(ids); }
       case "apply": { const ids = validIds(b?.prs, 50); if (!ids.length) throw new Error("Choose the pull requests to apply");
         const run = await startApply(ids, b?.shortForm === undefined ? state.settings.shortForm : !!b.shortForm); return ({ ok: true, task: run.id, href: `#/run/${run.id}` }); }
@@ -1715,7 +1876,7 @@ export function createPrWatch(d: PrWatchDeps) {
     reviews: r.reviews.map((x) => ({ login: x.login, state: x.state, stale: x.stale })), evidence: r.evidence, envs: r.envs, deps: r.deps.on,
     issues: (r.issues ?? []).map((i: any) => ({ ref: i.ref, url: i.url, title: i.title })), changed: r.changed });
   const listView = () => { const v = view(); return { enabled: v.enabled, connected: v.connected, refreshedAt: v.refreshedAt, refreshing: v.refreshing, refreshError: v.error, errors: v.errors,
-    watch: v.watch, settings: v.settings, suggest: v.suggest, proposal: { pending: v.proposal.pending, accepted: v.proposal.accepted }, rows: v.rows.map(brief), merged: v.merged.map((r) => ({ pr: r.id, url: r.url, title: r.title, tab: r.tab, mergeSha: r.mergeSha, mergedAt: r.mergedAt, envs: r.envs, ship: r.ship, deps: r.deps })),
+    watch: v.watch, settings: v.settings, suggest: v.suggest, proposal: { pending: v.proposal.pending, accepted: v.proposal.accepted }, rows: v.rows.map(brief), merged: v.merged.map((r) => ({ pr: r.id, url: r.url, title: r.title, tab: r.tab, mergeSha: r.mergeSha, mergedAt: r.mergedAt, envs: r.envs, ship: r.ship, deps: r.deps, missed: r.missed, lags: r.lags })),
     board: "#/prs", note: "Studio's own list. No tool here writes to GitHub (merge, review, comment, label, the dependency block)." }; };
   const str = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : null;
   const ids = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === "string");
@@ -1793,5 +1954,5 @@ export function createPrWatch(d: PrWatchDeps) {
     try { return json(await act(p.slice("/api/prs/".length), b)); }
     catch (e: any) { return e instanceof NoSuchAction ? json({ error: "not found" }, 404) : fail(e); }
   }
-  return { handle, install, view, count, refresh, ensure, tools, followShipped, timeline, stop: () => { sub?.cancel(); sub = null; }, get state() { return state; }, get snapshot() { return snap; } };
+  return { handle, install, view, count, refresh, ensure, tools, followShipped, timeline, judge: judgeNew, stop: () => { sub?.cancel(); sub = null; }, get state() { return state; }, get snapshot() { return snap; } };
 }

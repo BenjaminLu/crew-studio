@@ -11,7 +11,8 @@ The page is generic: no organisation, repository, team, bot, account or environm
 settings or what the captain pastes.
 
 Code: `src/pr-watch-rules.ts` (the deterministic part: addresses, verdicts, approvals, the next step, the dependency block,
-the proposal), `src/pr-watch.ts` (state, GitHub reads, refresh, routes, the apply card), `public/prs.js`,
+the proposal), `src/pr-watch.ts` (state, GitHub reads, refresh, routes, the apply card), `src/pr-watch-missed.ts` (a
+service a release may have missed), `public/prs.js`,
 `public/prs.css`, `workflows/v2/pr-watch-apply-depends.wf.yaml`.
 
 ## Adding and removing
@@ -251,7 +252,8 @@ list with the matched rule highlighted. Every text from GitHub is set as text, n
 - A refresh's result is filtered by the watch list as it is when the refresh ends: what the captain removed meanwhile
   stays removed.
 - **State**: `<data>/pr-watch/state.json` (watch list, settings, Studio's order and dependencies, what Studio wrote) and
-  `<data>/pr-watch/snapshot.json` (the last refresh), 0600, never in a repository.
+  `<data>/pr-watch/snapshot.json` (the last refresh), and `<data>/pr-watch/missed.json` (what the "may be missed"
+  analysis keeps), 0600, never in a repository.
 
 ## Merged, until production
 
@@ -308,6 +310,72 @@ A merged pull request stays on the page until it runs in production. Two more ta
   unit (the repository) with its dependencies (Studio's record, else the body's `Depends-on:` lines or block), the
   environments.
 
+## A service a release may have missed
+
+Why: one repository's image often runs as several services in one environment (**Live with several manifests**), and
+those services are released one by one on purpose. A release once moved some of them to a tag carrying a merged pull
+request and left another on an older tag: a background worker that fills shared data the released services read, so
+the change did not take effect, while the environment read as live (any manifest runs it) and Studio said nothing. A
+service on an older tag is never flagged by itself; only a service whose own code the merge changed is.
+
+Code: `src/pr-watch-missed.ts` (the deterministic part and the judge), the refresh and the routes in `src/pr-watch.ts`,
+`public/prs.js`. The live rule does not change: an environment still has the merge when any manifest runs it.
+
+- **Where Studio looks**: a merged row (either tab), each environment read from several manifests (`files`). A *partial
+  release*: some service runs the merge and another does not (✗; one not read is left out). A *deploy pull request in
+  review* (preventive): an open pull request of the config repository (the first 10, each with its changed files) that
+  edits a manifest of that environment and would make a service run the merge (the tag on its added line contains the
+  merge commit) while it leaves others on a tag without it. Repositories' own GitHub environments (no settings) are not
+  looked at.
+- **Candidates** (deterministic; the same inputs give the same answer), for each service left behind:
+  - **its entry point**, from its manifest's container `command` and `args` (a flow list or a block list; the first
+    container): a script path (node, bun, tsx, ts-node; `.js`/`.mjs`/`.cjs`/`.ts`) maps the build folders `dist`, `build`,
+    `out` away and `.js` to `.ts` (`node dist/bin/writer.js` → `bin/writer.ts`), checked against the merge commit's file
+    list (`GET …/git/trees/<merge>?recursive=1`; truncated or over 1 MB: not analysed); a Go binary maps to `cmd/<name>`,
+    `go run ./cmd/<name>` to that folder. No command or args (the image's own entry point), a script that maps to no
+    file, or a binary with no `cmd/<name>`: **not derivable**, and why.
+  - **what it reaches**: the import closure from the entry at the merge commit (TypeScript/JavaScript relative imports:
+    `import … from`, `export … from`, side-effect imports, `require`, `import()`; Go: the module's own packages, its path
+    from `go.mod`), at most 60 files read. Python, Java, Ruby and the rest: **not analysed**, said so. The merge's changed
+    code files (at most 30) are read at the merge commit; a top-level declaration a diff hunk touches (an added line, or
+    where a line was removed) is a changed symbol. It is reached when a file of the closure that imports its file uses it
+    (by name, through a namespace or a re-export; Go: `pkg.Name`), when its own file (Go: package) uses it outside its
+    declaration, or when its file is the entry. Each with its **chain**: entry → each import → the use → the
+    declaration, every link `https://github.com/<repo>/blob/<merge commit>/<path>#L<n>`, opened in a new tab.
+  - **co-release history**: the config commits that touched its manifest (`GET …/commits?path=<manifest>`, the newest
+    30), each read once ever (`GET …/commits/<sha>`, its files' added lines kept): of the commits that moved this
+    service's tag (an added line holds a tag where its template puts one), how many also moved each service the release
+    moved ("moved with reader in 14 of its 14 releases"). A commit that changed the file but no tag is no release.
+  - **its env** from the manifest (`- name:` / `value:`; a value from a secret or config map reads as such, never read),
+    and the services the release moved.
+  - A service with no reachable changed symbol is **no candidate**: version skew only, never shown. One that could not
+    be analysed (not derivable, another language, the file list or the read cap) is named, muted, as "not analysed: …"
+    with why in the title, never as a candidate, never judged.
+- **The judge** (a model, on candidates only): Studio's own model path (`modelJudge`: one `Agents.run` turn with the
+  provider the captain chose, one tool `missed_verdict`, the OS sandbox with no reads, writes or extra hosts, since the
+  input holds text from GitHub; no new provider or dependency). Input: the pull request, the merge's diff (8,000
+  characters, code files first), the candidate's entry, its reachable changed symbols with their chains, its env, the
+  co-release counts and the released services (24,000 characters in all). Output: `{verdict: needs_update | not_needed |
+  cannot_tell, reason (one sentence, at most 300 characters), refs}` — refs only links from the input. It runs on its own
+  after a refresh for candidates with no verdict yet (the captain approved the spend), at most 4 a refresh, one at a
+  time; a verdict is kept by (merge commit, service, service tag, config file sha: the git blob sha of the manifest), so
+  a refresh with nothing new asks nothing. A failed turn, no verdict or an invalid answer is **cannot_tell** with the
+  reason (marked failed, asked again after 6 hours), never a guess. The deterministic evidence is always shown beside it.
+- **On the page**: under the merged row, a line per candidate: "may be missed: writer" (a partial release) or "deploy PR
+  deploy#12 leaves writer behind" (preventive), the verdict (needs update, not needed, cannot tell; "judging…" before it)
+  and its reason, **Evidence** (a dialog: the verdict and what it rests on, the environment, the manifest, the entry,
+  each chain, its env, the services released with it, the co-release history) and **Not needed**. The environment's
+  title lists them too. A needs_update candidate of a partial release adds "a service still lags" to the going-live cell
+  until the service moves to a tag carrying the merge or the captain marks it **Not needed** (`POST /api/prs/missed/ok
+  {pr, service}`, kept in `state.json` `missedOk` per merge and service, the last 500, dropped with the pull request);
+  **Undo** (`POST /api/prs/missed/undo {pr, service}`) takes the mark back. Neither changes the tab.
+- **Release brief**: "Before going live" lists each needs_update candidate not marked not needed (`[May be missed]
+  writer (production) …`), its address the changed declaration it reaches, pinned to the merge commit.
+- **Reads**: at most 200 a refresh for all of it, past which a service reads "not analysed this refresh"; the analysis
+  of an entry at a merge commit, each config commit's lines and each verdict are kept in `<data>/pr-watch/missed.json`
+  (0600, bounded: 400 analyses, 3,000 commits, 800 verdicts), so a later refresh reads only the commit lists and the
+  config repository's open pull requests. GET only; nothing is written to GitHub.
+
 ## Release brief
 
 On "Merged, not live", tick rows and press "Release brief (n)" (`POST /api/prs/brief {prs}`; reads GitHub at most 300
@@ -341,7 +409,8 @@ times, writes nothing). The dialog shows one card per batch, each with its own C
   the added lines create (Prometheus clients for Go, Node and Python, Micrometer): name, labels, type and whether the
   series start at 0, with a **suggested** rule (`increase(…[5m]) > 0` for a counter, `for`, noData = Alerting, and
   `up == 0`), said to be a suggestion since Studio cannot read the team's alert configuration; and the body's rollout
-  section quoted as written ("PR text"). The rows show these as badges. None: "Before going live: none". The brief
+  section quoted as written ("PR text"); and each service the release may leave behind, judged to need the update ("A
+  service a release may have missed"). The rows show these as badges. None: "Before going live: none". The brief
   ends by saying these come from the diffs and the pull requests: the release agent may arrange them, never add any.
 
 ## Follow-through (PR 跟進)
@@ -524,7 +593,7 @@ and make the same edits over MCP (`tools` in `src/pr-watch.ts`, the board's `act
 `GET /api/prs` (the list from the last snapshot; never calls GitHub), `GET /api/prs/count`; and, desktop only, through the
 CSRF/session guard: `POST /api/prs/refresh`, `/watch {url}`, `/unwatch {repo|pr}`, `/restore {pr?}`, `/settings`,
 `/order {order}`, `/deps {pr,on}`, `/group {pr,group}`, `/accept`, `/drift/take {pr}`, `/apply {prs,shortForm}`,
-`/ship/mark {prs}`, `/ship/undo {pr}`, `/sending/check` (Check contacts), `/sending/test {target,tool,url,name}` (Send
+`/ship/mark {prs}`, `/ship/undo {pr}`, `/missed/ok {pr,service}`, `/missed/undo {pr,service}`, `/sending/check` (Check contacts), `/sending/test {target,tool,url,name}` (Send
 test: the fixed text to the typed or saved webhook), `/sending/test-dm {id,token?,team?,name?}` (Send test DM: without `name` who the id is, nothing sent; with the name shown,
 the test DM), `/follow/dm-preview {card,login,text}` (the confirm step:
 sends nothing) and `/follow/slack-dm {card,login,text,name}` (the confirmed Slack DM).
@@ -637,7 +706,21 @@ sends nothing) and `/follow/slack-dm {card,login,text,name}` (the confirmed Slac
     merge no service runs: off …"); the muted hint on a live row and each service's tag on the settings card ("a merge
     one service runs is live; …", "the settings card lists each service with the tag it runs").
 
+23. A service a release may have missed (`bun tests/pr-watch-missed.ts`, `bun tests/pr-watch-missed-ui.mjs`, against the
+    fictional GitHub's addMissedLayout): the entry from a manifest's command (flow and block lists, a build folder, Go
+    `cmd/<name>`, not derivable, Python not analysed), changed declarations from hunks, TypeScript and Go closures with
+    their chains, the co-release counts; the incident reproduced (a release moved reader and pricer-a only): writer and
+    pricer-b are candidates, janitor (nothing it reaches changed) never appears, migrator (no command) and exporter
+    (Python) are "not analysed"; the stubbed judge marks writer needs_update and pricer-b not_needed, the row stays live
+    and says a service still lags; an open deploy pull request flags writer on the next merge before it merges (and not
+    pricer-b, which that merge does not reach); the brief lists writer; a cache hit asks nothing and reads no tree or
+    source again; Not needed, a restart, Undo; the writer moving clears it; a failed judge is cannot_tell, the per-refresh
+    cap holds the rest; the real path (Agents.run with the stub provider and its tool) gives a checked verdict, no
+    verdict is cannot_tell; in the page the lines, the evidence dialog, the marks, the deploy pull request, the brief,
+    Traditional Chinese and screenshots at 1440 and 390, light and dark.
+
 Touches outside the unit's own files: public/backbone.js (the sidebar item and its count), public/index.html (the script
 and stylesheet), src/server.ts (the routes, the install, the timer), src/runtime/defs.ts and tests/lan-workflows.ts (the
 internal apply workflow), tests/acceptance/pr-watch-apply-depends.yaml, tests/backbone-ui.mjs and tests/board-ui.mjs (the
-sidebar order), docs/architecture.md (UI line), docs/units/backbone-nav.md.
+sidebar order), docs/architecture.md (UI line), docs/units/backbone-nav.md, src/providers/stub.ts and src/providers/stub-agent.ts (the
+stub's answer to a "may be missed" judge).
