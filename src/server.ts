@@ -260,7 +260,10 @@ const codexAccount=new CodexAccount({cwd:PROJECT,busy:()=>{const v=main.view();r
 const claudeLogin=new ClaudeLogin({loginMs:Number(process.env.CREW_CLAUDE_LOGIN_MS)||undefined,signedIn:()=>nativeClaude.signedIn(),changed:()=>send("claude-account",claudeLogin.view())});
 // Studio's own primary is stopped with Studio: its process ends and its private folder (tokens, socket) goes
 let stopping=false;
-const shutdown=()=>{if(stopping)return;stopping=true;try{terminals.shutdown();}catch{}void Promise.all([codexAccount.shutdown(),nativeClaude.cancel(),claudeLogin.shutdown(),(()=>{const v=main.view();return (v.context==="studio"||v.host==="cursor")&&!v.origin&&v.drive?.path==="fresh"&&["attached","paused"].includes(v.state)?main.detach({shutdown:true}).catch(()=>null):null;})()]).then(()=>process.exit(0),()=>process.exit(1));};
+// a skill env being prepared (data/envs: npm ci, python -m venv, pip) runs detached in its own process group: it is aborted and
+// waited for, so nothing writes under the data folder once Studio has exited (a signal before the runtime exists: none to stop)
+const stopSkillPrepares=async()=>{let pk:any=null;try{pk=runtime.engine.deps.skillPackages;}catch{}await pk?.stop?.();};
+const shutdown=()=>{if(stopping)return;stopping=true;try{terminals.shutdown();}catch{}void Promise.all([codexAccount.shutdown(),nativeClaude.cancel(),claudeLogin.shutdown(),stopSkillPrepares(),(()=>{const v=main.view();return (v.context==="studio"||v.host==="cursor")&&!v.origin&&v.drive?.path==="fresh"&&["attached","paused"].includes(v.state)?main.detach({shutdown:true}).catch(()=>null):null;})()]).then(()=>process.exit(0),()=>process.exit(1));};
 for(const sig of ["SIGTERM","SIGINT"] as const)process.once(sig,shutdown);
 // a Studio does not outlive whoever started it (src/parent-watch.ts): once that process is gone, the same shutdown, bounded
 watchStarter({onGone:(p)=>{console.log(`crew-studio: the process that started this Studio (pid ${p}) is gone; shutting down. Start it detached on purpose with ${DETACHED_ENV}=<starter pid> (scripts/live-release.ts does).`);setTimeout(()=>process.exit(1),8000);shutdown();}});

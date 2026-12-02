@@ -593,7 +593,12 @@ export async function roundExec(argv: string[], o: { cwd: string; writes: string
       const full=localUnrestricted()?argv:["/usr/bin/sandbox-exec","-f",prof,...argv];
       const marker = randomBytes(12).toString("hex"); env.CREW_RUN_KILL = marker;
       const p = spawnChild(full[0],full.slice(1), { cwd: o.cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
-      const finish = (code: number | null) => { if (done) return; done = true; clearTimeout(timer); try { if (p.pid) process.kill(-p.pid, "SIGKILL"); } catch {} reapMarked(marker); resolveP({ code: timedOut ? null : code, stdout, stderr, timedOut, signal: sig }); };
+      // a timeout or an abort kills the group and resolves once the command itself has exited (bounded): a caller that then
+      // removes its folders (src/skillpkg/prepare.ts) or a Studio that then exits never races a process still writing there
+      const finish = (code: number | null) => { if (done) return; done = true; clearTimeout(timer); try { if (p.pid) process.kill(-p.pid, "SIGKILL"); } catch {} reapMarked(marker);
+        const out = { code: timedOut ? null : code, stdout, stderr, timedOut, signal: sig };
+        if (!p.pid || p.exitCode !== null || p.signalCode !== null) return resolveP(out);
+        const cap = setTimeout(() => resolveP(out), 3000); p.once("exit", () => { clearTimeout(cap); resolveP(out); }); };
       const timer = setTimeout(() => { timedOut = true; finish(null); }, o.timeoutS * 1000);
       if (o.signal) { if (o.signal.aborted) setTimeout(() => { timedOut = true; finish(null); }, 0); else o.signal.addEventListener("abort", () => { timedOut = true; finish(null); }, { once: true }); }
       // stdoutCap: keep the tail (a skill_run's last lines); otherwise the first megabyte, as before

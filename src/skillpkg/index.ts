@@ -30,6 +30,8 @@ const short = (t: string, sep: string) => { const p = t.split(sep); return (/@v\
 export class SkillPackages {
   readonly approvals: SkillApprovals;
   private running = new Map<string, Promise<SkillStatus>>();
+  /** Studio's stop: aborts every prepare in flight (its sandboxed npm, venv or pip is killed) and starts no new one */
+  private stopping = new AbortController();
   constructor(readonly o: PackagesOpts) { this.approvals = new SkillApprovals(o.dataDir); }
   private statusFile(id: string, v: number) { return join(this.o.dataDir, "skillpkg", "status", `${id}@v${v}.json`); }
   pkg(id: string, v: number): PackageInfo | null { return this.o.skills.pkg(id, v); }
@@ -84,6 +86,7 @@ export class SkillPackages {
       (startup || !Number.isFinite(last) || Date.now() - last >= Math.max(0, this.o.retryAfterMs ?? 30_000));
     if (now.state !== "preparing" && !retry) return now;
     const k = ref(id, v); let p = this.running.get(k);
+    if (!p && this.stopping.signal.aborted) return now;
     if (!p) { p = this.prepare(id, v, signal).finally(() => this.running.delete(k)); this.running.set(k, p); }
     return p;
   }
@@ -92,7 +95,7 @@ export class SkillPackages {
     const pkg = this.pkg(id, v)!, lv = this.o.skills.libVersion(id, v)!, decision = this.decision(id, v);
     const st: SkillStatus = { ...this.status(id, v), state: "ready", decision, reasons: [], blocking: false, bins: [], runtimes: {}, at: null };
     const egress = this.o.egress?.() ?? null, protect = this.o.protect?.() ?? [];
-    const ctx = { dataDir: this.o.dataDir, protect, egress, path: this.o.path, clt: this.o.clt, signal };
+    const stop = this.stopping.signal, ctx = { dataDir: this.o.dataDir, protect, egress, path: this.o.path, clt: this.o.clt, signal: signal ? AbortSignal.any([stop, signal]) : stop };
     const block = (r: Reason) => { st.reasons.push(r); st.blocking = true; st.state = "not-ready"; };
     if (!this.o.skills.filesIntact(id, v)) block({ en: `${ref(id, v)} changed on disk since it was recorded`, zh: `${ref(id, v)} 在記錄之後被改過` });
     if (pkg.runtimes.includes("node")) { const n = resolveNode(ctx); if (n) st.runtimes.node = n; else block({ en: "node missing: no node on this Mac and Studio's own runtime is not bun", zh: "缺 node" }); }
@@ -104,6 +107,8 @@ export class SkillPackages {
         if (env.installScripts.length) st.warnings = [...st.warnings, `${env.installScripts.join(", ")} ship${env.installScripts.length === 1 ? "s" : ""} an install script, which did not run: a registry package's script is unreviewed code${env.ranScripts.length ? ` (ran, as approved: ${env.ranScripts.join(", ")})` : ""}`]; }
       catch (e: any) { block({ en: `${ref(id, v)}: preparing its dependencies failed: ${e?.message ?? e}`, zh: `${ref(id, v)}：準備依賴失敗：${e instanceof PrepareError ? e.zh : e?.message ?? e}` }); }
     }
+    // stopped by Studio's stop, not failed: nothing is recorded, the next start prepares it again
+    if (stop.aborted) return { ...st, state: "preparing", blocking: false, reasons: [{ en: `${ref(id, v)}: Studio stopped while preparing it`, zh: `${ref(id, v)}：準備到一半 Studio 停了` }] };
     st.at = new Date().toISOString();
     mkdirSync(dirname(this.statusFile(id, v)), { recursive: true }); writeFileSync(this.statusFile(id, v), JSON.stringify(st, null, 1));
     this.o.log?.(`skill ${ref(id, v)}: ${st.state}${st.reasons.length ? ` (${st.reasons.map((r) => r.en).join("; ")})` : ""}`);
@@ -112,8 +117,17 @@ export class SkillPackages {
   /** Prepare every approved script version in use (Studio's start), then remove envs nothing in use names. */
   async prepareInUse(): Promise<void> {
     const used = this.o.inUse?.() ?? new Set<string>();
-    for (const r of used) { const m = /^(.+)@v(\d+)$/.exec(r); if (m && this.isScript(m[1], Number(m[2])) && this.decision(m[1], Number(m[2]))?.scripts === "approved") await this.ensure(m[1], Number(m[2]), undefined, true).catch(() => {}); }
-    this.gc();
+    for (const r of used) { if (this.stopping.signal.aborted) return; const m = /^(.+)@v(\d+)$/.exec(r); if (m && this.isScript(m[1], Number(m[2])) && this.decision(m[1], Number(m[2]))?.scripts === "approved") await this.ensure(m[1], Number(m[2]), undefined, true).catch(() => {}); }
+    if (!this.stopping.signal.aborted) this.gc();
+  }
+  /**
+   * Studio's stop (src/server.ts shutdown): abort every prepare in flight and wait until each has ended, its sandboxed
+   * children killed and its partial env and cache removed, so nothing writes under data/envs once Studio has exited.
+   * A prepare runs detached in its own process group (roundExec), so it would otherwise outlive Studio.
+   */
+  async stop(): Promise<void> {
+    this.stopping.abort();
+    await Promise.allSettled([...this.running.values()]);
   }
   gc(keepNewerThanMs = 0) { return gcEnvs(this.o.dataDir, this.o.inUse?.() ?? new Set(), keepNewerThanMs); }
   /** A short readiness line for the Crew page, the viewer and Firstmate (en and zh-TW). */
