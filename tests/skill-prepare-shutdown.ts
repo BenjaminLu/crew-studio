@@ -13,6 +13,7 @@ import { freePort, waitUp } from "./boot.mjs";
 import { Skills } from "../src/skills";
 import { SkillPackages } from "../src/skillpkg/index";
 import { resolveBin } from "../src/skillpkg/recipes";
+import { roundExec } from "../src/runtime/checks";
 import { skillFolder, startRegistry } from "./lib/skill-fixtures";
 import { pidAlive } from "../src/parent-watch";
 const { ok, end } = suite("skill-prepare-shutdown");
@@ -80,6 +81,16 @@ try {
     stop.abort(); const r = await got, took = Date.now() - t0, bp = Number(readFileSync(join(root, "brew.pid"), "utf8").trim());
     ok(took < 5000 && r.state === "missing" && /stopped with Studio/.test(r.reason?.en ?? ""), "Studio's stop ends a brew install at once and says so", JSON.stringify([took, r]));
     ok(await until(() => !pidAlive(bp), 3000), "and the brew process is gone", String(bp)); }
+  // ---------- a step that ends by itself lets go of Studio's stop signal ----------
+  // the signal lives as long as Studio: an abort listener left on it would keep each finished step's closure (stdout, stderr)
+  { const work = join(root, "listener"), tmp = join(root, "listener-tmp"); mkdirSync(work, { recursive: true });
+    const stop = new AbortController(), sig = stop.signal, live = new Set<unknown>(); let added = 0;
+    const add = sig.addEventListener.bind(sig), remove = sig.removeEventListener.bind(sig);
+    sig.addEventListener = ((type: string, l: any, opt?: any) => { if (type === "abort") { added++; live.add(l); } return add(type, l, opt); }) as typeof sig.addEventListener;
+    sig.removeEventListener = ((type: string, l: any, opt?: any) => { if (type === "abort") live.delete(l); return remove(type, l, opt); }) as typeof sig.removeEventListener;
+    const r = await roundExec(["/bin/echo", "done"], { cwd: work, writes: [work], tmp, timeoutS: 20, signal: sig });
+    ok(r.code === 0 && r.stdout.trim() === "done" && added === 1, "a step listens for Studio's stop while it runs", JSON.stringify({ r, added }));
+    ok(live.size === 0, "and removes that listener once it has finished normally", `${live.size} left`); }
   // ---------- stop() is bounded: a prepare that never ends does not hold Studio's shutdown ----------
   { const data = join(root, "cap", "data"); mkdirSync(data, { recursive: true });
     const skills = new Skills(data, { list: () => [], get: () => null, sourceSkill: () => null } as any);
