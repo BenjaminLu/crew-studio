@@ -36,5 +36,5 @@ const ctx=await browser.newContext({viewport:{width:390,height:900}});await ctx.
   await p.goto(base+'/#/first-workflow');await p.reload();await p.waitForSelector('[data-first-workflow][data-ready="1"]');ok(!(await p.locator('[data-custom-workflow]').evaluate(el=>el.open)),'W4 a fresh data folder does not inherit the old disclosure state');await p.locator('[data-custom-workflow] > summary').click();
   ok(await p.locator('[data-first-workflow-goal]').inputValue()==='','W4 a fresh data folder starts with an empty goal');
   await p.locator('[data-first-workflow-goal]').fill('Second folder goal');await p.locator('[data-first-workflow-preview-button]').click();await p.locator('[data-first-workflow-create]').click();
-  await p.waitForURL(/#\/workflows\/my-workflow-/,{timeout:8000});await p.waitForSelector('[data-editor]',{timeout:8000});
+  await p.waitForURL(/#\/workflows\/my-workflow-/,{timeout:8000});await p.waitForSelector('[data-rail]',{timeout:8000});
   ok((await p.evaluate(async()=>(await (await fetch('/api/wf')).json()).workflows)).some(w=>w.name==='Second folder goal'),'W4 the starter in a fresh folder is created there, not a stale id from the old folder');}await ctx.close();}finally{await browser?.close();app.kill('SIGTERM');}console.log(`first-workflow-tutorial: ${pass} passed, ${fail} failed`);process.exitCode=fail?1:0;
