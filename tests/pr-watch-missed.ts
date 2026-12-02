@@ -30,6 +30,10 @@ const J = (v: unknown) => JSON.stringify(v);
   ok(M.entryOf(["node", "dist/bin/writer.js"], tree).source === "bin/writer.ts" && M.entryOf(["node", "/srv/app/build/bin/writer.js"], tree).source === "bin/writer.ts", "node dist/bin/writer.js → bin/writer.ts (dist, build, out; an absolute path too)");
   ok(M.entryOf(["node", "app/main.js"], tree).source === "app/main.js", "a .js source that exists stays itself");
   ok(M.entryOf(["/usr/local/bin/sweeper"], tree).source === "cmd/sweeper" && M.entryOf(["/usr/local/bin/sweeper"], tree).lang === "go" && M.entryOf(["go", "run", "./cmd/sweeper"], tree).source === "cmd/sweeper", "a Go binary maps to cmd/<name>; go run ./cmd/<name> too");
+  const root = M.entryOf(["go", "run", "."], tree), rootMain = M.entryOf(["go", "run", "main.go"], tree), pkgMain = M.entryOf(["go", "run", "./cmd/sweeper/main.go"], tree);
+  ok(!root.source && !rootMain.source && root.lang === "go" && /not analysed/.test(root.why!.en) && pkgMain.source === "cmd/sweeper", "go run . and go run main.go (the module root): not analysed, said so; go run ./cmd/<name>/main.go → cmd/<name>", J([root, rootMain, pkgMain]));
+  const empty = await M.analyse({ entry: M.entryOf(["go", "run", "./cmd/ghost"], tree), tree, changed: [], read: async (p) => p === "go.mod" ? "module example.test/acme/router\n" : null });
+  ok(!empty.reach.length && /no source Studio could read/.test(empty.why?.en ?? ""), "an entry folder with no Go files: not analysed, never 'nothing reached'", J(empty));
   const none = M.entryOf([], tree), py = M.entryOf(["python", "-m", "exporter"], tree), lost = M.entryOf(["node", "dist/bin/gone.js"], tree), odd = M.entryOf(["/opt/thing"], tree);
   ok(!none.source && /names no container command or args/.test(none.why!.en) && !!none.why!.tw, "no command: not derivable, and why (in both languages)", J(none));
   ok(!py.source && py.lang === "python" && /not analysed/.test(py.why!.en), "python: named and not analysed", J(py));
@@ -134,6 +138,55 @@ try {
   ok(!(moved.missed?.envs ?? []).some((e: any) => e.candidates.some((c: any) => c.service === "writer")) && moved.lags === false && moved.missed.envs[0].candidates[0].released.includes("writer"), "the writer moved to a tag carrying #41: no longer may be missed, nothing lags", J(moved.missed));
   ok(!gh.calls.some((c) => c.method !== "GET" && c.path !== "/graphql"), "nothing written to GitHub");
 } finally { W.stop(); }
+
+// ---------- reads that fail or run out: "not analysed", never skew only, never a failed refresh ----------
+{
+  const fresh = async (limits: Record<string, number>, label: string) => { const dd = mkdtempSync(join(tmpdir(), `pr-watch-missed-${label}-`)), Wx = createPrWatch({ dataDir: dd, poller: new GitHubPoller(), judge, limits });
+    const c = async (path: string, body: unknown) => { const url = new URL(`http://127.0.0.1${path}`); return (await Wx.handle(new Request(url, { method: "POST", body: JSON.stringify(body) }), url, { kind: "desktop" }, true))!.json(); };
+    await c("/api/prs/settings", { settings: X.settings }); await c("/api/prs/watch", { url: `https://github.com/${X.app}` });
+    await until(() => !!Wx.snapshot.at && !Wx.view().refreshing, 15000); return { Wx, dd, c }; };
+  const wasWriter = D.files[X.manifestOf("writer")]; D.files[X.manifestOf("writer")] = wasWriter.replace(X.tag(X.v16, "1.6.0"), X.tag(X.old, "1.4.0"));
+  // the writer's entry file answers 502 once: the writer is "not analysed this refresh", and that is not kept
+  gh.knobs.contentsFail = `${X.app}/bin/writer.ts`;
+  const a = await fresh({}, "502"), u41 = a.Wx.view().merged.find((r: any) => r.id === X.id41)?.missed?.envs[0];
+  ok(!svcs(u41?.candidates).includes("writer") && /GitHub did not return a file/.test((u41?.unanalysed ?? []).find((x: any) => x.service === "writer")?.why.en ?? ""), "a 502 on the entry: writer is 'not analysed this refresh', not dropped as skew only", J(u41));
+  ok(!Object.keys(JSON.parse(readFileSync(join(a.dd, "pr-watch", "missed.json"), "utf8")).analysis).some((k) => k.includes("writer")), "an analysis that hit a failed read is not kept");
+  gh.knobs.contentsFail = null; const at0 = a.Wx.snapshot.at; await a.c("/api/prs/refresh", {}); await until(() => a.Wx.snapshot.at !== at0 && !a.Wx.view().refreshing, 15000);
+  ok(svcs(a.Wx.view().merged.find((r: any) => r.id === X.id41)?.missed?.envs[0]?.candidates).includes("writer"), "the next refresh reads it again: writer is a candidate");
+  a.Wx.stop();
+  // the check's own read cap: past it, "not analysed"; the refresh itself completes with every row
+  const b = await fresh({ missedReads: 2, judges: 0 }, "cap"), v = b.Wx.view(), m41 = v.merged.find((r: any) => r.id === X.id41);
+  ok(!v.error && !!m41 && !!v.merged.find((r: any) => r.id === X.id42), "past the check's read cap the refresh still completes (no error, every merged row)", J([v.error, v.merged.length, v.rows?.length]));
+  ok((m41?.missed?.envs[0]?.unanalysed ?? []).some((x: any) => /reads it may take were used/.test(x.why.en)), "and the services it could not read are 'not analysed this refresh'", J(m41?.missed));
+  b.Wx.stop();
+  // the check's reads spend their own budget: the smallest refresh budget that fits the list alone (measured: the
+  // reads counted here + 1) still fits it with the check on, also when a deploy PR's tags carry no commit
+  const n0 = gh.calls.length, c0 = await fresh({ judges: 0 }, "count"), listReads = gh.calls.slice(n0).filter((x) => !/\/git\/trees\/|\/contents\/(bin|src)\/|\/pulls\?state=open|\/pulls\/\d+\/files\?per_page=100|\/commits\?path=|\/commits\/[0-9a-f]{40}$/.test(x.path)).length; c0.Wx.stop();
+  const d0 = await fresh({ judges: 0, reads: listReads + 1 }, "budget");
+  ok(!d0.Wx.view().error && svcs(d0.Wx.view().merged.find((r: any) => r.id === X.id41)?.missed?.envs[0]?.candidates).includes("writer"), "the refresh's own budget is not spent by the check", J([listReads, d0.Wx.view().error]));
+  d0.Wx.stop();
+  // a deploy pull request whose tags carry no commit: the tag list and the compare are read on this check's budget too
+  const dp = X.deployPr, patches1 = dp.patches, tags1 = D.tags[X.app];
+  dp.patches = Object.fromEntries(Object.entries(patches1).map(([f, p]) => [f, String(p).replace(X.tag(X.v16, "1.6.0"), "1.6.0")]));
+  D.tags[X.app] = [...(tags1 ?? []), { name: "1.6.0", sha: X.v16 }];
+  const nt = gh.calls.length, t0 = await fresh({ judges: 0, reads: listReads + 1 }, "plaintag"), dep42 = t0.Wx.view().merged.find((r: any) => r.id === X.id42)?.missed?.deploys?.[0];
+  ok(!t0.Wx.view().error && svcs(dep42?.candidates).includes("writer") && gh.calls.slice(nt).some((x) => x.path.includes(`/repos/${X.app}/tags`)), "a deploy PR with plain tags: read on the check's own budget, the refresh's is not spent, writer still flagged", J([t0.Wx.view().error, dep42]));
+  t0.Wx.stop(); dp.patches = patches1; D.tags[X.app] = tags1 as any;
+  // a changed file larger than GitHub hands over in one read (over 1 MB): a fixed answer, so the analysis is kept, not retried
+  const pf = X.p41.files, pp = X.p41.patches; X.p41.files = [...pf, "src/big.ts"]; X.p41.patches = { ...pp, "src/big.ts": "@@ -1 +1 @@\n-export const big = 0;\n+export const big = 1;" };
+  D.files[`${X.app}/src/big.ts`] = `export const big = 1;\n// ${"x".repeat(820_000)}\n`;
+  const g0 = await fresh({ judges: 0 }, "big"), b41 = g0.Wx.view().merged.find((r: any) => r.id === X.id41)?.missed?.envs[0];
+  ok(svcs(b41?.candidates).includes("writer") && !J(b41).includes("GitHub did not return") && Object.keys(JSON.parse(readFileSync(join(g0.dd, "pr-watch", "missed.json"), "utf8")).analysis).length > 0, "a changed file over 1 MB is skipped as too large (kept), never 'tried again' forever", J(b41?.unanalysed));
+  g0.Wx.stop(); X.p41.files = pf; X.p41.patches = pp; delete D.files[`${X.app}/src/big.ts`];
+  // more than 30 changed code files and nothing reached in the first 30: not analysed, not skew only
+  const p41 = X.p41, files0 = p41.files, patches0 = p41.patches;
+  p41.files = [...Array.from({ length: 31 }, (_, i) => `src/gen/f${i}.ts`), ...files0]; p41.patches = { ...patches0, ...Object.fromEntries(p41.files.slice(0, 31).map((f: string) => [f, "@@ -1 +1 @@\n-export const a = 1;\n+export const a = 2;"])) };
+  for (const f of p41.files.slice(0, 31)) D.files[`${X.app}/${f}`] = "export const a = 2;\n";
+  const e0 = await fresh({ judges: 0 }, "many"), j41 = e0.Wx.view().merged.find((r: any) => r.id === X.id41)?.missed?.envs[0];
+  ok(/only the first 30 were analysed/.test((j41?.unanalysed ?? []).find((x: any) => x.service === "writer")?.why.en ?? ""), "33 changed code files, none of the first 30 reached: writer is 'not analysed' with why", J(j41));
+  e0.Wx.stop(); p41.files = files0; p41.patches = patches0;
+  D.files[X.manifestOf("writer")] = wasWriter;
+}
 
 // ---------- the judge fails or answers badly: cannot_tell, never a guess; the real model path ----------
 {

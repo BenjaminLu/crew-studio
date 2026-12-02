@@ -93,7 +93,11 @@ export function entryOf(argv: string[], tree: Set<string> | null): Entry {
     return hit ? { argv, source: hit, lang: "ts", why: null } : no(`${script} maps to no source file at the merge commit`, `${script} 在這個 merge commit 找不到對應的原始檔`, "ts"); }
   const bin = argv[0].split("/").pop() ?? "";
   if (/^python\d?(\.\d+)?$/.test(bin) || argv.some((a) => /\.py$/.test(a))) return no("a Python entry point: Python is not analysed", "Python 入口：Studio 不分析 Python", "python");
-  if (bin === "go" && argv[1] === "run" && argv[2]) { const dir = argv[2].replace(/^\.\//, "").replace(/\/+$/, ""); return { argv, source: dir, lang: "go", why: null }; }
+  if (bin === "go" && argv[1] === "run") { const arg = argv.slice(2).find((a) => !a.startsWith("-"));
+    // go run ./cmd/x, ./cmd/x/main.go: the package folder; the module root (go run ., go run main.go) is not mapped
+    const dir = arg ? arg.replace(/^\.\//, "").replace(/\/+$/, "").replace(/(^|\/)[^/]+\.go$/, "") : "";
+    if (!dir || dir === "." || dir.split("/").includes("..")) return no(`${argv.slice(0, 3).join(" ")} runs the module root or names no package folder: not analysed`, `${argv.slice(0, 3).join(" ")} 跑的是 module 根目錄，或沒指到 package 資料夾：Studio 不分析`, "go");
+    return { argv, source: dir, lang: "go", why: null }; }
   if (/^(node|bun|deno|npm|npx|yarn|pnpm|tsx|ts-node)$/.test(bin)) return no(`${argv.slice(0, 3).join(" ")} names no script file Studio can map to a source`, `${argv.slice(0, 3).join(" ")} 沒指到 Studio 能對應原始檔的 script`, "ts");
   if (/^(java|ruby|php|dotnet|sh|bash)$/.test(bin)) return no(`a ${bin} entry point: not analysed`, `${bin} 入口：Studio 不分析`, "other");
   if (/^[A-Za-z0-9_.-]{1,80}$/.test(bin) && tree) { const dir = `cmd/${bin}`;
@@ -204,6 +208,8 @@ export async function analyse(o: { entry: Entry; tree: Set<string>; changed: Cha
   while (queue.length) { const node = queue.shift()!;
     for (const f of go ? goFiles(node, tree) : [node]) { const t = await fileText(f); if (t == null) continue;
       for (const e of go ? importsGo(f, t, mod, tree) : importsTs(f, t, tree)) { edges.push(e); if (!seen.has(e.to)) { seen.add(e.to); parent.set(e.to, { from: node, line: e.line, file: f }); queue.push(e.to); } } } }
+  // an entry with nothing read (a Go folder with no Go files, a script that is not a file): not analysed, never "no change reached"
+  if (go ? !goFiles(entry.source, tree).some((f) => texts.has(f)) : !texts.has(entry.source)) return none({ en: `the entry ${entry.source} has no source Studio could read at the merge commit`, tw: `入口 ${entry.source} 在這個 merge commit 沒有 Studio 讀得到的原始碼` }, reads);
   const nodeOf = (path: string) => go ? path.split("/").slice(0, -1).join("/") : path;
   const chainTo = (node: string): Link[] => { const out: Link[] = []; let n = node; while (parent.has(n)) { const p = parent.get(n)!; out.unshift({ path: p.file, line: p.line, what: "import" }); n = p.from; } return out; };
   const entryLink: Link = go ? { path: goFiles(entry.source, tree).find((f) => texts.has(f)) ?? `${entry.source}/main.go`, line: 1, what: "entry" } : { path: entry.source, line: 1, what: "entry" };

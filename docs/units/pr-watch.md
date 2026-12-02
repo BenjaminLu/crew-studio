@@ -332,12 +332,14 @@ Code: `src/pr-watch-missed.ts` (the deterministic part and the judge), the refre
     container): a script path (node, bun, tsx, ts-node; `.js`/`.mjs`/`.cjs`/`.ts`) maps the build folders `dist`, `build`,
     `out` away and `.js` to `.ts` (`node dist/bin/writer.js` → `bin/writer.ts`), checked against the merge commit's file
     list (`GET …/git/trees/<merge>?recursive=1`; truncated or over 1 MB: not analysed); a Go binary maps to `cmd/<name>`,
-    `go run ./cmd/<name>` to that folder. No command or args (the image's own entry point), a script that maps to no
-    file, or a binary with no `cmd/<name>`: **not derivable**, and why.
+    `go run ./cmd/<name>` (or `./cmd/<name>/main.go`) to that folder. No command or args (the image's own entry point), a
+    script that maps to no file, a binary with no `cmd/<name>`, `go run` of the module root (`go run .`, `go run main.go`),
+    or an entry with no source readable at the merge commit: **not derivable**, and why.
   - **what it reaches**: the import closure from the entry at the merge commit (TypeScript/JavaScript relative imports:
     `import … from`, `export … from`, side-effect imports, `require`, `import()`; Go: the module's own packages, its path
     from `go.mod`), at most 60 files read. Python, Java, Ruby and the rest: **not analysed**, said so. The merge's changed
-    code files (at most 30) are read at the merge commit; a top-level declaration a diff hunk touches (an added line, or
+    code files (at most 30; when there are more and none of the first 30 is reached, the service is "not analysed",
+    never skew only) are read at the merge commit; a top-level declaration a diff hunk touches (an added line, or
     where a line was removed) is a changed symbol. It is reached when a file of the closure that imports its file uses it
     (by name, through a namespace or a re-export; Go: `pkg.Name`), when its own file (Go: package) uses it outside its
     declaration, or when its file is the entry. Each with its **chain**: entry → each import → the use → the
@@ -349,7 +351,7 @@ Code: `src/pr-watch-missed.ts` (the deterministic part and the judge), the refre
   - **its env** from the manifest (`- name:` / `value:`; a value from a secret or config map reads as such, never read),
     and the services the release moved.
   - A service with no reachable changed symbol is **no candidate**: version skew only, never shown. One that could not
-    be analysed (not derivable, another language, the file list or the read cap) is named, muted, as "not analysed: …"
+    be analysed (not derivable, another language, the file list, a file GitHub did not return, or the read cap) is named, muted, as "not analysed: …"
     with why in the title, never as a candidate, never judged.
 - **The judge** (a model, on candidates only): Studio's own model path (`modelJudge`: one `Agents.run` turn with the
   provider the captain chose, one tool `missed_verdict`, the OS sandbox with no reads, writes or extra hosts, since the
@@ -358,8 +360,9 @@ Code: `src/pr-watch-missed.ts` (the deterministic part and the judge), the refre
   co-release counts and the released services (24,000 characters in all). Output: `{verdict: needs_update | not_needed |
   cannot_tell, reason (one sentence, at most 300 characters), refs}` — refs only links from the input. It runs on its own
   after a refresh for candidates with no verdict yet (the captain approved the spend), at most 4 a refresh, one at a
-  time; a verdict is kept by (merge commit, service, service tag, config file sha: the git blob sha of the manifest), so
-  a refresh with nothing new asks nothing. A failed turn, no verdict or an invalid answer is **cannot_tell** with the
+  time; a verdict is kept by (merge commit, service, service tag, config file sha: the git blob sha of the manifest, the
+  services released with it), so a refresh with nothing new asks nothing. An env value from a secret or config map is
+  not read, so a change there does not ask again. A failed turn, no verdict or an invalid answer is **cannot_tell** with the
   reason (marked failed, asked again after 6 hours), never a guess. The deterministic evidence is always shown beside it.
 - **On the page**: under the merged row, a line per candidate: "may be missed: writer" (a partial release) or "deploy PR
   deploy#12 leaves writer behind" (preventive), the verdict (needs update, not needed, cannot tell; "judging…" before it)
@@ -371,7 +374,11 @@ Code: `src/pr-watch-missed.ts` (the deterministic part and the judge), the refre
   **Undo** (`POST /api/prs/missed/undo {pr, service}`) takes the mark back. Neither changes the tab.
 - **Release brief**: "Before going live" lists each needs_update candidate not marked not needed (`[May be missed]
   writer (production) …`), its address the changed declaration it reaches, pinned to the merge commit.
-- **Reads**: at most 200 a refresh for all of it, past which a service reads "not analysed this refresh"; the analysis
+- **Reads**: at most 200 a refresh for all of it, its own budget beside the refresh's (`READ_BUDGET`), never spent from
+  it, so this check never fails a refresh; past it a service reads "not analysed this refresh" (the deploy path's tag
+  list and compare reads are its own too, when the refresh has not made them). A file GitHub does not return (5xx,
+  network) is "not analysed this refresh" and that analysis is not kept, so the next refresh reads it again; a file over
+  the 1 MB Studio reads is skipped like a missing one (a fixed answer, kept). The analysis
   of an entry at a merge commit, each config commit's lines and each verdict are kept in `<data>/pr-watch/missed.json`
   (0600, bounded: 400 analyses, 3,000 commits, 800 verdicts), so a later refresh reads only the commit lists and the
   config repository's open pull requests. GET only; nothing is written to GitHub.
@@ -714,7 +721,11 @@ sends nothing) and `/follow/slack-dm {card,login,text,name}` (the confirmed Slac
     (Python) are "not analysed"; the stubbed judge marks writer needs_update and pricer-b not_needed, the row stays live
     and says a service still lags; an open deploy pull request flags writer on the next merge before it merges (and not
     pricer-b, which that merge does not reach); the brief lists writer; a cache hit asks nothing and reads no tree or
-    source again; Not needed, a restart, Undo; the writer moving clears it; a failed judge is cannot_tell, the per-refresh
+    source again; Not needed, a restart, Undo; the writer moving clears it; a 502 on the entry is "not analysed this
+    refresh", not kept, and the next refresh finds writer; past the check's read cap the refresh completes and says "not
+    analysed"; a refresh budget that fits the list alone still fits with the check on, also with a deploy pull request
+    whose tags carry no commit; a changed file over 1 MB is skipped and the analysis kept; over 30 changed code files with
+    none reached is "not analysed"; `go run .` and an entry folder with no Go files are not analysed; a failed judge is cannot_tell, the per-refresh
     cap holds the rest; the real path (Agents.run with the stub provider and its tool) gives a checked verdict, no
     verdict is cannot_tell; in the page the lines, the evidence dialog, the marks, the deploy pull request, the brief,
     Traditional Chinese and screenshots at 1440 and 390, light and dark.

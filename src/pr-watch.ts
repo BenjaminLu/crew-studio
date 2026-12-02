@@ -100,12 +100,17 @@ export const READ_BUDGET = 1500, MAX_ROWS = 60, MAX_MERGED = 40;
 // A search reads files and folders through GraphQL, 40 files or 30 folders a read, so 600 reads cover a config repository
 // of thousands of files: at most DISCOVER_FILES manifests (production first) and DISCOVER_DIRS folders when walking.
 export const DISCOVER_BUDGET = 600, DISCOVER_FILES = 400, DISCOVER_DIRS = 600, DISCOVER_MS = 180_000;
+/** the "may be missed" check's own cap a refresh (limits.missedReads): past it that check stops, the refresh goes on */
+class OverMissed extends Error {}
+/** a file of the merge commit GitHub did not hand over this time (not "not a file"): an analysis that needs it is not kept */
+class ReadFailed extends Error {}
 export class OverBudget extends Error { constructor() { super(`a refresh would read GitHub more than ${READ_BUDGET} times: watch fewer repositories or pull requests`); } }
 const CLOSED_PER = 20, CLOSED_PAGES = 5; // closed pull requests read a refresh: at most 100, in pages small enough for 1 MB
 /** pages: up to max pages of 100; the list carries capped: true when GitHub has more past the last page read */
-type Reader = { get(path: string): Promise<any>; pages(path: string, max: number): Promise<any[] & { capped?: boolean }>; graphql(query: string, variables: Record<string, unknown>): Promise<any> };
-function reader(api: string, token: string, signal: AbortSignal | undefined, poller: GitHubPoller | null, authority: ReadAuthority | null, o: { etags?: EtagCache; budget?: { left: number } } = {}): Reader {
-  const spend = () => { if (o.budget && --o.budget.left < 0) throw new OverBudget(); };
+type Reader = { get(path: string): Promise<any>; pages(path: string, max: number): Promise<any[] & { capped?: boolean }>; graphql(query: string, variables: Record<string, unknown>): Promise<any>;
+  /** the same reader spending another budget, throwing over() past it: a check with its own cap never spends the refresh's */ scoped(budget: { left: number }, over: () => Error): Reader };
+function reader(api: string, token: string, signal: AbortSignal | undefined, poller: GitHubPoller | null, authority: ReadAuthority | null, o: { etags?: EtagCache; budget?: { left: number } } = {}, over: () => Error = () => new OverBudget()): Reader {
+  const spend = () => { if (o.budget && --o.budget.left < 0) throw over(); };
   const through = (key: string, load: () => Promise<any>) => poller && authority ? poller.read(authority, key, () => { spend(); return load(); }, signal) : (spend(), load());
   const get = (path: string) => through(`GET ${path}`, () => call(api, token, "GET", path, undefined, signal, o.etags));
   return {
@@ -115,6 +120,7 @@ function reader(api: string, token: string, signal: AbortSignal | undefined, pol
       out.capped = true; return out; }, // a full last page: there may be more
     graphql: (query, variables) => through(`POST /graphql ${JSON.stringify(variables)} ${createHash("sha256").update(query).digest("hex").slice(0, 16)}`,
       async () => { const j = await call(api, token, "POST", "/graphql", { query, variables }, signal); if (j?.errors?.length && !j.data) throw new HttpError(200, { message: "GraphQL error" }); return j?.data ?? null; }),
+    scoped: (budget, ov) => reader(api, token, signal, poller, authority, { ...o, budget }, ov),
   };
 }
 const why = (e: any): { en: string; tw: string } => e instanceof HttpError ? (e.status === 404 ? { en: "GitHub shows nothing there to this token (404)", tw: "GitHub 沒有讓這個權杖看到它（404）" } : e.status === 401 ? { en: "GitHub refused the token (401)", tw: "GitHub 拒絕了權杖（401）" } : e.status === 403 ? { en: "the token may not read it (403)", tw: "權杖沒有讀取權限（403）" } : { en: `GitHub answered ${e.status}`, tw: `GitHub 回覆 ${e.status}` })
@@ -675,9 +681,20 @@ export function createPrWatch(d: PrWatchDeps) {
     // (or an open deploy pull request would make another run it), and only a service whose entry reaches a symbol the
     // merge changed is a candidate. Reads within their own cap a refresh; an analysis of an entry at a merge commit and a
     // config commit's lines are kept across refreshes, so a refresh after the first reads little more than the commit lists.
-    let missedReads = 0, missedDirty = false; const MISSED_READS = d.limits?.missedReads ?? 200;
-    class OverMissed extends Error {}
-    const mget = (path: string) => { if (++missedReads > MISSED_READS) throw new OverMissed(); return g.get(path); };
+    // its reads spend their own budget (a reader scoped to it), never the refresh's: past it this check says "not analysed"
+    // and the refresh goes on. The deploy path's tag and compare reads, when the refresh has not made them, are its own too.
+    let missedDirty = false; const MISSED_READS = d.limits?.missedReads ?? 200, missedBudget = { left: MISSED_READS };
+    const mg = g.scoped(missedBudget, () => new OverMissed()), mget = (path: string) => mg.get(path);
+    // the deploy path's tag list and compare: what the refresh already read is reused, the rest is read here (own caches,
+    // so a read past this check's cap never leaves a rejected promise in the refresh's caches)
+    const mTags = new Map<string, Promise<{ name: string; sha: string }[]>>(), mCompare = new Map<string, Promise<boolean | null>>();
+    const missedTagSha = async (repo: string, tag: string) => { if (tagListCache.has(repo.toLowerCase())) return tagSha(repo, tag);
+      const l = await once(mTags, repo.toLowerCase(), async () => { try { return (await mg.pages(`${repoPath(repo)}/tags`, 3)).map((t: any) => ({ name: String(t?.name ?? ""), sha: String(t?.commit?.sha ?? "") })).filter((t) => SHA.test(t.sha)); }
+        catch (e) { if (hard(e) || e instanceof OverMissed) throw e; return []; } });
+      const names = Env.tagNames(tag); return l.find((t) => names.includes(t.name))?.sha ?? null; };
+    const missedContains = (repo: string, head: string, deployed: string) => { const k = `${repo}|${head}|${deployed}`.toLowerCase(); if (compareCache.has(k)) return contains(repo, head, deployed);
+      return once(mCompare, k, async () => { if (!SHA.test(head) || !SHA.test(deployed)) return null; if (head.toLowerCase().startsWith(deployed.toLowerCase()) || deployed.toLowerCase().startsWith(head.toLowerCase())) return true;
+        try { const c = await mget(`${repoPath(repo)}/compare/${head}...${deployed}`); return c?.status === "ahead" || c?.status === "identical"; } catch (e) { if (hard(e) || e instanceof OverMissed) throw e; return null; } }); };
     const hard = (e: unknown) => e instanceof RateLimited || e instanceof OverBudget || (e as any)?.name === "AbortError";
     const treeCache = new Map<string, Promise<Set<string> | "big" | null>>(), srcCache = new Map<string, Promise<string | null>>(), commitList = new Map<string, Promise<string[] | null>>();
     const treeOf = (repo: string, sha: string) => once(treeCache, `${repo}|${sha}`.toLowerCase(), async (): Promise<Set<string> | "big" | null> => {
@@ -687,7 +704,7 @@ export function createPrWatch(d: PrWatchDeps) {
     const srcOf = (repo: string, sha: string, path: string) => once(srcCache, `${repo}|${sha}|${path}`.toLowerCase(), async () => {
       try { const j = await mget(`${repoPath(repo)}/contents/${path.split("/").map(enc).join("/")}?ref=${sha}`);
         return j?.type === "file" && j.encoding === "base64" && typeof j.content === "string" && Number(j.size) <= 200_000 ? Buffer.from(j.content, "base64").toString("utf8") : null; }
-      catch (e) { if (hard(e) || e instanceof OverMissed) throw e; return null; } });
+      catch (e) { if (hard(e) || e instanceof OverMissed) throw e; if ((e instanceof HttpError && e.status === 404) || e instanceof GitHubTooLarge) return null; throw new ReadFailed(); } });
     // the config commits that touched a manifest (newest 30), each read once ever for its changed lines
     const commitsOf = async (f: R.EnvFile): Promise<M.ConfigCommit[] | null> => {
       const shas = await once(commitList, `${f.repository}|${f.path}|${f.ref ?? ""}`.toLowerCase(), async () => {
@@ -712,17 +729,21 @@ export function createPrWatch(d: PrWatchDeps) {
           const tree = cmd.argv.length ? await treeOf(repo, mergeSha) : new Set<string>();
           if (tree === "big" || tree === null) return unan(tree === "big" ? notRead("the merge commit's file list is too large for one read", "merge commit 的檔案清單太大，一次讀不完") : notRead("the merge commit's file list could not be read", "讀不到 merge commit 的檔案清單"));
           const entry = M.entryOf(cmd.argv, tree);
-          const code = changed.filter((x) => /\.(?:go|(?:c|m)?[jt]sx?)$/i.test(x.filename)).slice(0, 30);
+          const allCode = changed.filter((x) => /\.(?:go|(?:c|m)?[jt]sx?)$/i.test(x.filename)), code = allCode.slice(0, 30);
           const ch: M.ChangedFile[] = []; for (const x of code) ch.push({ path: x.filename, patch: x.patch, text: entry.source ? await srcOf(repo, mergeSha, x.filename) : null });
           an = await M.analyse({ entry, tree, changed: ch, read: (p) => srcOf(repo, mergeSha, p) });
+          // nothing reached among the first 30 code files says nothing of the rest: not analysed, never skew only
+          if (!an.reach.length && !an.why && allCode.length > code.length) an = { ...an, why: notRead(`the merge changes ${allCode.length} code files; only the first ${code.length} were analysed`, `這個 merge 改了 ${allCode.length} 個程式檔，只分析了前 ${code.length} 個`) };
           missedStore.analysis[key] = an; missedDirty = true; }
         // no reachable change: version skew only, never shown; not analysed (no entry, another language): said so
         if (!an.reach.length) return an.why ? unan(an.why) : null;
         const commits = await commitsOf(f), configSha = M.blobSha(text);
         return { c: { env, service: pod.service, repository: f.repository, path: f.path, tag: pod.tag, configSha, entry: an.entry, reach: an.reach, envRefs: cmd.env.slice(0, 20),
           coRelease: commits ? M.coRelease(commits, { path: f.path, template: f.template }, released.map((x) => ({ service: x.service, path: x.f.path, template: x.f.template }))) : [],
-          released: released.map((x) => x.service), key: `${mergeSha}|${pod.service}|${pod.tag ?? ""}|${configSha}`.toLowerCase() } };
-      } catch (e) { if (hard(e)) throw e; if (e instanceof OverMissed) return unan(notRead(`not analysed this refresh: the ${MISSED_READS} reads it may take were used`, `這次刷新沒分析：可用的 ${MISSED_READS} 次讀取已用完`)); return unan(notRead("the analysis failed", "分析失敗")); }
+          released: released.map((x) => x.service), key: `${mergeSha}|${pod.service}|${pod.tag ?? ""}|${configSha}|${released.map((x) => x.service).sort().join(",")}`.toLowerCase() } };
+      } catch (e) { if (hard(e)) throw e; if (e instanceof OverMissed) return unan(notRead(`not analysed this refresh: the ${MISSED_READS} reads it may take were used`, `這次刷新沒分析：可用的 ${MISSED_READS} 次讀取已用完`));
+        if (e instanceof ReadFailed) return unan(notRead("not analysed this refresh: GitHub did not return a file of the merge commit; tried again on the next refresh", "這次刷新沒分析：GitHub 沒回傳 merge commit 的某個檔案，下次刷新再試"));
+        return unan(notRead("the analysis failed", "分析失敗")); }
     };
     // open pull requests of a config repository with the lines they add per file: a deploy pull request in review
     const cfgPulls = new Map<string, Promise<{ number: number; files: Record<string, string[]> }[]>>();
@@ -737,7 +758,8 @@ export function createPrWatch(d: PrWatchDeps) {
       if (!SHA.test(mergeSha)) return undefined;
       const out: Missed = { envs: [], deploys: [], diff: [] };
       const multi = R.envsFor(s.settings.environments, repo).filter((e) => e.detect.kind === "files" && R.filesOf(e.detect).length > 1);
-      for (const e of multi) { const shown = envs.find((x) => x.name === e.name); if (!shown?.pods) continue;
+      // past its read cap (or on any error of its own) the check keeps what it gathered; the refresh never fails for it
+      try { for (const e of multi) { const shown = envs.find((x) => x.name === e.name); if (!shown?.pods) continue;
         const files = R.filesOf(e.detect), pair = (p: R.EnvPod) => files.find((f) => f.repository === p.repository && f.path === p.path)!;
         // a release partly rolled out: some service runs the merge, another does not
         if (shown.pods.some((p) => p.on === true) && shown.pods.some((p) => p.on === false)) {
@@ -751,13 +773,15 @@ export function createPrWatch(d: PrWatchDeps) {
           try { pulls = await deployPulls(files.find((f) => f.repository.toLowerCase() === cfg)!.repository); } catch (err) { if (hard(err)) throw err; continue; }
           for (const pr of pulls) { const sets: { service: string; tag: string; pod: R.EnvPod; on: boolean | null }[] = [];
             for (const p of shown.pods) { const f = pair(p); if (f.repository.toLowerCase() !== cfg) continue; const tag = (pr.files[f.path] ?? []).map((l) => R.tagOf(l, f.template)).find(Boolean); if (!tag) continue;
-              const sha = R.commitOfTag(tag) ?? await tagSha(repo, tag); sets.push({ service: p.service, tag, pod: p, on: sha ? await contains(repo, mergeSha, sha) : null }); }
+              const sha = R.commitOfTag(tag) ?? await missedTagSha(repo, tag);
+              sets.push({ service: p.service, tag, pod: p, on: sha ? await missedContains(repo, mergeSha, sha) : null }); }
             // it releases this merge when it makes a service that does not run it now run it
             if (!sets.some((x) => x.on === true && x.pod.on !== true)) continue;
             const released = [...shown.pods.filter((p) => p.on === true && !sets.some((x) => x.pod === p)), ...sets.filter((x) => x.on === true).map((x) => x.pod)].map((p) => ({ service: p.service, f: pair(p) }));
             const dep = { pr: R.prId(files.find((f) => f.repository.toLowerCase() === cfg)!.repository, pr.number), url: `https://github.com/${files.find((f) => f.repository.toLowerCase() === cfg)!.repository}/pull/${pr.number}`, env: e.name, sets: sets.map((x) => ({ service: x.service, tag: x.tag })), candidates: [] as M.Candidate[], unanalysed: [] as M.Unanalysed[] };
             for (const p of shown.pods.filter((x) => x.on === false && !sets.some((y) => y.pod === x && y.on === true))) { const r = await missedOne(repo, mergeSha, changed, e.name, pair(p), p, released); if (r && "c" in r) dep.candidates.push(r.c); else if (r) dep.unanalysed.push(r.u); }
-            if (dep.candidates.length || dep.unanalysed.length) out.deploys.push(dep); } } }
+            if (dep.candidates.length || dep.unanalysed.length) out.deploys.push(dep); } } } }
+      catch (err) { if (hard(err)) throw err; }
       if (!out.envs.length && !out.deploys.length) return undefined;
       // the bounded diff a judge reads (code files first)
       let left = 12_000; for (const c of [...changed].sort((a, b) => Number(/\.(?:go|[jt]sx?)$/.test(b.filename)) - Number(/\.(?:go|[jt]sx?)$/.test(a.filename))).slice(0, 30)) { const patch = c.patch ? c.patch.slice(0, Math.max(0, Math.min(4000, left))) : null; left -= (patch?.length ?? 0); out.diff.push({ path: c.filename, patch }); }

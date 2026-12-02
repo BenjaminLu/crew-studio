@@ -134,7 +134,7 @@ export function prWatchGitHub(data = fixtureData()) {
   // GET answers carry an ETag; a matching If-None-Match gets a 304 (counted in notModified)
   let notModified = 0;
   // knobs: a PATCH whose kept body differs from what was sent, a slow GET of one pull request, an unreadable CODEOWNERS
-  const knobs = { tamper: false, slowPull: null as null | { path: string; ms: number }, codeownersFail: false, normalizeOnPatch: false, reviewsFail: null as null | number, hugeClosed: false, noDefaultBranch: false, treeTruncated: false, treeTooBig: false, graphqlMaxObjects: 0 };
+  const knobs = { tamper: false, slowPull: null as null | { path: string; ms: number }, codeownersFail: false, normalizeOnPatch: false, reviewsFail: null as null | number, hugeClosed: false, noDefaultBranch: false, treeTruncated: false, treeTooBig: false, graphqlMaxObjects: 0, contentsFail: null as null | string };
   // every commit a repository has: its pull requests' commits and merges, its tags, `commits`
   const knownCommits = (repo: string) => [...data.prs.filter((x) => x.repo === repo).flatMap((x) => [...x.commits.map((c) => c.sha), ...(x.merged ? [data.merge(x)] : [])]), ...(data.tags[repo] ?? []).map((t) => t.sha), ...(data.commits[repo] ?? [])];
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req) {
@@ -204,6 +204,7 @@ export function prWatchGitHub(data = fixtureData()) {
     if (rest === "/codeowners/errors") return json({ errors: data.rules[repo]?.codeownersErrors ?? [] });
     if ((k = /^\/contents\/(.+)$/.exec(rest))) { const path = decodeURIComponent(k[1]);
       if (path.endsWith("CODEOWNERS") && knobs.codeownersFail) return json({ message: "Server Error" }, 500);
+      if (knobs.contentsFail && `${repo}/${path}` === knobs.contentsFail) return json({ message: "Bad Gateway" }, 502);
       const text = path.endsWith("CODEOWNERS") ? (path === ".github/CODEOWNERS" ? data.rules[repo]?.codeowners : undefined) : data.files[`${repo}/${path}`];
       return text == null ? nf() : json({ type: "file", encoding: "base64", size: text.length, content: Buffer.from(text).toString("base64") }); }
     // a branch's newest commit (GET /commits?sha=<branch>): one per repository holding files
