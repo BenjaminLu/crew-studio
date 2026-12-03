@@ -66,6 +66,9 @@ async function load(id) {
   try { X.st.set(id, await api(base(id))); X.err.delete(id); settled(id); } catch (e) { X.err.set(id, bi(e.message)); }
   finally { X.loading.delete(id); ended(id, was); flushQueue(id); refresh(id); schedule(id); autoStart(id); }
 }
+/** whether the room takes paid runs (a generation, a follow-up): a merged pull request's room does, though it takes no turn */
+function takesRuns(r) { return !!(r && (r.runs ?? r.open)); }
+
 /** Opening a room explained with the default skill (baton) starts its generation for this head by itself: no paid confirmation
  *  (the captain's standing decision), once per room and head on this page; Studio keeps the same rule (a reload, a second tab or
  *  a revisit starts nothing more), and a generation that did not finish waits for "Try again". A paired phone never starts one. */
@@ -456,7 +459,7 @@ function bar(r, st) {
 function lineTools(r, st, v) {
   const id = r.card.id, run = liveRun(st), sid = st.selected?.id, page = v.kind === "html" || v.kind === "markdown" || v.kind === "text", media = v.kind === "video" || v.kind === "image";
   return h("span", { class: "rx-linetools", "data-x-linetools": "" },
-    sid && !run && r.open && !readOnly() ? h("button", { type: "button", class: "rr-chip", "data-explain-regen": "", title: T("A new version of this page, with the skill's instructions (confirmed)", "用 skill 的指示產生這頁的新版本（要確認）"),
+    sid && !run && takesRuns(r) && !readOnly() ? h("button", { type: "button", class: "rr-chip", "data-explain-regen": "", title: T("A new version of this page, with the skill's instructions (confirmed)", "用 skill 的指示產生這頁的新版本（要確認）"),
       onclick: () => openConfirm(r, sid, "generate", "[data-explain-regen]", v.skill.id === sid && typeof v.prompt === "string" ? v.prompt : undefined) }, "↻ ", T("Generate again", "重新產生")) : null,
     h("button", { type: "button", class: "rr-chip", "data-explain-full": "", title: T("Full screen (F)", "全螢幕（F）"), "aria-label": T("Full screen", "全螢幕"), "aria-keyshortcuts": "F", onclick: () => enterFull(id, v) }, "⛶ ", h("span", { class: "rx-tl" }, T("Full screen", "全螢幕"))),
     page ? h("button", { type: "button", class: "rr-chip", "data-explain-newtab": "", title: T("Opens this version alone in a new tab, isolated as here", "在新分頁單獨開這一版，一樣隔離"), "aria-label": T("Open in a new tab", "在新分頁開啟"), onclick: () => openTab(id, v) }, "↗ ", h("span", { class: "rx-tl" }, T("New tab", "新分頁"))) : null,
@@ -470,7 +473,7 @@ function autoNote(r, st) {
   const id = r.card.id, fa = autoFailed(st, id); if (!fa) return null;
   return h("span", { class: "rx-autonote", role: "alert", "data-explain-autofail": fa.run ? fa.run.why || fa.run.status : "start", title: fa.detail || "" },
     "⚠ ", T("The new head's explanation did not finish: ", "新 head 的說明沒有完成："), fa.text,
-    fa.code !== "confirm_required" && r.open && !readOnly() ? [" ", h("button", { type: "button", class: "btn sm", "data-explain-retry": "", disabled: X.posting.has(`${id}/auto`) ? true : null, onclick: () => autoStart(id, !fa.page) }, T("Try again", "再試一次"))] : null);
+    fa.code !== "confirm_required" && takesRuns(r) && !readOnly() ? [" ", h("button", { type: "button", class: "btn sm", "data-explain-retry": "", disabled: X.posting.has(`${id}/auto`) ? true : null, onclick: () => autoStart(id, !fa.page) }, T("Try again", "再試一次"))] : null);
 }
 function verMenu(r, st) {
   const id = r.card.id, run = liveRun(st), cur = shownVersion(id), sid = st.selected?.id;
@@ -490,7 +493,7 @@ function verMenu(r, st) {
         onclick: (e) => download(id, v, e.currentTarget) }, "↓"))),
     readOnly() ? h("p", { class: "faint rx-note", "data-explain-dl-desktop": "" }, T("Page files download on the Mac running Studio.", "頁面檔案要在執行 Studio 的 Mac 上下載。")) : null,
     // one Generate: here once an output exists; before that the stage has it
-    sid && !run && r.open && !readOnly() && cur ? h("button", { type: "button", class: "btn sm rx-again", "data-explain-again": "", onclick: () => { X.verMenu = null; openConfirm(r, sid, "generate", "[data-explain-versions]", cur.skill.id === sid && typeof cur.prompt === "string" ? cur.prompt : undefined); } }, T("Generate a new version", "重新產生一版")) : null,
+    sid && !run && takesRuns(r) && !readOnly() && cur ? h("button", { type: "button", class: "btn sm rx-again", "data-explain-again": "", onclick: () => { X.verMenu = null; openConfirm(r, sid, "generate", "[data-explain-versions]", cur.skill.id === sid && typeof cur.prompt === "string" ? cur.prompt : undefined); } }, T("Generate a new version", "重新產生一版")) : null,
     h("p", { class: "faint rx-note" }, T("Every generation is kept as a version (a question never changes one): pick an older one to compare.", "每次產生都留一版（提問不會改任何一版）；點舊版可以對照。")));
 }
 /** what a version was made from, in a line: a generation's instructions (or the skill's default), a follow-up's question */
@@ -502,7 +505,7 @@ function madeFrom(v) {
 }
 /** the version view's own line: which instructions (or question) produced it, opened to the whole text, and Generate again */
 function versionHead(r, st, v) {
-  const m = madeFrom(v), sid = st.selected?.id, can = r.open && !readOnly() && !liveRun(st) && sid === v.skill.id;
+  const m = madeFrom(v), sid = st.selected?.id, can = takesRuns(r) && !readOnly() && !liveRun(st) && sid === v.skill.id;
   const key = `${r.card.id}/${v.n}`;
   return h("details", { class: "rx-vhead", "data-explain-made": m?.kind || "none", open: X.madeOpen.has(key) ? true : null, ontoggle: (e) => { if (e.target.open) X.madeOpen.add(key); else X.madeOpen.delete(key); } },
     // the version's name is on the menu's button beside it
@@ -522,24 +525,24 @@ function stage(r, st) {
   // no skill for this room (Studio's default turned off): the picker is the way in
   if (!sid && !v) return h("div", { class: "rx-empty", "data-x-stage": "", "data-explain-empty": "", "data-explain-noskill": "" },
     h("p", {}, T("Pick the skill that explains this room.", "選一個 skill 來說明這間審查室。")),
-    r.open && !readOnly() ? h("button", { type: "button", class: "btn primary", "data-explain-again": "", onclick: () => { X.pick = id; X.returnTo = "[data-explain-again]"; render(); focusLater(); } }, T("Explain with…", "解釋用…")) : null);
+    takesRuns(r) && !readOnly() ? h("button", { type: "button", class: "btn primary", "data-explain-again": "", onclick: () => { X.pick = id; X.returnTo = "[data-explain-again]"; render(); focusLater(); } }, T("Explain with…", "解釋用…")) : null);
   // "Starting" only while the page is starting it, or is about to (due, not sent yet): never a state nothing will end
   const starting = !run && (X.posting.has(`${id}/auto`) || (st.auto?.due && r.open && !readOnly() && !X.autoErr.has(id) && !X.autoPosted.has(`${id}@${st.auto.head}`)));
   if (!v && starting) return h("div", { class: "rx-gen", "data-x-stage": "", "data-explain-starting": "" }, h("div", { class: "rx-gencard", role: "status" },
     h("h3", {}, T(`Starting ${skillName(st, sid)}…`, `正在開始 ${skillName(st, sid)}…`)),
     h("p", { class: "faint" }, T("Opening the room starts its explanation for this head by itself, on the room's tutor model. It runs in the background; Stop is on the next screen.", "打開審查室就會自動替這個 head 產生說明，用審查室導師的模型。在背景跑；下一個畫面有停止。"))));
-  const fa = autoFailed(st, id), retryBtn = () => fa && fa.code !== "confirm_required" && r.open && !readOnly() ? h("button", { type: "button", class: "btn primary", "data-explain-retry": "", disabled: X.posting.has(`${id}/auto`) ? true : null, onclick: () => autoStart(id, !fa.page) }, T("Try again", "再試一次")) : null;
+  const fa = autoFailed(st, id), retryBtn = () => fa && fa.code !== "confirm_required" && takesRuns(r) && !readOnly() ? h("button", { type: "button", class: "btn primary", "data-explain-retry": "", disabled: X.posting.has(`${id}/auto`) ? true : null, onclick: () => autoStart(id, !fa.page) }, T("Try again", "再試一次")) : null;
   if (!v && fa && !fa.run) return h("div", { class: "rx-empty", "data-x-stage": "", "data-explain-empty": "" },
     h("div", { class: "rx-state err", role: "alert", "data-explain-ended": "start" }, h("span", { class: "rx-ic", "aria-hidden": "true" }, "✕"),
       h("div", {}, h("b", {}, T(`${skillName(st, sid)} did not start`, `${skillName(st, sid)} 沒有開始`)), h("p", {}, fa.text), fa.detail ? h("small", { class: "faint" }, fa.detail) : null)),
-    retryBtn() ?? (r.open && !readOnly() ? h("button", { type: "button", class: "btn primary", "data-explain-again": "", onclick: () => openConfirm(r, sid, "generate", "[data-explain-again]") }, T("Generate", "產生")) : null));
+    retryBtn() ?? (takesRuns(r) && !readOnly() ? h("button", { type: "button", class: "btn primary", "data-explain-again": "", onclick: () => openConfirm(r, sid, "generate", "[data-explain-again]") }, T("Generate", "產生")) : null));
   if (!v) { const bad = lastGen && lastGen.status !== "done" && lastGen.status !== "running", w = bad ? whyOf(lastGen) : null;
     return h("div", { class: "rx-empty", "data-x-stage": "", "data-explain-empty": "" },
       bad ? h("div", { class: `rx-state ${lastGen.status === "stopped" ? "warn" : "err"}`, role: "alert", "data-explain-ended": lastGen.why || lastGen.status },
         h("span", { class: "rx-ic", "aria-hidden": "true" }, lastGen.status === "stopped" ? "⚠" : "✕"),
         h("div", {}, h("b", {}, lastGen.status === "stopped" ? T(`${sk(lastGen.skill)} stopped`, `${sk(lastGen.skill)} 已停止`) : T(`${sk(lastGen.skill)} did not finish`, `${sk(lastGen.skill)} 沒有完成`)), h("p", {}, w.text), w.detail ? h("small", { class: "faint" }, w.detail) : null))
         : h("p", {}, T(`Nothing made with ${skillName(st, sid)} yet in this room.`, `這間審查室還沒有用 ${skillName(st, sid)} 產生過。`)),
-      (bad && fa?.run === lastGen ? retryBtn() : null) ?? (r.open && !readOnly() ? h("button", { type: "button", class: "btn primary", "data-explain-again": "", onclick: () => openConfirm(r, sid, "generate", "[data-explain-again]") }, bad ? T("Try again", "再試一次") : T("Generate", "產生")) : null)); }
+      (bad && fa?.run === lastGen ? retryBtn() : null) ?? (takesRuns(r) && !readOnly() ? h("button", { type: "button", class: "btn primary", "data-explain-again": "", onclick: () => openConfirm(r, sid, "generate", "[data-explain-again]") }, bad ? T("Try again", "再試一次") : T("Generate", "產生")) : null)); }
   const gen = run && run.kind === "generate" ? run : null;
   return h("div", { class: `rx-stagein${gen ? " gen" : ""}`, "data-x-stage": "" },
     // a new version being made (a new head): the one shown stays, the progress is one strip above it, with Stop
@@ -588,7 +591,7 @@ async function stop(id) { const was = state(id)?.running; X.posting.add(`${id}/s
 // ---------- the chat: the room's own questions, answered by its tutor about the page shown; never a change to the page ----------
 /** what the ask box can do now: ask; wait for the first output (the question waits for it); wait for an answer; nothing */
 const askMode = (r, st) => { const id = r.card.id, v = shownVersion(id), run = liveRun(st);
-  if (!r.open || r.snapshot || readOnly()) return "closed"; if (run?.kind === "ask") return "answering"; if (run?.kind === "generate" && !v) return "queue"; if (run) return "busy"; return v ? "ask" : "none"; };
+  if (!takesRuns(r) || r.snapshot || readOnly()) return "closed"; if (run?.kind === "ask") return "answering"; if (run?.kind === "generate" && !v) return "queue"; if (run) return "busy"; return v ? "ask" : "none"; };
 function syncAsk(r, st) {
   const ta = document.querySelector("[data-explain-q]"); if (!ta) return; const m = askMode(r, st);
   ta.disabled = m === "closed" || m === "none";

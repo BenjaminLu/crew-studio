@@ -491,6 +491,8 @@ export function installExplainer(d: ExplainerDeps) {
     const why = !k.open() ? "closed" : archived ? "archived" : running.has(k.id) || autoing.has(k.id) ? "busy" : ran || tried ? "done" : null;
     return { ...base, head, tried, due: !why, ...(why ? { why } : {}) };
   };
+  /** whether the room takes paid runs now (a merged pull request's room does; the room says, else it is open) */
+  const takes = (k: any): boolean => (k.runs ?? k.open)();
   const autoing = new Set<string>();
   /** Start the default skill's generation for this head by itself (the captain opened the room), or, retry, once more after one
    *  that did not finish (the captain's "Try again"): the room tutor's model, no paid confirmation, the skill's default
@@ -800,14 +802,14 @@ export function installExplainer(d: ExplainerDeps) {
       for (let n = 1; run.status === "running"; n++) {
         if (live.stop) { Object.assign(run, { status: "stopped", stop: live.stop, why: "captain" }); break; }
         const left = deadline - Date.now(); if (left <= 0) { Object.assign(run, { status: "stopped", stop: `the safety limit of ${run.limitMin} min passed`, why: "limit" }); break; }
-        if (!engine.owns(adm.x) || !k.open()) { Object.assign(run, { status: "failed", error: "the room no longer takes paid runs (its card was answered, or its pull request closed)", why: "closed" }); break; }
+        if (!engine.owns(adm.x) || !takes(k)) { Object.assign(run, { status: "failed", error: "the room no longer takes paid runs (its card was answered, or its pull request closed)", why: "closed" }); break; }
         // each round is its own job with its own staffing receipt (the first was issued at admission)
         let receipt: unknown; try { receipt = n === 1 ? adm.admissionReceipt : adm.receipt(adm.rules); } catch (e: any) { Object.assign(run, { status: "failed", error: `the round could not be admitted: ${clip(e?.message ?? e, 300)}`, why: "admission" }); break; }
         const before = outSig(ws.out), round: Round = { n, job: null, status: "running", tools: 0, cost: null, at: now(), ended: null, error: null }; run.rounds.push(round); save(); d.notify(k);
         const text = n === 1 ? firstPrompt(k, run, mats, skillFiles, subj, from, scriptLine(plan, ws)) : nextPrompt(run, n, last, filesOf(ws.out).map((f) => f.path), cut > 0);
         const job: any = await engine.deps.agents.run({ kind: "review-room-explain", title: `${s.run.id} review room ${k.id} · ${run.skill.id} ${run.kind} ${run.n} · round ${n}`, system: adm.system, text,
           tools: tools(k, run, ws, end, scriptTools(k, s, run, ws, plan, round)), provider: adm.provider, ref: s.run.id, admissionReceipt: receipt, receiptFor: adm.receipt, signal: engine.abortOf(s.run).signal,
-          owns: () => engine.owns(adm.x) && k.open() && !live.stop, ...(adm.held ? { auxOwner: adm.x } : {}), project: s.run.params?.project || null, rules: adm.rules,
+          owns: () => engine.owns(adm.x) && takes(k) && !live.stop, ...(adm.held ? { auxOwner: adm.x } : {}), project: s.run.params?.project || null, rules: adm.rules,
           maxTools: ROUND_TOOLS(), timeoutMs: Math.max(5_000, Math.min(ROUND_MS(), left)), onStart: (id: string) => { live.job = id; round.job = id; save(); d.notify(k); },
           sandbox: { writes: [], reads: [], allow: [] },
           record: { dir: join(engine.rdir(s.run.id), "nodes", s.node.id, `room-${k.id}-x${run.n}`), header: { run: s.run.id, node: s.node.id, round: `room-${k.id}-x${run.n}`, head: s.head, base: s.base, card: k.id, subject: subj, explain: run.n, kind: run.kind, role: run.kind === "ask" ? QA_SEAT : "review-room-explainer", skills: run.kind === "ask" ? [`${QA_SEAT}@sha256:${sha(QA_FRAME)}`] : [`review-room-explainer@sha256:${sha(EXPLAINER_FRAME)}`, `${run.skill.id}@v${run.skill.v}@sha256:${run.skill.sha256}`], package: { filesSha256: run.skill.filesSha256, scripts: plan ? (plan.run ? plan.interpreters : "not run") : null }, ...(n > 1 ? { attempt: n } : {}) } } }).catch((e: any) => { const j = live.job ? engine.deps.agents.jobs?.get(live.job) : null; return { id: j?.id ?? null, status: "failed", error: String(e?.message ?? e), tools: j?.tools ?? 0, cost: j?.cost ?? null }; });
@@ -857,10 +859,10 @@ export function installExplainer(d: ExplainerDeps) {
 
   /** start a run (a generation or a follow-up): confirmed, admitted on the room's tutor seat, then in the background */
   async function start(id: string, kind: "generate" | "ask", a: { skill?: unknown; confirm?: unknown; question?: unknown; version?: unknown; consent?: unknown; prompt?: unknown; skillDecision?: unknown; opened?: boolean }, by: string) {
-    // a pull request read a while ago is read again first (merged or closed by now, the run is refused below)
+    // a pull request read a while ago is read again first (closed without a merge by now, the run is refused below)
     if (d.beforePaid) await d.beforePaid(d.keyOf(id));
     let k = d.keyOf(id);
-    if (!k.open()) throw refuse("This room no longer takes paid runs / 這間審查室不再接受付費執行", "closed");
+    if (!takes(k)) throw refuse("This room no longer takes paid runs / 這間審查室不再接受付費執行", "closed");
     if (running.has(k.id)) throw refuse("The skill is already working in this room: stop it or wait / 這間審查室的 skill 正在執行：請先停止或等它完成", "busy");
     const st0 = read(k);
     let from: XVersion | null = null, question = "";
