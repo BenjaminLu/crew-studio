@@ -175,7 +175,14 @@ taken from a request: `POST /api/review-room/open-doc` has none.
 
 **How a Mission starts a room.** `openPr`, `openDir` and `openDoc` take an optional `start` (`RoomStart`: the Mission, a skill,
 its instructions). It is written to the room's file (`room.start`) only when the room is made; a room already there never gains
-or changes it, so a room two Missions share starts the way the first one wanted.
+or changes it, so a room two Missions share starts the way the first one wanted. While the room has no page version, that is
+its first page (`firstOf`): its skill is the room's unless the captain picked another there, and its instructions fill that
+skill's run, before the skill's default ones and the last used (an empty text means none from the Mission). It changes what is
+made, never what may run: only the built-in baton exactly as pinned starts by itself, and not with `autoRun` off; any other
+skill is picked, and its confirmation filled in (`offer().prompt.source` is `mission`). A first run that failed or was stopped
+leaves it in force. Once there is a version, `start` is never read again, for a new head either. `view().first` says
+`{mission, skill, missing}` until then (else null); `missing`: the skill left the library, and Studio's default is used, without
+the Mission's instructions.
 
 **Who hosts a room's paid runs.** A merge card's runs belong to the merge card's live node. A branch's or a pull request's
 run on the reviewer seat of the Task that made it (a pull request: the newest Task whose recorded pull request is that URL):
@@ -253,7 +260,8 @@ running, archived, how many questions were answered, the last question asked (cu
 still running or failed is the last but is not counted as answered) and each page version's number, skill name and time; null
 for a malformed id, no such room, or a room with no file yet. `qa(id, limit)` gives the latest answered questions, newest last,
 each answer whole with the version it was about. Both read Studio's own files only: no git, no GitHub, no search for the host
-Task, the page not marked read, and no cost in either.
+Task, the page not marked read, and no cost in either. Neither throws: a refusal (no such room) is silent, and any other error
+(a room's file Studio cannot read) gives null or none and is written once per room to Studio's log.
 
 The browser's back walks Studio's own pages (each is a route). Studio runs in an app window without a back button, so a link
 that leaves Studio (GitHub, a cited page, anything not Studio's origin) always opens in a new window (`target=_blank`,
@@ -320,8 +328,9 @@ Quality first: a skill's run is not one model round.
 - **Opening a room starts it** (the captain's decision): when `autoRun` is on (default) and the room is explained with the
   default skill, opening it (`POST …/explain/auto`, sent once per room and head by the page; never from a paired phone)
   starts that skill's generation for the room's head without a paid confirmation, on the room tutor's model and the skill's
-  default instructions. Only the built-in baton exactly as pinned starts by itself: another default skill, or a changed baton
-  (the captain's own copy), shows Generate and its confirmation (`why: unpinned`). The pinned baton's scripts are approved in
+  default instructions (a Mission's room with no version yet: with the Mission's skill in the default's place, and its
+  instructions first; "How a Mission starts a room"). Only the built-in baton exactly as pinned starts by itself: another
+  default skill, or a changed baton (the captain's own copy), shows Generate and its confirmation (`why: unpinned`). The pinned baton's scripts are approved in
   advance: one signed decision bound to both pinned hashes, `via: builtin-pin`, recorded when Studio starts, when the captain
   picks baton or when a room starts it (never by a read). Once per head: a run Studio started or tried to start for this head
   (`autoTried`, `run.head`, `run.opened`), whatever its end, means a reload, a second tab or a revisit starts nothing more, and
@@ -355,8 +364,9 @@ Quality first: a skill's run is not one model round.
   the dialog closed opens nothing.
 - **What it should produce** (the confirmation's first field, `[data-explain-prompt]`, "What should it produce?" / 要產出什麼？):
   the captain's own instructions for this generation, multi-line, at most 2000 characters (`PROMPT_MAX`, a counter under it,
-  warning past 90%); empty is the skill's own default. It is prefilled with the skill's **default instructions** when the
-  captain set them, else the last instructions this skill was run with (remembered per skill, Studio-wide, in
+  warning past 90%); empty is the skill's own default. It is prefilled with the Mission's instructions for a
+  room's first page, else the skill's **default instructions** when the captain set them, else the last instructions this skill
+  was run with (remembered per skill, Studio-wide, in
   `data/review-room-explain-prompts.json`, written when a run starts), or with a version's own when the captain generates again
   from it; a line under the field says which (your default · what you last asked · edited for this run · empty). "Save as
   default for this skill" keeps the text as that skill's default ("Clear the default" when the field is empty), "Reset to
@@ -914,7 +924,8 @@ Done when (each line proved by the named suite; `bun run test:review-room` runs 
     fenced, hash-checked, never a diff; a question grounded on the document and the page; once per version on opening; the
     Library and the list keep it. — review-room-document (each rule); review-room-ui "the Review room's home takes a document
     …", "a document's room …".
-29. A Mission's material has a document room by its identity, never its name; a room keeps the start it was made with; its facts
+29. A Mission's material has a document room by its identity, never its name; a room keeps the start it was made with, and
+    its first page (none after it) is that skill with those instructions, started by itself only as rule 16 allows; its facts
     and questions are read without git, GitHub, a write, a read mark or a cost. — mission-rooms (each rule).
 
 Tests: `tests/review-baton.ts`; `tests/review-room.ts` (a real code-firstmate Task to its merge card, a scripted stub provider);

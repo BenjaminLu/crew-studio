@@ -428,7 +428,7 @@ export function installExplainer(d: ExplainerDeps) {
   const ISOLATION = { en: "The output is shown in an isolated frame: it cannot read Studio or see any token, it cannot fetch anything, and Studio's page does not let it navigate anywhere outside Studio; storage is Studio's in-memory stand-in. The skill reads the materials and its own files and writes only its output folder.",
     zh: "產出放在隔離框裡顯示：不能讀 Studio、拿不到任何 token、不能抓任何東西，Studio 的頁面也不讓它導向 Studio 以外的地方；儲存由 Studio 在記憶體裡代管。skill 只讀材料和自己的檔案、只寫自己的產出資料夾。" };
   /** the paid run the captain confirms: the room tutor's provider and model, this skill at this version, the safety limit */
-  /** prompt (a generation): the captain's instructions this offer is for; null = the last ones this skill ran with (the prefill) */
+  /** prompt (a generation): the captain's instructions this offer is for; null = the prefill (the Mission's, the skill's default, the last ones) */
   /** the skill a question's run names: the version's own (a question runs Studio's question frame, never the skill's text) */
   const askPin = (v: XVersion): Pin => ({ id: v.skill.id, v: v.skill.v, name: v.skill.name, sha256: "", filesSha256: "", bodySha: sha(QA_FRAME) });
   const offer = (k: any, skill: unknown, kind: "generate" | "ask", prompt: unknown = null, askFrom: XVersion | null = null) => {
@@ -437,10 +437,12 @@ export function installExplainer(d: ExplainerDeps) {
     let p: Pin; if (kind === "ask" && askFrom) p = askPin(askFrom); else try { p = pinOf(skill).pin; } catch (e: any) { return { error: String(e?.message ?? e), code: e?.code ?? "bad_skill" }; }
     // a question runs no skill script: only a generation names the scripts' plan and the version's decision
     const st = read(k), limitMin = settings().limitMin, scripts = kind === "ask" ? null : planText(planOf(p)), dec = kind === "ask" ? null : decisionOf(p);
-    // the prefill (no text given): the skill's default instructions, else the last ones it ran with, else none
+    // the prefill (no text given): the Mission's instructions for a first page by its skill, else the skill's default ones, else the
+    // last ones it ran with, else none
+    const first = kind === "generate" ? firstOf(k, st) : null, mission = first?.skill === p.id ? first.prompt : "";
     const def = kind === "generate" ? defaultPrompt(p.id) : null, last = kind === "generate" ? lastPrompt(p.id) : "";
-    const text = kind === "generate" ? (prompt == null ? def ?? last : normPrompt(prompt)) : "";
-    const source = prompt != null ? "given" : def != null ? "default" : last ? "last" : "none";
+    const text = kind === "generate" ? (prompt == null ? mission || (def ?? last) : normPrompt(prompt)) : "";
+    const source = prompt != null ? "given" : mission ? "mission" : def != null ? "default" : last ? "last" : "none";
     if (text.length > PROMPT_MAX) return { error: `Keep what it should produce to at most ${PROMPT_MAX} characters / 「要產出什麼」最多 ${PROMPT_MAX} 字`, code: "bad_text" };
     // the whole package is pinned (SKILL.md and every file, so a changed script is a new version), and so is what its scripts get;
     // a generation's instructions too (another prompt is another paid run: it asks again)
@@ -461,9 +463,16 @@ export function installExplainer(d: ExplainerDeps) {
   // ---------- the default skill: what a room is explained with when the captain never picked, started by itself on opening ----------
   /** the default skill at its current version (null: none) */
   const defaultSel = () => { const id = settings().defaultSkill; if (!id) return null; const s = library().find((x) => x.id === id); return s ? { id: s.id, v: s.current as number } : null; };
-  /** the skill a room is explained with: the captain's pick, else Studio's default skill */
+  /** The first page the Mission that made this room asked for (its kept start, docs/units/review-room.md "How a Mission starts a
+   *  room"), only while the room has no version; after that start is never read again. sel null: its skill left the library. */
+  const firstOf = (k: any, st: XState) => {
+    if (st.versions.length) return null; const start = d.load(k)?.start; if (!start) return null;
+    const s = library().find((x) => x.id === start.skill);
+    return { mission: String(start.mission), skill: String(start.skill), prompt: clip(normPrompt(start.prompt), PROMPT_MAX), sel: s ? { id: s.id as string, v: s.current as number } : null };
+  };
+  /** the skill a room is explained with: the captain's pick, else its first page's, else Studio's default skill */
   // the tutor's board is gone from the page: a room once set to it (tutor) is explained with the default skill like any other
-  const selectedOf = (st: XState) => st.selected ?? defaultSel();
+  const selectedOf = (k: any, st: XState) => st.selected ?? firstOf(k, st)?.sel ?? defaultSel();
   /** The built-in baton, exactly as pinned (src/domain/review-baton.ts): its scripts are approved in advance, the captain's
    *  decision, recorded once in the signed approvals ledger (via builtin-pin). A changed file or another skill decides as before. */
   const preapproved = new Set<string>();
@@ -474,13 +483,15 @@ export function installExplainer(d: ExplainerDeps) {
     catch { /* not decidable (its files changed on disk since it was recorded): it stays pending and asks */ }
   };
   /** Whether opening this room starts the default skill's generation by itself, and why not: once per head (a run Studio started
-   *  or tried to start for it, whatever its end, counts: a failure is never retried by itself), only for the default skill, only
-   *  in a room that still takes paid runs, is not archived and has nothing running. */
+   *  or tried to start for it, whatever its end, counts: a failure is never retried by itself), only for the default skill (in
+   *  a room with no page yet, the one its Mission asked for), only in a room that still takes paid runs, is not archived and has
+   *  nothing running. */
   const autoOf = (k: any) => {
-    const st = read(k), cfg = settings(), sel = selectedOf(st);
-    const base = { on: cfg.autoRun, skill: cfg.defaultSkill, head: null as string | null, due: false, tried: null as NonNullable<XState["autoTried"]>[number] | null };
+    const st = read(k), cfg = settings(), sel = selectedOf(k, st);
+    const dflt = firstOf(k, st)?.sel?.id ?? cfg.defaultSkill;
+    const base = { on: cfg.autoRun, skill: dflt, head: null as string | null, due: false, tried: null as NonNullable<XState["autoTried"]>[number] | null };
     if (!cfg.autoRun) return { ...base, why: "off" };
-    if (!sel || sel.id !== cfg.defaultSkill) return { ...base, why: "picked" };
+    if (!sel || sel.id !== dflt) return { ...base, why: "picked" };
     // only the built-in baton exactly as pinned runs without a confirmation: another skill, or a changed baton, asks (Generate)
     const lib = library().find((x) => x.id === sel.id); if (!isPinnedBaton(lib)) return { ...base, why: "unpinned" };
     let head: string | null = null; try { head = d.subjectOf(k).head || null; } catch {}
@@ -495,11 +506,12 @@ export function installExplainer(d: ExplainerDeps) {
   const takes = (k: any): boolean => (k.runs ?? k.open)();
   const autoing = new Set<string>();
   /** Start the default skill's generation for this head by itself (the captain opened the room), or, retry, once more after one
-   *  that did not finish (the captain's "Try again"): the room tutor's model, no paid confirmation, the skill's default
-   *  instructions. What kept it from starting is kept on the room and shown; nothing retries by itself. */
+   *  that did not finish (the captain's "Try again"): the room tutor's model, no paid confirmation, the Mission's
+   *  instructions for a first page, else the skill's default ones. What kept it from starting is kept on the room and shown;
+   *  nothing retries by itself. */
   async function auto(id: string, by: string, retry = false) {
     const k = d.keyOf(id); if (autoing.has(k.id)) return viewOf(k);
-    const st = read(k), cfg = settings(), sel = selectedOf(st), a = autoOf(k);
+    const st = read(k), cfg = settings(), sel = selectedOf(k, st), a = autoOf(k);
     if (retry) { if (!a.head || ["off", "picked", "unpinned", "no_head", "busy", "closed", "archived"].includes(a.why ?? "")) return viewOf(k);
       // only after one Studio started (or tried to start) by itself: a run the captain confirmed is generated again by Generate
       const last = [...st.runs].reverse().find((r) => r.kind === "generate" && r.skill.id === sel!.id && r.head === a.head);
@@ -511,7 +523,8 @@ export function installExplainer(d: ExplainerDeps) {
     try {
       st.autoTried = [...(st.autoTried ?? []), mark].slice(-50); write(k, st);
       preapprove(sel!.id);
-      const prompt = defaultPrompt(sel!.id) ?? ""; let o: any; try { o = offer(k, sel!.id, "generate", prompt); } catch (e: any) { return fail(e); }
+      const first = firstOf(k, st), prompt = (first?.skill === sel!.id && first.prompt) || (defaultPrompt(sel!.id) ?? "");
+      let o: any; try { o = offer(k, sel!.id, "generate", prompt); } catch (e: any) { return fail(e); }
       if (o.error) return fail(refuse(o.error, o.code ?? "no_tutor"));
       if (o.decide?.state === "pending") return fail(refuse("This version of the skill has scripts and no decision yet: press Generate to decide / 這個版本的 skill 有 script，還沒決定：請按「產生」決定", "confirm_required"));
       try { const v = await start(id, "generate", { skill: sel!.id, confirm: o.hash, prompt, opened: true }, by); mark.run = st.runs.at(-1)?.n; write(k, st); return v; }
@@ -522,8 +535,9 @@ export function installExplainer(d: ExplainerDeps) {
     const st = read(k), live = running.get(k.id), jobs = engine.deps.agents?.jobs as Map<string, any> | undefined;
     const job = live?.job ? jobs?.get(live.job) : null;
     // the captain's own skills (imported from a folder, a skills home or git) first, then the ones Studio ships in its library
-    const own = (s: any) => !!s.sourceKind && s.sourceKind !== "builtin";
-    return { selected: selectedOf(st), tutor: !!st.tutor, auto: autoOf(k), skills: library().map((s) => ({ id: s.id, name: nameOf(s), description: clip(s.description, 300), v: s.current, source: s.sourceKind ?? null, own: own(s) })).sort((a, b) => Number(!a.own) - Number(!b.own)),
+    const own = (s: any) => !!s.sourceKind && s.sourceKind !== "builtin", first = firstOf(k, st);
+    return { first: first ? { mission: first.mission, skill: first.skill, missing: !first.sel } : null,
+      selected: selectedOf(k, st), tutor: !!st.tutor, auto: autoOf(k), skills: library().map((s) => ({ id: s.id, name: nameOf(s), description: clip(s.description, 300), v: s.current, source: s.sourceKind ?? null, own: own(s) })).sort((a, b) => Number(!a.own) - Number(!b.own)),
       // each version names the skill version it was made with; a built-in baton's also its upstream commit (from the run's pin)
       versions: st.versions.map((v) => { const pin = st.runs.find((r) => r.n === v.run)?.skill as any, up = batonUpstreamOf(pin);
         return up ? { ...v, skill: { ...v.skill, upstream: up.slice(0, 7) } } : v; }), runs: st.runs.map((r) => ({ ...r, progress: r.progress.slice(-30) })), running: live ? live.run : null, consent: st.consent ?? null,
@@ -975,7 +989,7 @@ export function installExplainer(d: ExplainerDeps) {
      *  after one that did not finish (the stage's "Try again") */
     auto(id: string, by: string, retry = false) { return auto(id, by, retry); },
     /** the room is explained with a skill (picked, or the default one) */
-    bySkill(id: string) { try { return !!selectedOf(read(d.keyOf(id))); } catch { return false; } },
+    bySkill(id: string) { try { return !!((k) => selectedOf(k, read(k)))(d.keyOf(id)); } catch { return false; } },
     ask(id: string, a: any, by: string) { return start(id, "ask", a, by); },
     /** stop the run: its round is cancelled now (what it cost so far is recorded); a generation stopped keeps no version */
     stop(id: string) { const k = d.keyOf(id), live = running.get(k.id); if (!live) return viewOf(k);
@@ -992,7 +1006,8 @@ export function installExplainer(d: ExplainerDeps) {
       return { versions: st.versions.length, questions: st.runs.filter((r) => r.kind === "ask").length, runs: st.runs.length, usd: Math.round(usd * 10000) / 10000, running: !!live,
         generating: !!live && st.runs.find((r) => r.n === live.run)?.kind === "generate",
         updatedAt: last, latest: latest ? { n: latest.n, at: latest.at, skill: latest.skill.name } : null, heads }; },
-    /** a room's page versions and its questions as kept, by its key (what a Mission reads of it: review-room.ts facts, qa) */
+    /** a room's page versions and its questions as kept, by its key (what a Mission reads of it: review-room.ts facts, qa).
+     *  pages is the live cached record, and asks holds its live runs: read only, never changed by a caller */
     record(k: any) { const st = read(k); return { pages: st.versions, asks: st.runs.filter((r) => r.kind === "ask") }; },
     /** a room's versions as kept, for the Library: each version's folder and record (never changed once written) */
     pages(id: string) { const k = d.keyOf(id), st = read(k); return st.versions.map((v) => ({ ...v, dir: join(dirOf(k), `v${v.n}`), run: st.runs.find((r) => r.n === v.run) ?? null })); },

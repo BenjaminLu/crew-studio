@@ -766,6 +766,11 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
     const concluded = k.kind === "merge" ? !k.open() : k.kind === "pr" ? !!r.pr && r.pr.state !== "open" : k.kind === "dir" || k.kind === "doc" ? !waiting : !run || ["succeeded", "failed", "cancelled"].includes(run.status);
     return { archived: !!r.archived, running: !!b?.running, concluded, waiting };
   };
+  /** facts and qa never throw: a refusal (Studio's own lower-case code: no such room, not a merge card) is an ordinary answer; any
+   *  other error (a file system's code is upper case) is said once per room in Studio's log */
+  const factsSaid = new Set<string>();
+  const factsError = (id: string, e: any) => { if (/^[a-z][a-z_-]*$/.test(String(e?.code ?? "")) || factsSaid.has(id)) return; factsSaid.add(id);
+    console.error(`review room ${id}: its facts could not be read: ${e?.stack ?? e}`); };
   /** a question the tutor answered (one that failed or was stopped is not) */
   const answered = (r: { status: string; answer?: string }) => r.status === "done" && !!r.answer;
   const markRead = (k: Key) => { const r = load(k); if (r && unread(k, r)) { r.read = new Date().toISOString(); save(k, r); notify(k); } };
@@ -855,10 +860,10 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
     facts(id: string): RoomFacts | null { try {
       const k = keyOf(id, false), r = load(k); if (!r) return null; const { pages, asks } = explainer.record(k), last = asks.at(-1);
       return { id: k.id, kind: k.kind, head: headOf(k, r) || null, open: k.open(), running: explainer.running(k.id), archived: !!r.archived, answered: asks.filter(answered).length,
-        last: last ? { question: String(last.question ?? "").slice(0, 200), at: last.at, status: last.status } : null, pages: pages.map((v) => ({ n: v.n, skill: v.skill.name, at: v.at })) }; } catch { return null; } },
+        last: last ? { question: String(last.question ?? "").slice(0, 200), at: last.at, status: last.status } : null, pages: pages.map((v) => ({ n: v.n, skill: v.skill.name, at: v.at })) }; } catch (e) { factsError(id, e); return null; } },
     /** The room's latest answered questions, at most limit, newest last, each answer whole (the version it was about); none for no such room */
     qa(id: string, limit: number): { n: number; version: number | null; at: string; question: string; answer: string }[] { if (!(limit >= 1)) return []; try {
-      const k = keyOf(id, false); return load(k) ? explainer.record(k).asks.filter(answered).slice(-Math.floor(limit)).map((r) => ({ n: r.n, version: r.from, at: r.at, question: r.question ?? "", answer: r.answer! })) : []; } catch { return []; } },
+      const k = keyOf(id, false); return load(k) ? explainer.record(k).asks.filter(answered).slice(-Math.floor(limit)).map((r) => ({ n: r.n, version: r.from, at: r.at, question: r.question ?? "", answer: r.answer! })) : []; } catch (e) { factsError(id, e); return []; } },
     /** Archive a room or restore it (the captain, on this Mac): it moves between 封存 and its own zone, and nothing else about it
      *  changes. A room with no file yet (a merge card's, before any page) gets one, or the list could not show it. */
     archive(id: string, on: unknown, by: string) { if (typeof on !== "boolean") throw refuse("archived is true or false", "bad_request");
