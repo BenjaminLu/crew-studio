@@ -51,7 +51,7 @@ tools comes from `src/observe/catalog.ts`.
 | `doctor` | `doctor:<item>` | `#/doctor` | Doctor's rows (`diagnose`), home paths as `~` |
 | `settings` | `settings:studio` | `#/settings` | the non-secret settings only: chat provider, which keys are present, sharing, phone driving |
 | `peer` | `peer:lan-…`, `peer:phone-…` | `#/lan` | LAN peers and paired phones, redacted: never a key, an address or what a peer calls itself |
-| `mission` | `mission:M-01` | `#/mission/<id>` | a Mission's page with nothing saved (`read(id)`, `src/mission-routes.ts`); for each material's review room its latest 10 answered questions (`reviewRoom.qa`), each answer cut at 600 characters and untrusted; what does not fit leaves the oldest out (`questionsNotShown`). A room, Task, card or artifact of a withheld Task gives its counts and `withheld`, none of its words |
+| `mission` | `mission:M-01` | `#/mission/<id>` | a Mission's page with nothing saved (`read(id)`, `src/mission-routes.ts`); for each material's review room its latest 10 answered questions (`reviewRoom.qa`), each answer cut at 600 characters and untrusted; what does not fit leaves out older questions first, then shortens answers, then leaves out each room's newest question (`questionsNotShown`), and only then the oldest entries of the longest list (`notShown`: how many of each). A room, Task, card or artifact of a withheld Task gives its counts and `withheld`, none of its words |
 
 Every board route is a kind's (its page, its list or one of the pages it names in `pages`) or a read tool's (`TOOL_PAGES`:
 the board and the Firstmate panel are `studio_now`'s, the activity log, an event and the retro `studio_events'`, the roadmap and Unfiled

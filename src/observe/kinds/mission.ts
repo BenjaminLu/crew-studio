@@ -12,6 +12,7 @@ import { roomWithheld } from "./room";
 
 const QUESTIONS = 10, ANSWER_MAX = 600, PAGES = 5;
 const GONE = "Studio has no readable record of this room: it is gone, or its file is damaged";
+const UNKNOWN = "Studio cannot tell which Task this room belongs to: its text is withheld";
 const DAMAGED = "This entry in the Mission's file is damaged";
 const DAMAGED_MISSION = "Part of this Mission's file is damaged, so Studio cannot read the rest of it";
 
@@ -19,16 +20,18 @@ const HOME = homedir();
 /** what a material points at, as shown: a file from the home folder (~), a link without the credentials in it */
 const place = (kind: string, v: unknown) => { const t = String(v ?? "");
   return kind === "file" && HOME.length > 1 && (t === HOME || t.startsWith(HOME + "/")) ? `~${t.slice(HOME.length)}` : kind === "link" ? scrubUrlUserinfo(t) : t; };
-const cut = (t: string) => (t.length > ANSWER_MAX ? `${t.slice(0, ANSWER_MAX - 1)}…` : t);
+const cut = (t: string, max = ANSWER_MAX) => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
 const runOf = (s: Sources, id: unknown) => s.engine.get(String(id)) ?? s.engine.get(String(id).toUpperCase());
 
 /** Why a material's words are withheld: its room's Task (the room kind's own decision, with the Task that hosts the room), or the
- *  Task that made its artifact. A room whose Task cannot be told is withheld too. */
+ *  Task that made its artifact. A room Studio has but cannot read, so that its Task cannot be told, is withheld too; no such
+ *  room is not. A room material not opened yet names its room. */
 function materialWithheld(s: Sources, x: any): string | null {
   const art = x.kind === "artifact" ? kindDef("artifact")?.get(s, String(x.ref))?.withheld : null; if (art) return art;
-  const room = x.room ?? (x.kind === "room" ? String(x.ref) : null); if (!room) return null; // a room material not opened yet names its room
-  const own = roomWithheld(s, room); if (own || /^(SC|R)-/.test(room) || !x.facts) return own;
-  try { return roomWithheld(s, room, (s.engine as any).reviewRoom.view(room, false)); } catch { return "Studio cannot tell which Task this room belongs to: its text is withheld"; }
+  const room = x.room ?? (x.kind === "room" ? String(x.ref) : null); if (!room) return null;
+  if (/^(SC|R)-/.test(room)) return roomWithheld(s, room);
+  const rr = (s.engine as any).reviewRoom;
+  try { return roomWithheld(s, room, rr.view(room, false)) ?? (rr.facts(room) ? null : UNKNOWN); } catch (e: any) { return e?.code === "not_found" ? null : UNKNOWN; }
 }
 function materialData(s: Sources, x: any): Record<string, unknown> {
   if (!x?.id) return { problem: DAMAGED };
@@ -59,17 +62,26 @@ function missionData(s: Sources, p: MissionPage): Record<string, unknown> {
 }
 
 const bytes = (v: unknown) => Buffer.byteLength(JSON.stringify(v));
-/** Leave the oldest questions out, from the room that shows the most, until the answer fits `budget`: the registry's own cut takes
- *  from the end of a list, where the newest are. Each room keeps its newest one; what is left out is counted. */
-function fitQuestions(data: Record<string, unknown>, budget: number): Record<string, unknown> {
-  // what the envelope adds: each untrusted path is listed twice, then its own fields and the trust note
-  const s = shape(def, data), rooms = (data.materials as any[]).filter((x) => x.qa?.length);
-  let size = bytes(s.data) + s.untrusted.reduce((n, p) => n + 2 * (p.length + 8), 0) + 700;
-  while (size > budget) {
-    const x = rooms.reduce((a, b) => (b.qa.length > (a?.qa.length ?? 1) ? b : a), null as any); if (!x) break;
-    size -= bytes(x.qa.shift()) + 150; x.questionsNotShown++;
-  }
-  return data;
+/** about what `data` weighs once shaped: each untrusted path is listed twice in the envelope */
+const weigh = (data: Record<string, unknown>) => { const x = shape(def, data); return bytes(x.data) + x.untrusted.reduce((n, p) => n + 2 * (p.length + 10), 0); };
+const LISTS = ["materials", "done", "tasks", "prs", "asks"];
+/** Make a Mission fit `budget`, least worth first: older questions (from the room that shows the most), the ends of long answers,
+ *  then of notes, and the page list (its count stays), each room's newest question, and only then whole entries, the oldest of the
+ *  longest list. The registry's own cut takes from the end of a list, where the newest are, and does not say how many. What is
+ *  left out is counted (questionsNotShown, notShown). */
+function fitMission(data: Record<string, any>, budget: number): Record<string, unknown> {
+  const max = budget - 500, rooms = (data.materials as any[]).filter((x) => x.qa?.length); // 500: the envelope's own fields and the trust note
+  let size = weigh(data);
+  const drop = (x: any) => { size -= weigh({ materials: [{ qa: [x.qa.shift()] }] }) - weigh({ materials: [{ qa: [] }] }); x.questionsNotShown++; };
+  while (size > max) { const x = rooms.reduce((a, b) => (b.qa.length > (a?.qa.length ?? 1) ? b : a), null as any); if (!x) break; drop(x); }
+  for (const n of [300, 150, 80]) if (size > max) { for (const x of rooms) for (const q of x.qa) q.answer = cut(q.answer, n); size = weigh(data); }
+  if (size > max) { for (const x of data.materials) { if (x.kind === "note" && x.ref) x.ref = cut(x.ref, 200); if (x.last) x.last = { ...x.last, question: cut(x.last.question, 60) }; if (x.pages?.latest) x.pages = { count: x.pages.count }; } size = weigh(data); }
+  for (const x of rooms) { if (size <= max) break; while (x.qa.length) drop(x); }
+  if (size <= max) return data;
+  const lists = LISTS.map((key) => { const each = (data[key] as any[]).map((v) => weigh({ [key]: [v] }) - weigh({ [key]: [] }) + 1); return { key, each, sum: each.reduce((a, b) => a + b, 0), at: 0 }; });
+  size += 80; // notShown itself
+  while (size > max) { const l = lists.reduce((a, b) => (b.sum > a.sum ? b : a)); if (l.each.length - l.at <= 1) break; const n = l.each[l.at++]; l.sum -= n; size -= n; }
+  return { ...data, ...Object.fromEntries(lists.map((l) => [l.key, data[l.key].slice(l.at)])), notShown: Object.fromEntries(lists.filter((l) => l.at).map((l) => [l.key, l.at])) };
 }
 
 const source = (s: Sources) => s.missions?.() ?? null;
@@ -81,7 +93,7 @@ const def: KindDef = registerKind({
   about: "A Mission: a goal the captain drives, its done items, Tasks, pull requests, asks and materials, with what was asked in each material's review room and whether the captain got it.",
   scope: () => null, grantable: false, viewer: "desktop",
   fields: [
-    ...["id", "status", "createdAt", "doneCount", "pending", "running", "problem", "roomDefault.skill",
+    ...["id", "status", "createdAt", "doneCount", "pending", "running", "problem", "notShown", "roomDefault.skill",
       ...under("done[]", ["id", "checked"]), ...under("waiting.cards[]", ["id", "run", "kind", "withheld"]), "waiting.asks",
       ...under("tasks[]", ["id", "status", "found", "withheld"]), ...under("prs[]", ["id", "url", "stage", "found"]), ...under("asks[]", ["id", "status", "at"]),
       ...under("materials[]", ["id", "kind", "source", "addedAt", "room", "problem", "withheld", "open", "running", "archived", "answered", "questionsNotShown", "understood", "newer", "last.at", "last.status",
@@ -98,7 +110,7 @@ const def: KindDef = registerKind({
   list: (s) => (source(s)?.list() ?? []).map((m) => entity(m, summary(s, m))),
   get: (s, id) => {
     const from = source(s); if (!from) return null;
-    try { const p = from.read(id); return p ? entity(p.mission, fitQuestions(missionData(s, p), BUDGET.summary), () => fitQuestions(missionData(s, p), BUDGET.full)) : null; }
+    try { const p = from.read(id); return p ? entity(p.mission, fitMission(missionData(s, p), BUDGET.summary), () => fitMission(missionData(s, p), BUDGET.full)) : null; }
     catch { const m = from.list().find((x) => x.id === id); return m ? entity(m, { ...summary(s, m), problem: DAMAGED_MISSION }) : null; }
   },
 });
