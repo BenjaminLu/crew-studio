@@ -316,7 +316,7 @@ export function installExplainer(d: ExplainerDeps) {
   const write = (k: any, s: XState) => { const f = stateFile(k); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f + ".tmp", JSON.stringify(s)); renameSync(f + ".tmp", f); cache.set(f, s); };
   // ---------- a question's pictures: the room's own files, for as long as the room ----------
   const filesOfRoom = (k: any) => new AttachmentStore(dirOf(k), "attachments");
-  const refusal = (r: { code: string; reason: { en: string; "zh-TW": string } }) => refuse(`${r.reason.en} / ${r.reason["zh-TW"]}`, r.code);
+  const refusal = (r: { code: string; reason: { en: string; "zh-TW": string }; missing?: string[] }) => Object.assign(refuse(`${r.reason.en} / ${r.reason["zh-TW"]}`, r.code), r.missing ? { missing: r.missing } : {});
   /** the pictures a question names, each one of this room's own; refused when one is not there (never dropped) */
   const picturesOf = (k: any, list: unknown): AttachmentFile[] => { const r = filesOfRoom(k).resolve(list); if (!r.ok) throw refusal(r); return r.files; };
   const pictureRef = ({ path: _path, ...ref }: AttachmentFile): AttachmentRef => ref;

@@ -17,7 +17,7 @@ const enc = encodeURIComponent;
 /** Studio's built-in baton (src/domain/review-baton.ts BATON_PIN.id): the room's default skill */
 const BUILTIN = "studio-baton";
 const api = async (u) => { const r = await fetch(u); let j = {}; try { j = await r.json(); } catch {} if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { code: j.code }); return j; };
-const postJ = async (u, b) => { const r = await fetch(u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b ?? {}) }); let j = {}; try { j = await r.json(); } catch {} if (!r.ok || j.error) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { code: j.code, offer: j.offer }); return j; };
+const postJ = async (u, b) => { const r = await fetch(u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b ?? {}) }); let j = {}; try { j = await r.json(); } catch {} if (!r.ok || j.error) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { code: j.code, offer: j.offer, missing: j.missing }); return j; };
 const onRoom = (id) => S.route?.name === "room" && S.route.arg === id;
 const base = (id) => `/api/review-room/${enc(id)}/explain`;
 const state = (id) => X.st.get(id) || null;
@@ -664,6 +664,8 @@ async function send(id, q, confirm, consent, decision) {
     clearTimeout(p.timer); if (X.pend.get(id) === p) X.pend.delete(id); schedule(id); for (const a of ask.files) if (a.url) URL.revokeObjectURL(a.url); }
   catch (e) { clearTimeout(p.timer); const mine = X.pend.get(id) === p;
     if (e.code === "confirm_required" && e.offer) { if (mine) { p.phase = "confirm"; p.offer = e.offer; want = "[data-explain-askok]"; } else giveBack(id, ask); }
+    // a picture Studio no longer has (swept before it was asked about): marked, and the question is back in the box to remove it
+    else if (mine && Array.isArray(e.missing) && ask.files.some((a) => e.missing.includes(a.ref?.id))) { for (const a of ask.files) if (e.missing.includes(a.ref?.id)) Object.assign(a, { state: "refused", code: e.code, error: T("Studio no longer has this picture: remove it, then attach it again.", "Studio 已經沒有這張圖片：請移除後重新附加。") }); unpend(id); }
     else if (mine) { p.phase = "refused"; p.why = bi(e.message); } else X.err.set(id, bi(e.message)); }
   finally { X.posting.delete(`${id}/ask`); refresh(id); if (X.pend.get(id) === p && p.phase === "refused") pendInView(); }
 }

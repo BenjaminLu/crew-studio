@@ -608,6 +608,13 @@ try {
     await w.click("[data-explain-send]"); await w.waitForSelector("[data-explain-askok]"); reply = BUSY; await press("[data-explain-askok]"); await w.waitForSelector("[data-explain-retry]");
     ok(asks.at(-1).confirm === ASK_OFFER.hash && asks.at(-1).attachments?.join() === RED && (await shown('[data-explain-pending="refused"]')) === RED, `${tag}: confirmed, then refused: the picture went, and stays with its question`, JSON.stringify(asks.at(-1)));
     const n = asks.length; await press("[data-explain-retry]"); await w.waitForFunction(() => document.querySelector("[data-explain-retry]:not([disabled])")); ok(asks.length === n + 1 && asks.at(-1).attachments?.join() === RED && asks.at(-1).question === "Why only five?", `${tag}: Retry sends the same text and picture`);
+    // a picture Studio no longer keeps (swept before it was asked about): its question comes back, and that picture says it cannot go
+    await press("[data-explain-pendx]"); await paste(blue, "blue.png"); await ready(2); const m0 = asks.length;
+    reply = (r) => r.fulfill({ status: 400, json: { error: "An attached file is no longer available; attach it again. / 有附件已不存在，請重新附加。", code: "attachmentMissing", missing: [BLUE] } });
+    await w.click("[data-explain-send]"); await w.waitForFunction(() => document.querySelector('[data-explain-pics] .att-chip[data-att="refused"]'), null, { timeout: 5000 }).catch(() => {});
+    ok(asks.length === m0 + 1 && (await chips()) === "node.png:ready,blue.png:refused" && (await box()) === "Why only five?" && (lang === "en" ? /no longer/ : /已經沒有/).test(await w.$eval('[data-explain-pics] [data-att="refused"] [role="alert"]', (e) => e.textContent).catch(() => "")), `${tag}: a picture Studio no longer has is marked, the question and the others are back in the box`, JSON.stringify([await chips(), await box()]));
+    await w.click("[data-explain-send]"); ok(asks.length === m0 + 1, `${tag}: it is not sent again with it`); await press('[data-explain-pics] [data-att="refused"] .att-x');
+    reply = BUSY; await w.click("[data-explain-send]"); await w.waitForSelector("[data-explain-retry]"); ok(asks.at(-1).attachments?.join() === RED, `${tag}: with it removed the question goes`);
     // another question goes first: the refused one is back in the box, not gone
     reply = (r) => { const b = asks.at(-1); V = { ...V, runs: [made, run(2, "ask", "done", { question: b.question, from: 1, answer: "Yes." })] }; r.fulfill({ json: V }); };
     await w.fill("[data-explain-q]", "Is it safe?"); await w.click("[data-explain-send]"); await w.waitForSelector('[data-explain-answer="2"]');

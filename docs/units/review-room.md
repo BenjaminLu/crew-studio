@@ -309,7 +309,7 @@ in place (a link whose own handler takes the click, or that is not http(s), is l
   docs/units/chat-attachments.md) in a folder of the room's own, `<room>-explain/attachments/`: named by their sha256, typed
   by their bytes (the file's name is only a label), as long as the room. `POST …/explain/attach {name, base64}` (the desktop
   captain, the body capped) keeps one and answers its record; `ask` names them (`attachments: [<sha256>]`) and is refused
-  before anything runs when one is not this room's (`attachmentMissing`). An upload no question took goes after 24 hours,
+  before anything runs when one is not this room's (`attachmentMissing`, with the ids in `missing`: the page gives the question back and marks those pictures, so the captain sees which to remove). An upload no question took goes after 24 hours,
   checked at the next upload. `GET …/explain/attachment/<sha256>` serves only that room's own, hash-checked, under a CSP that
   runs nothing. A question is its text and its pictures everywhere in the page (the ask box, waiting for the output, the
   confirmation, a refusal and Retry, Cancel), and its run keeps them (`run.attachments`) however it ends. The tutor gets each
