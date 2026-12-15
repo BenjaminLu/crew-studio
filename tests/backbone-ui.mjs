@@ -1,8 +1,8 @@
 import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 import { checkedTempDir, assertTempRepo } from "./lib/git-hygiene.mjs"; // repositories only in checked temp folders
-// The backbone sidebar (docs/architecture.md §2): exactly Board, Firstmate, Terminals, Inbox, Crew,
+// The backbone sidebar (docs/architecture.md §2): exactly Missions, Board, Firstmate, Terminals, Inbox, Crew,
 // Runs, Workflows, Skills, Library and a gear; labs routes show a roadmap panel without the
-// flag and work with it (Settings toggle or ?labs=1); home is the Board; the
+// flag and work with it (Settings toggle or ?labs=1); home is Missions; the
 // roadmap page lists the planned items. 1440 and 390, light and dark.
 //   node tests/backbone-ui.mjs
 import { spawn, spawnSync } from "node:child_process";
@@ -49,13 +49,14 @@ try {
     await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.abort());
     const p = await ctx.newPage(); p.on("pageerror", (e) => errors.push(`${width}/${scheme}: ${e}`));
     await p.goto(`${base}/`); await p.waitForTimeout(600);
-    ok(p.url().endsWith("#/board"), `home is the Board at ${width} ${scheme}`, p.url());
+    ok(p.url().endsWith("#/missions"), `home is Missions at ${width} ${scheme}`, p.url());
     const views = await p.$$eval(".nav > .nav-item", (bs) => bs.filter((b) => !b.hidden && getComputedStyle(b).display !== "none").map((b) => b.dataset.view));
     // Projects (e0476a6): on a desktop it is the sidebar's own Projects section; the backbone item shows only on a phone
     // the Review room (its rooms, a way back into each) is a backbone item since the room became a whole screen of its own
     // Peers (board-to-board work, docs/units/lan-relay.md) is a backbone item: its inbox waits on the desktop captain
-    const want = ["board", "firstmate", "terminals", "inbox", "prs", "crew", "runs", "workflows", "skills", "library", "room", "lan", ...(width < 760 ? ["projects"] : [])];
-    ok(JSON.stringify(views) === JSON.stringify(want), `the sidebar has exactly the twelve backbone items${width < 760 ? " plus Projects" : ""} at ${width} ${scheme}`, JSON.stringify(views));
+    // Missions (public/missions.js) is first: Studio opens on it
+    const want = ["missions", "board", "firstmate", "terminals", "inbox", "prs", "crew", "runs", "workflows", "skills", "library", "room", "lan", ...(width < 760 ? ["projects"] : [])];
+    ok(JSON.stringify(views) === JSON.stringify(want), `the sidebar has exactly the thirteen backbone items${width < 760 ? " plus Projects" : ""} at ${width} ${scheme}`, JSON.stringify(views));
     ok(await p.locator(".side-foot #navSettings").isVisible(), `the gear is at the sidebar foot at ${width} ${scheme}`);
     ok(!(await p.locator(".nav-labs").isVisible()) && (await p.locator(".nav-labs .nav-item").count()) > 0, `labs items are out of the sidebar without the flag at ${width} ${scheme}`);
     ok((await p.locator('.nav-item[data-view="inbox"] .bb-intents').count()) === 0 && (await p.locator("#navSettings #navDoctor").count()) === 1, `the attention counts sit on the backbone: the Inbox counts decisions only, the Doctor's count is on the gear at ${width} ${scheme}`);
@@ -118,7 +119,7 @@ try {
       ok(await Promise.race([p.evaluate(() => new Promise((r) => setTimeout(() => r(!!document.querySelector('.nav-labs .nav-item[data-view="late"]')), 50))), new Promise((r) => setTimeout(() => r(false), 2000))]), "an item added later lands in labs and the page stays responsive");
       await p.evaluate(() => setLang("zh-TW")); await p.waitForTimeout(200);
       const zh = await p.$$eval(".nav > .nav-item[data-backbone] .nl", (ns) => ns.map((n) => n.textContent));
-      ok(JSON.stringify(zh) === JSON.stringify(["看板", "Firstmate", "終端機", "收件匣", "Pull requests", "船員", "任務", "流程", "技能", "成品庫", "審查室", "區網同事", "專案"]) && (await p.getAttribute("#navSettings", "aria-label")) === "設定", "switching to zh-TW relabels the backbone items and the gear", JSON.stringify(zh));
+      ok(JSON.stringify(zh) === JSON.stringify(["任務目標", "看板", "Firstmate", "終端機", "收件匣", "Pull requests", "船員", "任務", "流程", "技能", "成品庫", "審查室", "區網同事", "專案"]) && (await p.getAttribute("#navSettings", "aria-label")) === "設定", "switching to zh-TW relabels the backbone items and the gear", JSON.stringify(zh));
       await p.evaluate(() => setLang("en"));
     }
     if (width === 390 && scheme === "dark") {

@@ -72,7 +72,7 @@ const routes = { board: viewBoard, inbox: viewInbox, crew: viewCrew, activity: v
 /** the route the address names now (route() draws it): name, its path parts and its query */
 function hashRoute() {
   // a route may carry a query after "?" (#/run/R-1?card=SC-2, #/runs?project=studio): S.route.query
-  const raw = location.hash.replace(/^#\/?/, "") || "board", qi = raw.indexOf("?");
+  const raw = location.hash.replace(/^#\/?/, "") || "missions", qi = raw.indexOf("?");
   const [name, ...rest] = (qi < 0 ? raw : raw.slice(0, qi)).split("/");
   const query = new URLSearchParams(qi < 0 ? "" : raw.slice(qi + 1));
   const normalized = name === "tasks" ? (/^R-\d+$/.test(rest[0] || "") ? "run" : "runs") : name;

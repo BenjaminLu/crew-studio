@@ -81,8 +81,27 @@ function setCount(n) { const c = document.getElementById("navPrs"); if (!c) retu
 // a live update never redraws the list under a drag, and gives the keyboard focus back to the row that had it
 // a refresh that lands while a row is dragged or its actions menu is open waits: redrawing would orphan them
 const redraw = () => { if (S.route?.name !== "prs") return; if (PW.drag || closeMenu) { PW.later = true; return; }
-  const had = document.activeElement?.closest?.("[data-prs-row]")?.dataset.prsRow; render();
-  if (had && document.activeElement === document.body) document.querySelector(`[data-prs-row="${CSS.escape(had)}"]`)?.focus({ preventScroll: true }); };
+  const at = document.activeElement?.closest?.("[data-prs-row],[data-prs-merged]"), had = at ? (at.dataset.prsRow != null ? `[data-prs-row="${CSS.escape(at.dataset.prsRow)}"]` : `[data-prs-merged="${CSS.escape(at.dataset.prsMerged)}"]`) : null;
+  render();
+  if (had && document.activeElement === document.body) document.querySelector(had)?.focus({ preventScroll: true });
+  deepLink(); };
+// a link from elsewhere names one pull request (a Mission's row: #/prs?pr=owner/repo#12): the page opens the tab that holds
+// it, marks the row and brings it into view with the focus, once per visit. Ids match whatever their case. A pull request
+// the list does not hold (yet) is tried again when the next read lands.
+const isTarget = (id) => !!PW.target && String(id).toLowerCase() === PW.target;
+function deepLink() {
+  const want = S.route?.name === "prs" ? S.route.query?.get("pr") : null;
+  if (!want || !PW.data || PW.deep === location.hash) return;
+  const k = want.toLowerCase(), same = (r) => String(r.id).toLowerCase() === k;
+  const open = (PW.data.rows || []).find(same), ship = open ? null : (PW.data.merged || []).find((r) => same(r) && isShip(r.tab));
+  if (!open && !ship) return;
+  PW.deep = location.hash; PW.target = k;
+  if (open && PW.tab !== "all" && PW.tab !== open.next.kind) PW.tab = "all";
+  if (ship) PW.tab = ship.tab;
+  render();
+  const el = document.querySelector(open ? `[data-prs-row="${CSS.escape(open.id)}"]` : `[data-prs-merged="${CSS.escape(ship.id)}"]`);
+  if (el) { el.scrollIntoView({ block: "center" }); el.focus({ preventScroll: true }); }
+}
 async function load() {
   try { PW.data = await getJ("/api/prs"); PW.err = null; setCount(PW.data.count); } catch (e) { PW.err = e.message; }
   redraw();
@@ -96,7 +115,7 @@ async function act(u, b, done) {
   try { PW.data = await postJ(u, b); setCount(PW.data.count); if (done) flash(done); } catch (e) { flash(e.message); }
   redraw();
 }
-const enter = () => { const on = S.route?.name === "prs"; if (on && !PW.onPage) { PW.onPage = true; load().then(refresh); } else if (!on) { PW.onPage = false; closeMenu?.(); } }; // leaving the page closes an open actions menu (it would float over the next page and hold redraws back)
+const enter = () => { const on = S.route?.name === "prs"; if (on && !PW.onPage) { PW.onPage = true; load().then(refresh); } else if (!on) { PW.onPage = false; PW.deep = PW.target = null; closeMenu?.(); } else if (on && PW.deep !== location.hash) { PW.target = null; deepLink(); } }; // leaving the page closes an open actions menu (it would float over the next page and hold redraws back)
 addEventListener("hashchange", () => setTimeout(enter, 0)); setTimeout(enter, 0);
 fetch("/api/prs/count").then((r) => (r.ok ? r.json() : null)).then((j) => j && setCount(j.count)).catch(() => {});
 window.liveListen?.("prs", (m) => { let d = {}; try { d = JSON.parse(m.data); } catch {} if (typeof d.count === "number") setCount(d.count); if (S.route?.name === "prs" && !d.refreshing) load(); });
@@ -222,7 +241,7 @@ function issueCell(r) {
 }
 function rowView(r, d) {
   const c = r.changed, n = r.next, miss = r.approvals?.missing || [];
-  const el = h("div", { class: `pw-row${c ? " chg" : ""}`, role: "row", tabindex: "0", draggable: "true", "data-prs-row": r.id, "data-next": n.kind, "aria-label": `${r.id} ${r.title}`,
+  const el = h("div", { class: `pw-row${c ? " chg" : ""}${isTarget(r.id) ? " pw-target" : ""}`, role: "row", tabindex: "0", draggable: "true", "data-prs-row": r.id, "data-prs-target": isTarget(r.id) ? "" : null, "data-next": n.kind, "aria-label": `${r.id} ${r.title}`,
     onclick: (e) => { if (e.target.closest("button,a,select,input")) return; detail(r); },
     onkeydown: (e) => { if (e.target !== el) return; if (e.key === "Enter") { e.preventDefault(); detail(r); } else if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); move(r.id, e.key === "ArrowUp" ? -1 : 1); } },
     ondragstart: (e) => { PW.drag = r.id; e.dataTransfer.setData("text/plain", r.id); el.classList.add("dragging"); },
@@ -345,7 +364,7 @@ function shipTable(d) {
 const markLive = (ids) => { ids.forEach((id) => PW.checked.delete(id)); return act("/api/prs/ship/mark", { prs: ids }, ids.length === 1 ? T(`${ids[0]} marked as in production`, `${ids[0]} 已標記為已上線`) : T(`${ids.length} pull requests marked as in production`, `${ids.length} 個 PR 已標記為已上線`)); };
 function shipRow(r, i) {
   const n = shipNext(r);
-  return h("div", { class: "pw-row pw-ship", role: "row", "data-prs-merged": r.id, "data-ship": r.ship.live ? "live" : "merged" },
+  return h("div", { class: `pw-row pw-ship${isTarget(r.id) ? " pw-target" : ""}`, role: "row", "data-prs-merged": r.id, "data-ship": r.ship.live ? "live" : "merged", "data-prs-target": isTarget(r.id) ? "" : null, tabindex: isTarget(r.id) ? "-1" : null },
     h("span", { role: "cell" }, r.tab === "merged" ? h("input", { type: "checkbox", "data-prs-pick": r.id, "aria-label": T(`Select ${r.id}`, `選擇 ${r.id}`), checked: PW.checked.has(r.id), onchange: (e) => { e.target.checked ? PW.checked.add(r.id) : PW.checked.delete(r.id); render(); } }) : null),
     h("span", { class: "tid" }, String(i + 1)),
     h("span", { class: "pw-pr", role: "cell" },
@@ -1092,6 +1111,10 @@ function settingsModal(o = {}) {
 }
 
 // opening the page (a link, a reload, the sidebar) loads it and asks for a refresh; a redraw while it is open does not
-routes.prs = () => { if (!PW.onPage) setTimeout(enter, 0); return view(); };
+// the row a link named keeps the focus through any redraw of the page (a live update, another page's soft redraw)
+routes.prs = () => { if (!PW.onPage) setTimeout(enter, 0);
+  const keep = !!PW.target && !!document.activeElement?.matches?.("[data-prs-target]"), v = view();
+  if (keep) queueMicrotask(() => { if (document.activeElement === document.body) v.querySelector?.("[data-prs-target]")?.focus({ preventScroll: true }); });
+  return v; };
 window.crewPrs = { reload: load, state: PW };
 })();

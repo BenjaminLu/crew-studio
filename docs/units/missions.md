@@ -1,0 +1,84 @@
+# Unit missions: Missions, phase 1
+
+What: a Mission is a goal the captain is driving for days, with the Tasks, PRs, materials and asks that serve it. Studio now opens on Missions; each Mission has a page, and work that no Mission claims is listed under Unfiled. Spec: `docs/superpowers/specs/2026-12-14-mission-centered-studio-design.md` (§5.1 what a Mission is, §5.3 the Mission page, §5.9 phases). This is phase 1 of §5.9.
+
+Why: the unit of the captain's work is not one workflow run but a goal that spans several Tasks, PRs, documents and people. Studio only saw the Tasks and PRs.
+
+## Data
+
+One file per Mission: `data/missions/<id>.json` (ids `M-01`, `M-02`, ...). It stores references only, never copies of a Task or PR:
+
+- `title` (120 chars), `goal` (400), `status` (`active`, `paused`, `done`), `emoji`.
+- `done`: the "Done when" items, each `{id, text, checked, evidence}`; evidence is `null`, `{kind:"link", url}` or `{kind:"pr-live", pr}`.
+- `tasks`: Task ids. `prs`: `owner/repo#N`. Both are strings of at most 200 characters, matched case-insensitively everywhere (link, page, waiting count, Unfiled).
+- `materials`: `{id, kind (link|pr|file|artifact|room), title, ref, source, addedAt}`.
+- `asks`: `{id, who, what, status (open|asked|answered|confirmed), answer, at}`.
+
+Caps: 100 done items, 200 Tasks, 200 PRs, 500 materials, 500 asks. Writes are atomic (temp file, rename) and run under a per-Mission lock that re-reads the file inside the lock. A file of the wrong shape is skipped as corrupt, so no route trips over it.
+
+## Routes
+
+All live in `src/mission-routes.ts`, mounted in `src/server.ts`.
+
+Auth: a desktop read needs Studio's session, otherwise 401 `session`. Every write (POST) from a phone is 403 `desktopOnly`; the page reads `/api/remote/me` and draws no write control on a phone. A body that is not a JSON object, or fails validation, is 400 with `{error}`. A missing Mission is 404 `notFound`. A read failure is 500.
+
+| Route | Does | Answers |
+| --- | --- | --- |
+| `GET /api/missions` | summaries: title, goal, status, done count, number waiting on the captain, running Tasks; plus counts of unfiled work | `{missions, unfiled}` |
+| `POST /api/missions` | create; body `{title, goal?, done?: string[], emoji?}` | 201 with the Mission |
+| `GET /api/missions/unfiled` | work no active or paused Mission claims | `{tasks, prs, cards}` |
+| `GET /api/missions/<id>` | one Mission with its Tasks, PRs (with stage), what waits on the captain, materials | the page object |
+| `POST /api/missions/<id>` | edit `title`, `goal`, `emoji`, `status` | the Mission |
+| `POST /api/missions/<id>/done` | `{add}`, `{set, checked}`, `{remove}` or `{evidence:{id, pr}}`. A tick is set, never flipped, so two stale tabs sending the same click agree; `{toggle}` is refused (400) | the Mission |
+| `POST /api/missions/<id>/link` | `{kind: "task"\|"pr", ref, on: true\|false}`; references match case-insensitively and are never duplicated | the Mission |
+| `POST /api/missions/<id>/materials` | `{add:{kind, ref, title?}}` or `{remove}`; `link` must be http(s), `file` an absolute path or `~/`, `pr` is `owner/repo#N` | the Mission |
+| `POST /api/missions/<id>/asks` | `{add:{who, what}}`, `{remove}` or `{id, status?, answer?}` | the Mission |
+| `POST /api/missions/<id>/delete` | remove the file | `{ok:true}` |
+
+## PR stage
+
+A PR's stage comes from PR watch (`prRows` in `src/server.ts`), matched by `owner/repo#N`:
+
+- open and `next.kind` is `fix` gives `fix`; `merge` gives `merge`; anything else gives `review`.
+- merged and PR watch's live verdict true (`ship.live`, or every production env on) gives `live`; merged otherwise gives `rolling`.
+- no row (PR watch off, or Studio does not know the PR) gives `unknown`. PR watch lists only open and merged pull requests, so the adapter passes only those: a PR closed without merge has no row and reads `unknown`. (`prStage` would answer `closed` for a closed row, but no route reaches it in phase 1.)
+
+A done item with `pr-live` evidence is persisted as checked the first time its PR reads `live` (on a read of the Mission page). PR watch drops merged rows after a while, so the tick must not depend on the row still being there.
+
+## Unfiled
+
+A Task, PR or open card is Unfiled when no active or paused Mission references it (for a card: references its Task). A `done` Mission no longer claims its work, so that work returns to Unfiled. `#/unfiled` lists it, each with an "Add to Mission" picker that calls the `link` route.
+
+## UI
+
+- Overview (`#/missions`, the home): one row per Mission with done count, waiting count and running count; done Missions folded; an Unfiled notice when there is any; the new-Mission form.
+- Mission page (`#/mission/<id>`): title, status and the "Done when" chips (each with a × that removes it); then Waiting on you (open cards of the Mission's Tasks and answered asks) first; Running (Tasks and PRs with their stage, and a link to Unfiled); Materials; Asks (each with a × that removes it).
+- A PR row and a PR material link to `#/prs?pr=<id>`: the Pull requests page opens the tab that holds it (open, Merged, Live), marks the row, scrolls it into view and focuses it.
+- On a paired phone the pages read only: no new-Mission form, no add, remove, link or picker, and the chips, status and fields are locked, with a note to make changes on the Mac.
+- Motion: the current PR stage and a running Task's dot pulse three times, then rest; none with reduced motion.
+- Unfiled (`#/unfiled`).
+- Sidebar: a Missions item first in the backbone, with the number waiting on the captain; below the backbone, a Missions section listing each active or paused Mission. The Projects section sits after it and folds first when the window is short.
+- Missions is home: an empty hash opens `#/missions`. The first-run Firstmate welcome is shown above the Missions overview, and redraws in place when the account or Firstmate state changes.
+- Every user value is a text child, never markup, and never passes through `T()`: in 简体中文 only Studio's own words convert, what the captain typed (who, what) stays as typed. Freshness: the page's stream, its reconnect and the tab becoming visible refetch what is open, at most once a second.
+
+Files: `src/missions.ts`, `src/mission-routes.ts`, `public/missions.js`, `public/missions.css`; tests `tests/missions.ts`, `tests/missions-ui.mjs`, `tests/missions-fixture.ts` (`bun run test:missions`).
+
+## What phase 1 does not do
+
+- No review room on a material (phase 2), no Firstmate thread per Mission (phase 3), no Here target protocol (phase 4), no removals (phase 5).
+- No live read for Firstmate: `missions`, `mission` and `unfiled` are `TOOL_PAGES` of `studio_manual` (`manual/studio/pages/missions.md`), not an observe kind, until a later phase.
+- PR follow and grant cards stay in the Inbox; they are not moved onto Mission pages.
+- Linking is manual (the page, or Unfiled); nothing files work automatically.
+
+## What happens when...
+
+- A referenced Task or PR is gone: the reference is kept and shown with `found: false`, titled by its id; it is never dropped silently. The captain can unlink it.
+- Two tabs write at once: each write re-reads the file under the Mission's lock and applies only its own change, so neither tab's edit is lost; `updatedAt` always moves forward. A done chip sends the state it sets (`{set, checked}`), so two stale tabs clicking the same chip both tick it rather than cancel out.
+- The text carries markup or is long: markup is shown as plain text. Titles, goals, done items, asks and material fields are cut to their caps on save; a reference longer than 200 characters is refused with 400.
+- PR watch is off: PR rows are unavailable, so every PR on a Mission reads "Stage unknown"; Tasks, materials and asks are unaffected.
+- A card belongs to a Mission's Task: it shows under Waiting on you on that Mission and counts in its pending number (and the sidebar badge); it does not show in Unfiled.
+
+## Known limits
+
+- A PR Studio no longer knows, a PR closed without merge and a PR with watch off all read "unknown"; they are not told apart yet.
+- Until phase 5 the sidebar may scroll at about 900 px window height.

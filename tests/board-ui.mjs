@@ -93,10 +93,11 @@ const links = (p) => p.$$eval("[data-task] [data-inbox-link]", (as) => Object.fr
 try {
   // ---------- 1440 light: the behaviour ----------
   { const fx = boardFixture(PIN); const { ctx, p } = await open(1440, "light", fx);
-    await p.goto(`${base}/`); await seen(p, '[data-task="R-101"] .tb-track i', 10000);
+    await p.goto(`${base}/#/board`); await seen(p, '[data-task="R-101"] .tb-track i', 10000);
     await p.waitForFunction(() => [...document.querySelectorAll('[data-task^="R-"]')].every((r) => r.querySelector(".tb-track i")), null, { timeout: 8000 }).catch(() => {});
     const views = await p.$$eval(".nav > .nav-item", (bs) => bs.filter((b) => !b.hidden && getComputedStyle(b).display !== "none").map((b) => b.dataset.view));
-    ok(p.url().endsWith("#/board") && views[0] === "board" && JSON.stringify(views) === JSON.stringify(["board", "firstmate", "terminals", "inbox", "prs", "crew", "runs", "workflows", "skills", "library", "room", "lan"]), "home is the Board, first in the sidebar", `${p.url()} ${JSON.stringify(views)}`);
+    // Studio opens on Missions (public/missions.js), first in the sidebar; the Board comes right after it
+    ok(p.url().endsWith("#/board") && views[1] === "board" && JSON.stringify(views) === JSON.stringify(["missions", "board", "firstmate", "terminals", "inbox", "prs", "crew", "runs", "workflows", "skills", "library", "room", "lan"]), "the Board is second in the sidebar, after Missions", `${p.url()} ${JSON.stringify(views)}`);
 
     // every Task, Studio and firstmate, one row each, with its milestones
     const rows = await p.$$eval("[data-task]", (rs) => rs.map((r) => r.dataset.task));

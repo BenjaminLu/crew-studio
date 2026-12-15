@@ -1,10 +1,12 @@
-// The backbone sidebar (docs/architecture.md §2): exactly Board, Firstmate, Terminals, Inbox, Pull requests,
+// The backbone sidebar (docs/architecture.md §2): exactly Missions, Board, Firstmate, Terminals, Inbox, Pull requests,
 // Crew, Runs, Workflows, Skills, Library, Review room, Peers, plus a gear for Settings. Everything else is a
 // lab: hidden from the sidebar and the home page unless "Show labs" is on
 // (Settings, or ?labs=1). A labs link without the flag shows a small roadmap
 // panel instead of a 404. Loaded last, so every module has registered its routes.
 (() => {
 const BACKBONE = [
+  // Missions: Studio opens here (public/missions.js); its sidebar section lists each Mission under the items
+  ["missions", "flag", "Missions", "任務目標"],
   ["board", "board", "Board", "看板"], ["firstmate", "message", "Firstmate", "Firstmate"], ["terminals", "terminal", "Terminals", "終端機"], ["inbox", "inbox", "Inbox", "收件匣"], ["prs", "pr", "Pull requests", "Pull requests"], ["crew", "crew", "Crew", "船員"],
   ["runs", "play", "Tasks", "任務"], ["workflows", "workflow", "Workflows", "流程"], ["skills", "library", "Skills", "技能"], ["library", "library", "Library", "成品庫"], ["room", "monitor", "Review room", "審查室"], ["lan", "link", "Peers", "區網同事"],
   // Projects: on a desktop the sidebar's own Projects section (public/projects.js); this item shows only in the phone's top bar
@@ -21,7 +23,7 @@ const ROADMAP = [
   { id: "remote", routes: ["remote"], m: "M2.5", en: "Phone pairing: Studio on your phone over Wi-Fi or Tailscale.", tw: "手機配對：透過 Wi-Fi 或 Tailscale 在手機上用 Studio。" },
 ];
 const LABS = new Map(ROADMAP.flatMap((r) => r.routes.map((x) => [x, r])));
-const OWNED = { project: "projects", activity: "crew", team: "crew", review: "runs", compare: "runs", artifact: "library", run: "runs", workflow: "workflows", flow: "workflows", settings: "settings", doctor: "settings", roadmap: "settings", task: "crew", event: "crew" };
+const OWNED = { mission: "missions", unfiled: "missions", project: "projects", activity: "crew", team: "crew", review: "runs", compare: "runs", artifact: "library", run: "runs", workflow: "workflows", flow: "workflows", settings: "settings", doctor: "settings", roadmap: "settings", task: "crew", event: "crew" };
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch {} } };
 if (/[?&]labs=1\b/.test(location.search)) store.set("crew.labs", "1");
 const labsOn = () => store.get("crew.labs") === "1";
@@ -262,12 +264,12 @@ embed("crew", () => { if (CA.items !== null && Date.now() - CA.at > 3000) setTim
     h("div", { class: "card evlist", "data-crew-evlist": "1" }, crewEvs())));
 setInterval(() => { if (document.querySelector("[data-crew-evlist]") && S.route?.name === "crew" && !document.hidden) refreshCrewList(); }, 5000);
 
-// ---------- home: the Board ----------
+// ---------- home: Missions ----------
 // without a session the page cannot load Studio's data at all (every /api and /files read needs it, so a sandboxed test run
 // reaching this port still sees nothing): say how to start one (Studio's page never hands one out by itself)
 fetch("/api/session").then((r) => r.json()).then((j) => { if (j.session) return;
   document.body.prepend(h("div", { class: "bb-nosession", role: "status", "data-no-session": "1" }, T("This page has no Studio session, so it cannot load or change anything here. Open Studio with its session link: run ", "這個頁面沒有 Studio session，所以無法在這裡載入或變更任何內容。請用 session 連結開啟 Studio：執行 "), h("code", {}, "bun run launch"), T(" (the binary: ", "（執行檔：") , h("code", {}, "./crew-studio launch"), ")")); }).catch(() => {});
-const home = () => { if (!location.hash || location.hash === "#" || location.hash === "#/") location.replace("#/board"); };
+const home = () => { if (!location.hash || location.hash === "#" || location.hash === "#/") location.replace("#/missions"); };
 addEventListener("hashchange", home); home();
 // Board is the first-run entry; existing workflow content remains the same.
 {const board=routes.board;routes.board=(...args)=>{const page=board(...args),welcome=window.crewFirstmateWelcome?.();if(welcome)page.prepend(welcome);return page;};}
