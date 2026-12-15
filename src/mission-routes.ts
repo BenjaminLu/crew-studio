@@ -132,7 +132,9 @@ export function createMissionRoutes(d: MissionDeps) {
     if (!write) return json({ missions: materialsOfRoom(store.list(), room).map(({ mission: m, material: x }) => ({ id: m.id, title: m.title, emoji: m.emoji, material: { id: x.id, title: x.title, understood: x.understood ?? null } })) });
     const b: any = await req.json().catch(() => null);
     if (typeof b?.on !== "boolean") throw new Bad("on is true or false");
-    const materials = rooms.understood(room, b.on);
+    let materials = 0;
+    try { materials = rooms.understood(room, b.on); }
+    catch (e: any) { console.error(`"Got it" could not be saved: ${e?.stack ?? e}`); return json({ error: "Studio could not save the Mission's file / Studio 沒有存到任務目標的檔案", code: "failed" }, 500); }
     return materials ? json({ materials }) : json({ error: "no material has this review room", code: "notFound" }, 404);
   }
   async function openRoom(req: Request, id: string, material: string): Promise<Response> {

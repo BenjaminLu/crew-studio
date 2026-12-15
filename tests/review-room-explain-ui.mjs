@@ -683,9 +683,9 @@ try {
     const withMade = versions.map((v) => (v.n === 1 ? { ...v, prompt: P1 } : v.n === 2 ? { ...v, question: "Why round here?" } : v.n === 4 ? { ...v, prompt: "" } : v));
     const hashOf = (t) => (t ? `c0ffee${sha(t).slice(0, 10)}` : OFFER.hash);
     // the offer is for the text it was asked with (none: the skill's last instructions, the prefill), as the server's is
-    const offerReqs = [], gens = [], defs = [], selects = []; let DEF = null, failSelect = false;
+    const offerReqs = [], gens = [], defs = [], selects = []; let DEF = null, MIS = null, failSelect = false;
     const EX = { en: "For this pull request, include:\n- an architecture diagram", zh: "這個 PR 請包含：\n- 架構圖" };
-    const prefill = () => (DEF != null ? { text: DEF, source: "default" } : LAST ? { text: LAST, source: "last" } : { text: "", source: "none" });
+    const prefill = () => (MIS ? { text: MIS, source: "mission" } : DEF != null ? { text: DEF, source: "default" } : LAST ? { text: LAST, source: "last" } : { text: "", source: "none" });
     const routes = async (c, Y) => {
       await c.addInitScript(() => { try { if (!sessionStorage.getItem("keep-lang")) localStorage.setItem("crew.lang", "en"); localStorage.setItem("crew.onboarding.journey.dismissed.v1", "1"); } catch {}
         Object.defineProperty(window, "speechSynthesis", { configurable: true, value: { getVoices: () => [], speak() {}, cancel() {} } }); window.SpeechRecognition = class { static async available() { return "unavailable"; } }; });
@@ -754,6 +754,14 @@ try {
     await w.click(".rx-modal .rx-foot .btn:not(.primary)"); DEF = null;
     await w.click("[data-explain-empty] [data-explain-again]"); await w.waitForSelector("[data-explain-start]:not([disabled])");
     ok((await w.$eval("[data-explain-prompt]", (e) => e.value)) === LAST && (await w.$eval("[data-explain-promptsource]", (e) => e.dataset.explainPromptsource)) === "last" && /What you last asked this skill for/.test(await w.$eval("[data-explain-promptfield]", (e) => e.textContent)), "with no default, it falls back to the last instructions, and says so");
+    // a Mission's room: prefilled with the Mission's instructions, said as such in both languages, and again once an edit is undone
+    { const src = () => w.$eval("[data-explain-promptsource]", (e) => `${e.dataset.explainPromptsource}: ${e.textContent}`), ready = () => w.waitForFunction(() => !document.querySelector("[data-explain-start]").disabled, null, { timeout: 5000 });
+      const cancel = () => w.click(".rx-modal .rx-foot .btn:not(.primary)"), again = async () => { await w.click("[data-explain-empty] [data-explain-again]"); await w.waitForSelector("[data-explain-start]:not([disabled])"); };
+      await cancel(); MIS = "Cite GitHub lines."; DEF = "My own default."; await again(); const en = await src();
+      await w.fill("[data-explain-prompt]", "Other."); await ready(); const other = await src(); await w.fill("[data-explain-prompt]", MIS); await ready(); const undone = await src();
+      await w.evaluate(() => setLang("zh-TW", false)); const zh = await src(); await w.evaluate(() => setLang("en", false));
+      ok(en === "mission: The Mission's instructions for this skill." && /^edited: /.test(other) && undone === en && zh === "mission: 這個任務目標給這個 skill 的指示。", "the Mission's instructions say where they come from, in both languages", JSON.stringify({ en, other, undone, zh }));
+      await cancel(); MIS = null; DEF = null; await again(); }
     await w.fill("[data-explain-prompt]", "y".repeat(1900)); await w.waitForTimeout(50);
     ok(await w.$eval("[data-explain-promptcount]", (e) => e.classList.contains("over") && e.textContent === "1900 / 2000"), "near the cap the counter warns");
     await w.fill("[data-explain-prompt]", ""); await w.waitForFunction(() => !document.querySelector("[data-explain-start]").disabled, null, { timeout: 5000 });

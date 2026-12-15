@@ -53,36 +53,37 @@ import a49 from "../public/projects.js" with { type: "file" };
 import a50 from "../public/prs.css" with { type: "file" };
 import a51 from "../public/prs.js" with { type: "file" };
 import a52 from "../public/review-explain.js" with { type: "file" };
-import a53 from "../public/review-room.css" with { type: "file" };
-import a54 from "../public/review-room.js" with { type: "file" };
-import a55 from "../public/runstate.js" with { type: "file" };
-import a56 from "../public/runtime.css" with { type: "file" };
-import a57 from "../public/runtime.js" with { type: "file" };
-import a58 from "../public/scard.js" with { type: "file" };
-import a59 from "../public/skills.css" with { type: "file" };
-import a60 from "../public/skills.js" with { type: "file" };
-import a61 from "../public/skins.js" with { type: "file" };
-import a62 from "../public/styles.css" with { type: "file" };
-import a63 from "../public/takeover.css" with { type: "file" };
-import a64 from "../public/takeover.js" with { type: "file" };
-import a65 from "../public/team.css" with { type: "file" };
-import a66 from "../public/team.js" with { type: "file" };
-import a67 from "../public/term-keys.js" with { type: "file" };
-import a68 from "../public/term-theme.js" with { type: "file" };
-import a69 from "../public/terminals.css" with { type: "file" };
-import a70 from "../public/terminals.js" with { type: "file" };
-import a71 from "../public/transcripts.css" with { type: "file" };
-import a72 from "../public/transcripts.js" with { type: "file" };
-import a73 from "../public/vendor/opencc-js-1.4.2-t2cn.min.js" with { type: "file" };
-import a74 from "../public/vendor/opencc-js-LICENSE.txt" with { type: "file" };
-import a75 from "../public/vendor/qrcode-1.4.4.min.js" with { type: "file" };
-import a76 from "../public/vendor/xterm-6.0.0.css" with { type: "file" };
-import a77 from "../public/vendor/xterm-6.0.0.min.js" with { type: "file" };
-import a78 from "../public/vendor/xterm-LICENSE.txt" with { type: "file" };
-import a79 from "../public/vendor/xterm-addon-fit-0.11.0.min.js" with { type: "file" };
-import a80 from "../public/vendor/xterm-addon-unicode11-0.9.0.min.js" with { type: "file" };
-import a81 from "../public/wf-rail.css" with { type: "file" };
-import a82 from "../public/wf-rail.js" with { type: "file" };
+import a53 from "../public/review-mission.js" with { type: "file" };
+import a54 from "../public/review-room.css" with { type: "file" };
+import a55 from "../public/review-room.js" with { type: "file" };
+import a56 from "../public/runstate.js" with { type: "file" };
+import a57 from "../public/runtime.css" with { type: "file" };
+import a58 from "../public/runtime.js" with { type: "file" };
+import a59 from "../public/scard.js" with { type: "file" };
+import a60 from "../public/skills.css" with { type: "file" };
+import a61 from "../public/skills.js" with { type: "file" };
+import a62 from "../public/skins.js" with { type: "file" };
+import a63 from "../public/styles.css" with { type: "file" };
+import a64 from "../public/takeover.css" with { type: "file" };
+import a65 from "../public/takeover.js" with { type: "file" };
+import a66 from "../public/team.css" with { type: "file" };
+import a67 from "../public/team.js" with { type: "file" };
+import a68 from "../public/term-keys.js" with { type: "file" };
+import a69 from "../public/term-theme.js" with { type: "file" };
+import a70 from "../public/terminals.css" with { type: "file" };
+import a71 from "../public/terminals.js" with { type: "file" };
+import a72 from "../public/transcripts.css" with { type: "file" };
+import a73 from "../public/transcripts.js" with { type: "file" };
+import a74 from "../public/vendor/opencc-js-1.4.2-t2cn.min.js" with { type: "file" };
+import a75 from "../public/vendor/opencc-js-LICENSE.txt" with { type: "file" };
+import a76 from "../public/vendor/qrcode-1.4.4.min.js" with { type: "file" };
+import a77 from "../public/vendor/xterm-6.0.0.css" with { type: "file" };
+import a78 from "../public/vendor/xterm-6.0.0.min.js" with { type: "file" };
+import a79 from "../public/vendor/xterm-LICENSE.txt" with { type: "file" };
+import a80 from "../public/vendor/xterm-addon-fit-0.11.0.min.js" with { type: "file" };
+import a81 from "../public/vendor/xterm-addon-unicode11-0.9.0.min.js" with { type: "file" };
+import a82 from "../public/wf-rail.css" with { type: "file" };
+import a83 from "../public/wf-rail.js" with { type: "file" };
 
 export const ASSETS: Record<string, string> = {
   "/app.css": a0,
@@ -138,34 +139,35 @@ export const ASSETS: Record<string, string> = {
   "/prs.css": a50,
   "/prs.js": a51,
   "/review-explain.js": a52,
-  "/review-room.css": a53,
-  "/review-room.js": a54,
-  "/runstate.js": a55,
-  "/runtime.css": a56,
-  "/runtime.js": a57,
-  "/scard.js": a58,
-  "/skills.css": a59,
-  "/skills.js": a60,
-  "/skins.js": a61,
-  "/styles.css": a62,
-  "/takeover.css": a63,
-  "/takeover.js": a64,
-  "/team.css": a65,
-  "/team.js": a66,
-  "/term-keys.js": a67,
-  "/term-theme.js": a68,
-  "/terminals.css": a69,
-  "/terminals.js": a70,
-  "/transcripts.css": a71,
-  "/transcripts.js": a72,
-  "/vendor/opencc-js-1.4.2-t2cn.min.js": a73,
-  "/vendor/opencc-js-LICENSE.txt": a74,
-  "/vendor/qrcode-1.4.4.min.js": a75,
-  "/vendor/xterm-6.0.0.css": a76,
-  "/vendor/xterm-6.0.0.min.js": a77,
-  "/vendor/xterm-LICENSE.txt": a78,
-  "/vendor/xterm-addon-fit-0.11.0.min.js": a79,
-  "/vendor/xterm-addon-unicode11-0.9.0.min.js": a80,
-  "/wf-rail.css": a81,
-  "/wf-rail.js": a82,
+  "/review-mission.js": a53,
+  "/review-room.css": a54,
+  "/review-room.js": a55,
+  "/runstate.js": a56,
+  "/runtime.css": a57,
+  "/runtime.js": a58,
+  "/scard.js": a59,
+  "/skills.css": a60,
+  "/skills.js": a61,
+  "/skins.js": a62,
+  "/styles.css": a63,
+  "/takeover.css": a64,
+  "/takeover.js": a65,
+  "/team.css": a66,
+  "/team.js": a67,
+  "/term-keys.js": a68,
+  "/term-theme.js": a69,
+  "/terminals.css": a70,
+  "/terminals.js": a71,
+  "/transcripts.css": a72,
+  "/transcripts.js": a73,
+  "/vendor/opencc-js-1.4.2-t2cn.min.js": a74,
+  "/vendor/opencc-js-LICENSE.txt": a75,
+  "/vendor/qrcode-1.4.4.min.js": a76,
+  "/vendor/xterm-6.0.0.css": a77,
+  "/vendor/xterm-6.0.0.min.js": a78,
+  "/vendor/xterm-LICENSE.txt": a79,
+  "/vendor/xterm-addon-fit-0.11.0.min.js": a80,
+  "/vendor/xterm-addon-unicode11-0.9.0.min.js": a81,
+  "/wf-rail.css": a82,
+  "/wf-rail.js": a83,
 };

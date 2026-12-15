@@ -115,7 +115,7 @@ function refresh(id) {
   if (!onRoom(id)) return; const el = document.querySelector(`[data-explain-room="${CSS.escape(id)}"]`);
   const r = window.crewReviewRoomData?.(id);
   if (!el || !r || !active(id)) { render(); return; }
-  const st = state(id); tickStart();
+  const st = state(id); tickStart(); window.crewRoomMission?.paint(id);
   // a poll redraws the output's line, the open version menu with it: the control that had the focus there gets it back
   const kept = focusIn(el.querySelector("[data-x-line]"));
   for (const [sel, make] of [["[data-x-line]", () => bar(r, st)], ["[data-x-stage]", () => stage(r, st)], ["[data-x-scope]", () => scope(r, st)], ["[data-x-askrow]", () => askRow(r, st)]]) { const old = el.querySelector(sel); if (old) old.replaceWith(make()); }
@@ -191,8 +191,8 @@ function pickerDialog(r) {
  *  prefill (the skill's default instructions, else what it was last run with) */
 async function openConfirm(r, sid, kind, back, prompt) {
   if (X.confirm?.starting) return;
-  const id = r.card.id; X.pick = null; X.returnTo = back || X.returnTo; const mine = X.confirm = { id, sid, kind, offer: null, loading: true, prompt: typeof prompt === "string" ? prompt : null }; render(); focusLater();
-  let next; try { const o = await readOffer(id, sid, kind, mine.prompt); next = { ...mine, offer: o, loading: false, prompt: o.prompt ? o.prompt.text : mine.prompt ?? "", def: o.prompt?.default ?? null }; } catch (e) { next = { ...mine, offer: { error: e.message }, loading: false }; }
+  const id = r.card.id; X.pick = null; X.returnTo = back || X.returnTo; const mine = X.confirm = { id, sid, kind, offer: null, loading: true, prompt: typeof prompt === "string" ? prompt : null, mission: X.confirm?.id === id && X.confirm.sid === sid ? X.confirm.mission : null }; render(); focusLater();
+  let next; try { const o = await readOffer(id, sid, kind, mine.prompt); next = { ...mine, offer: o, loading: false, prompt: o.prompt ? o.prompt.text : mine.prompt ?? "", def: o.prompt?.default ?? null, mission: o.prompt?.source === "mission" ? o.prompt.text : mine.mission }; } catch (e) { next = { ...mine, offer: { error: e.message }, loading: false }; }
   // closed or replaced while the offer was read: a late offer opens nothing
   if (X.confirm !== mine) return; X.confirm = next;
   render(); focusLater();
@@ -228,6 +228,7 @@ const hasExample = (v, ex) => !!ex && [ex.en, ex.zh].some((t) => t && String(v |
 /** where the field's text comes from, said under it */
 function promptSource(c) {
   const v = (c.prompt ?? "").trim(), o = c.offer?.prompt || {}, def = c.def ?? null;
+  if (v && v === (c.mission ?? "").trim()) return { key: "mission", text: T("The Mission's instructions for this skill.", "這個任務目標給這個 skill 的指示。") };
   if (def != null && v === def) return { key: "default", text: T("Your default for this skill.", "這個 skill 的預設指示。") };
   if (!v) return { key: "none", text: def != null ? T("Empty: the skill's own default this time (your saved default is not used).", "留空：這次照 skill 自己的預設（不用你存的預設指示）。") : T("Empty: the skill's own default.", "留空：照 skill 自己的預設。") };
   if (def == null && o.last && v === o.last && o.source === "last") return { key: "last", text: T("What you last asked this skill for (no default saved yet).", "上次給這個 skill 的指示（還沒存預設）。") };

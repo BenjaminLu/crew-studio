@@ -5,7 +5,7 @@ import { checkedTempDir, assertTempRepo } from "./lib/git-hygiene.mjs"; // repos
 // first opened it wants it to start, and its first page is made so; and what a Mission's row reads of a room (facts, qa) comes from Studio's own files: no
 // git, no GitHub, nothing written, nothing marked read, no cost. Stub providers, a local bare repository, a stub GitHub
 // adapter; temporary data only.        bun tests/mission-rooms.ts
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { harness, suite, until } from "./rt-harness";
@@ -239,6 +239,8 @@ try {
       const uses = await get(`/api/missions/rooms/${x.json.room}`);
       ok(uses.status === 200 && uses.json.missions.length === 2 && uses.json.missions.every((v: any) => Object.keys(v).sort().join() === "emoji,id,material,title" && Object.keys(v.material).sort().join() === "id,title,understood" && v.material.understood.at), "a room names the Missions that use it", JSON.stringify(uses.json));
       ok((await post(un, { on: false })).json.materials === 2 && !kept(m1).understood && !kept(other, two).understood && (await row(m1)).newer === false, "and it is taken back in both");
+      { const file = join(H.data, "missions"); chmodSync(file, 0o500); const no = await post(un, { on: true }); chmodSync(file, 0o700);
+        ok(no.status === 500 && no.json.code === "failed" && /could not save/.test(no.json.error) && / \/ .*沒有/.test(no.json.error) && !kept(m1).understood, "a Mission that cannot be written: said as a save that failed, not a read", JSON.stringify(no)); }
       for (const b of [{}, { on: "yes" }, { on: 1 }]) ok((await post(un, b)).status === 400, `understood ${JSON.stringify(b)} is 400`);
       ok((await post("/api/missions/rooms/DOC-ffffffffffff/understood", { on: true })).status === 404 && (await get("/api/missions/rooms/DOC-ffffffffffff")).json.missions.length === 0, "a room no material has: nothing to mark, no Mission");
       for (const bad of ["M-01", "doc-0123456789ab", "..%2f..%2fx", "DOC-0123456789ab.json"]) ok((await get(`/api/missions/rooms/${bad}`)).status === 404 && (await post(`/api/missions/rooms/${bad}/understood`, { on: true })).status === 404, `${bad} is no room id: 404`);

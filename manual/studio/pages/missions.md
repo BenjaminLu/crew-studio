@@ -15,8 +15,8 @@ it. Describe it from this page, never from memory. Firstmate cannot read a Missi
   requests; a pull request shows its stage: In review, Needs a fix, Ready to merge, Rolling out, Live, or Stage unknown
   when pull request watch does not know it), Materials (links, pull requests, files, artifacts, rooms, notes; a row
   opens that material's review room and shows how many questions were answered there, the last one, whether the captain
-  got it, and the room's page versions; "Room default" sets the skill and instructions new rooms start with) and Asks (who
-  the captain has to ask, what, and whether it is to ask, asked, answered or confirmed).
+  got it (the "Got it" button in the room, only ever the captain's click), and the room's page versions; "Room default"
+  sets the skill and instructions new rooms start with) and Asks (who the captain has to ask, what, and whether it is to ask, asked, answered or confirmed).
 - **Unfiled (`#/unfiled`).** The Tasks, pull requests and open cards that no active or paused Mission claims. Each has an
   "Add to Mission" picker. A done Mission no longer claims its work, so that work returns here.
 - **What the captain does there.** Create, edit and delete a Mission, change its status, add, tick and remove "Done when"

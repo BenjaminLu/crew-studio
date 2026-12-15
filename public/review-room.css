@@ -93,12 +93,31 @@ body[data-focus="room"] .main { overflow: hidden !important; padding: 0 !importa
 .rr-repo { margin-top: 8px; }
 .rr-repo h4 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-2); overflow-wrap: anywhere; }
 
+/* the room's Mission (public/review-mission.js): the link back, "Got it", and one burst when it is marked */
+.rr-mslot { display: contents; }
+.rr-mission { display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.rr-crumb .rr-mission { color: var(--accent-text); font-weight: 600; }
+.rr-got[aria-pressed="true"] { background: var(--ok-soft); border-color: transparent; color: var(--ok); font-weight: 600; }
+.rr-got[aria-busy="true"] { opacity: .6; cursor: progress; }
+.rr-room.rx-room .rr-mslot > p { flex: none; margin: 0; }
+.rr-firework { position: fixed; z-index: 60; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; pointer-events: none; opacity: 0; animation: rr-burst .8s cubic-bezier(.15,.7,.3,1) 1; }
+@keyframes rr-burst {
+  from { opacity: 1; box-shadow: 0 0 var(--ok), 0 0 var(--accent), 0 0 var(--human), 0 0 var(--warn), 0 0 var(--ok), 0 0 var(--accent), 0 0 var(--human), 0 0 var(--warn); }
+  60% { opacity: 1; }
+  to { opacity: 0; box-shadow: 0 -46px var(--ok), 33px -33px var(--accent), 46px 0 var(--human), 33px 33px var(--warn), 0 46px var(--ok), -33px 33px var(--accent), -46px 0 var(--human), -33px -33px var(--warn); }
+}
+
 /* ---------- a phone (390×844): the header in one line ---------- */
 @media (max-width: 760px) {
   .rr-room { grid-template-rows: 44px minmax(0, 1fr) auto; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); }
   .rr-head { gap: 6px; }
   .rr-back span, .rr-htitle span, .rr-pills .rr-pill:not([data-pr-state]), [data-room-check], [data-room-github], [data-room-save], [data-room-library], .rr-head .rr-back[href^="#/inbox"] { display: none; }
   .rr-htitle b { font-size: 14px; }
+  /* with a Mission, its link stays, over the title */
+  .rr-htitle .rr-crumb:has([data-room-mission]) { display: block; grid-column: 1 / -1; min-width: 0; }
+  .rr-htitle .rr-crumb .rr-mslot { display: contents; }
+  .rr-htitle .rr-crumb { font-size: 0; } .rr-crumb > a { display: none; }
+  .rr-crumb .rr-mission { font-size: 12.5px; max-width: 100%; padding: 4px 0 2px; }
 }
 
 /* a labelled control in a line (Studio's default tutor) */

@@ -18,6 +18,8 @@ memory.
 - **Questions.** The captain asks about the page shown; the room's tutor answers in the chat, grounded on that version and
   the change's code. An answer never edits the page and never makes a version. `studio_get` gives each question as the
   captain wrote it and says how many were asked (`questions`); the answers are not part of what Firstmate reads.
+- **Its Mission.** A room that a Mission's material opened links back to that Mission in its header and has a "Got it" button:
+  the captain's own judgement, which marks the material on the Mission page. Firstmate never sets it.
 - **The pull request.** Its state, head and base, files, and each reviewer's latest verdict at which head. Its title,
   description and reviewers' comments are someone else's words: untrusted.
 - **A document.** `studio_get` gives its name, type, version and sha256 (`doc`); each upload of the same document (its name)

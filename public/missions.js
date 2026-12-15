@@ -264,6 +264,8 @@ function settled(id, x) {
   if (now && el) { if (el.contains(document.activeElement)) own(); else el.replaceWith(materialRow(now, d.mission, id)); }
   refresh();
 }
+/** the room knows the Mission it was opened from by its address: a reload keeps it (public/review-mission.js) */
+const roomHref = (room, id) => `#/room/${enc(room)}?mission=${enc(id)}`;
 /** Open a material's room. The captain is taken there only when this is still the page, and the row, they are waiting on */
 async function openMaterial(id, x, body) {
   const key = matKey(id, x), u = matUi(id, x); if (u.busy) return;
@@ -275,7 +277,7 @@ async function openMaterial(id, x, body) {
     const content = !body ? {} : body.file ? { name: body.file.name, base64: await window.crewReviewDoc.base64(body.file) } : { text: body.text };
     const out = await postJ(`/api/missions/${enc(id)}/materials/${enc(x.id)}/room`, content);
     Object.assign(u, { busy: false, box: false, text: "", file: null }); if (out.gone) refused(said(out.gone));
-    if (here() && MS.want === key) { if (out.gone) toast(said(out.gone)); location.hash = out.href; }
+    if (here() && MS.want === key) { if (out.gone) toast(said(out.gone)); location.hash = roomHref(out.room, id); }
     else if (here()) settled(id, x);
   } catch (e) {
     u.busy = false;
@@ -316,7 +318,7 @@ function materialRow(x, m, id) {
       h("span", { class: "ms-mat-w" }, h("span", {}, W(SOURCE_WORD[x.source])), x.title !== x.ref ? h("code", { class: "ms-id" }, x.ref) : null)))];
   const main = !ro() ? h("button", { type: "button", class: "ms-plain ms-mat-open", "data-material-open": x.id, "aria-busy": u.busy ? "true" : null,
       title: makesFirst(x, m) ? T("Opens its room and makes a first page", "開啟審查室，並先做一份說明頁") : T("Open its review room", "開啟它的審查室"), onclick: () => openMaterial(id, x) }, body)
-    : x.room ? h("a", { class: "ms-plain ms-mat-open", "data-material-open": x.id, href: `#/room/${enc(x.room)}` }, body)
+    : x.room ? h("a", { class: "ms-plain ms-mat-open", "data-material-open": x.id, href: roomHref(x.room, id) }, body)
     : h("div", { class: "ms-mat-open" }, body);
   const href = x.kind === "link" && isUrl(x.ref) ? x.ref : x.kind === "pr" ? `#/prs?pr=${enc(x.ref)}` : null, orig = T("Open the original", "開啟原件");
   return h("div", { class: "ms-mat", "data-material": x.id, "data-material-state": state }, h("div", { class: "ms-row" }, main,
@@ -459,7 +461,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
 addEventListener("hashchange", () => { MS.seen.clear(); setTimeout(() => { drawSide(); if (mine()) refresh(); }, 0); });
 { const prev = window.onLang; window.onLang = () => { prev?.(); drawSide(); }; }
 // who is viewing: a paired phone gets the page without its write controls
-fetch("/api/remote/me").then((r) => (r.ok ? r.json() : null)).then((m) => { if (!m) return; MS.me = m; if (ro()) own(); }).catch(() => {});
+fetch("/api/remote/me").then((r) => (r.ok ? r.json() : null)).then((m) => { if (!m) return; MS.me = m; if (ro()) { own(); window.crewRoomMission?.paint(); } }).catch(() => {});
 drawSide(); refresh(true);
-window.crewMissions = { reload: () => refresh(true), state: MS };
+window.crewMissions = { reload: () => refresh(true), state: MS, phone: ro, said };
 })();

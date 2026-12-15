@@ -182,7 +182,8 @@ made, never what may run: only the built-in baton exactly as pinned starts by it
 skill is picked, and its confirmation filled in (`offer().prompt.source` is `mission`). A first run that failed or was stopped
 leaves it in force. Once there is a version, `start` is never read again, for a new head either. `view().first` says
 `{mission, skill, missing}` until then (else null); `missing`: the skill left the library, and Studio's default is used, without
-the Mission's instructions.
+the Mission's instructions; the room says so in one line. A room a Mission uses links back to it in its header and has the
+captain's "Got it" (`public/review-mission.js`; docs/units/missions.md, "In the room").
 
 **Who hosts a room's paid runs.** A merge card's runs belong to the merge card's live node. A branch's or a pull request's
 run on the reviewer seat of the Task that made it (a pull request: the newest Task whose recorded pull request is that URL):

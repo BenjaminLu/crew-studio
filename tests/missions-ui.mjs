@@ -156,6 +156,63 @@ try {
   ok(/✓ Got it · newer version since/.test(await row(asked).innerText()), 'a version after it is said', await row(asked).innerText());
   await api(`rooms/${seed.room}/understood`, { on: false });
 
+  // ---- the room knows its Mission, and the captain's "Got it" ----
+  { const crumb = p.locator('[data-room-mission]'), got = p.locator('button[data-room-understood]'), why = p.locator('[data-room-understood-error]'), lit = (v) => p.waitForFunction((x) => document.querySelector('button[data-room-understood]')?.getAttribute('aria-pressed') === x, v, { timeout: 5000 }).then(() => true, () => false);
+    const fire = (q) => q.evaluate(() => { window.fires = 0; window.fireMs = []; new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (n.matches?.('[data-room-firework]')) { window.fires++; window.fireMs.push(...n.getAnimations().map((a) => a.effect.getComputedTiming().endTime)); } }).observe(document.body, { childList: true, subtree: true }); });
+    await p.reload(); await pageReady(p, 'M-01'); await row(asked).locator('[data-material-open]').click(); await inRoom(seed.room);
+    ok(await got.waitFor({ timeout: 5000 }).then(() => true, () => false) && await crumb.innerText() === 'Payments migration' && /^#\/mission\/M-01$/.test(await crumb.getAttribute('href')), 'a room opened from a Mission links back to it in the header, by its title');
+    ok(await got.innerText() === 'Got it' && await got.getAttribute('aria-pressed') === 'false', 'Got it starts not pressed');
+    await fire(p); await got.focus(); await p.keyboard.press('Enter');
+    ok(await lit('true') && await p.evaluate(() => window.fires) === 1, 'one press: pressed, and one firework', String(await p.evaluate(() => window.fires)));
+    { const ms = await p.evaluate(() => window.fireMs); ok(ms.length === 1 && ms[0] <= 900, 'the firework is one animation of at most 900 ms', JSON.stringify(ms)); }
+    ok(await p.waitForSelector('[data-room-firework]', { state: 'detached', timeout: 2000 }).then(() => true, () => false), 'it is removed when it ends');
+    ok(await p.evaluate(() => document.activeElement?.matches('button[data-room-understood]')), 'the keyboard stays on the button');
+    await p.evaluate(() => render()); await p.waitForTimeout(50); ok(await p.evaluate(() => document.activeElement?.matches('button[data-room-understood]')), 'and through a live redraw of the room');
+    await p.reload(); ok(await lit('true') && await crumb.innerText() === 'Payments migration', 'both survive a reload');
+    await crumb.click(); await pageReady(p, 'M-01');
+    ok(await p.waitForSelector(`[data-material="${asked}"][data-material-state="understood"]`, { timeout: 5000 }).then(() => true, () => false) && /✓ Got it/.test(await row(asked).innerText()), 'the link goes back to the Mission, where the row reads Got it');
+    await row(asked).locator('[data-material-open]').click(); await lit('true'); await fire(p); await got.click();
+    ok(await lit('false') && await p.evaluate(() => window.fires) === 0, 'a second click takes it back, with no firework');
+    // a failed write: as it was, and why
+    await p.route(/\/understood$/, (r) => r.fulfill({ status: 500, json: { error: 'The disk is full / 磁碟滿了', code: 'failed' } })); await got.click(); await why.waitFor({ timeout: 5000 }).catch(() => {});
+    ok(await got.getAttribute('aria-pressed') === 'false' && await got.getAttribute('aria-busy') === null && /The disk is full$/.test(await why.innerText().catch(() => '')) && await p.evaluate(() => window.fires) === 0, 'a failed write leaves the button as it was and says why', await why.innerText().catch(() => ''));
+    await p.unroute(/\/understood$/);
+    // an answer that comes while the captain types a question leaves the field alone, and two clicks are one write
+    { let go, sent = 0; const held = new Promise((r) => { go = r; }); await p.route(/\/understood$/, async (r) => { sent++; await held; await r.continue(); });
+      await got.click(); await got.click(); const q = p.locator('.rx-ask textarea'); await q.fill('Why five?'); await q.evaluate((e) => { window.typedIn = e; }); go(); await lit('true');
+      ok(sent === 1 && await why.count() === 0 && await q.evaluate((e) => e === window.typedIn && e === document.activeElement && e.value === 'Why five?'), 'two clicks are one write, the last error goes, and the question being typed is left alone', String(sent)); await q.fill(''); await p.unroute(/\/understood$/); }
+    // bound to a second Mission after the mark: not pressed until every material is marked
+    const m2 = (await api('', { title: 'Search relaunch' })).json.id, x2 = (await api(`${m2}/materials`, { add: { kind: 'room', ref: seed.room } })).json.materials[0].id; await api(`${m2}/materials/${x2}/room`, {});
+    const marks = () => p.evaluate(async (room) => (await (await fetch(`/api/missions/rooms/${room}`)).json()).missions.map((m) => `${m.id}:${!!m.material.understood}`).sort().join(), seed.room);
+    await p.reload(); await got.waitFor(); ok(await lit('false') && await marks() === `M-01:true,${m2}:false`, 'a material bound after the mark: not pressed', await marks());
+    await got.click(); await lit('true'); ok(await marks() === `M-01:true,${m2}:true`, 'one click marks the rest', await marks());
+    ok(await crumb.innerText() === 'Payments migration', 'a room in two Missions links the one the captain came from');
+    await p.goto(`${base}/#/mission/${m2}`); await pageReady(p, m2); await row(x2).locator('[data-material-open]').click(); await p.waitForFunction(() => document.querySelector('[data-room-mission]')?.textContent.includes('Search relaunch'), null, { timeout: 5000 }).catch(() => {});
+    ok(await crumb.innerText() === 'Search relaunch', 'and from the other one, the other');
+    await api(m2, { status: 'paused' }); await p.goto(`${base}/#/missions`); await p.goto(`${base}/#/room/${seed.room}`); await p.waitForFunction(() => document.querySelector('[data-room-mission]')?.textContent.includes('Payments'), null, { timeout: 5000 }).catch(() => {});
+    ok(await crumb.innerText() === 'Payments migration', 'opened from elsewhere, the first active one');
+    await got.click(); await lit('false'); ok(await marks() === `M-01:false,${m2}:false`, 'a click while pressed takes all back', await marks()); await api(`${m2}/delete`, {});
+    // the Mission's skill left the library
+    await p.route(new RegExp(`/api/review-room/${seed.room}/explain$`), async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, json: { ...await a.json(), first: { mission: 'M-01', skill: 'slides', missing: true } } }); });
+    await p.reload(); await p.waitForSelector('[data-room-first-missing]', { timeout: 5000 }).catch(() => {});
+    ok(/default skill is gone.*Studio's default/.test(await p.locator('[data-room-first-missing]').innerText().catch(() => '')), "a Mission's skill that left the library is said in one line"); await p.screenshot({ path: join(shots, 'room-missing-skill-1440-light.png') }); await p.unroute(new RegExp(`/api/review-room/${seed.room}/explain$`));
+    // reduced motion; zh-TW; widths and themes; a phone
+    for (const [width, theme, lang, o2] of [[1440, 'light', 'en'], [1440, 'dark', 'zh-TW'], [390, 'light', 'en'], [390, 'dark', 'zh-TW'], [390, 'light', 'en', 'phone']]) {
+      const o = await open(width, theme, lang); if (o2) await o.ctx.route(/\/api\/remote\/me$/, (r) => r.fulfill({ json: { kind: 'phone', device: { name: 'test phone' }, allowDrive: false } }));
+      const still = width === 1440 && theme === 'dark'; if (still) await o.p.emulateMedia({ reducedMotion: 'reduce', colorScheme: theme });
+      if (o2) await api(`rooms/${seed.room}/understood`, { on: true });
+      await o.p.goto(`${base}/#/room/${seed.room}?mission=M-01`); await o.p.waitForSelector('[data-room-understood]', { timeout: 5000 }); await o.p.waitForTimeout(400); const b = o.p.locator('button[data-room-understood]');
+      if (o2) ok(await b.count() === 0 && /✓ Got it/.test(await o.p.locator('[data-room-understood]').innerText()), 'phone: it sees the state, and no button', await o.p.locator('[data-room-understood]').innerText());
+      else { const label = await b.innerText(); await fire(o.p); await o.p.screenshot({ path: join(shots, `room-${width}-${theme}-off.png`) }); await b.click(); await o.p.waitForSelector('button[data-room-understood][aria-pressed="true"]', { timeout: 5000 });
+        ok(label === (lang === 'en' ? 'Got it' : '我懂了') && await o.p.evaluate(() => window.fires) === (still ? 0 : 1), `${lang} ${width} ${theme}: ${label}, ${still ? 'no firework under reduced motion' : 'one firework'}`, label); }
+      ok(await o.p.locator('[data-room-mission]').isVisible() && await o.p.evaluate(() => { const i = (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth + 1; }; return document.documentElement.scrollWidth <= innerWidth && i(document.querySelector('[data-room-mission]')) && i(document.querySelector('[data-room-understood]')); }), `the room's header fits at ${width} ${theme}${o2 ? ' phone' : ''}`);
+      ok(!COST.test(await o.p.locator('.rr-head').innerText()), `no cost words in the room's header at ${width} ${theme}${o2 ? ' phone' : ''}`);
+      await o.p.screenshot({ path: join(shots, `room-${width}-${theme}${o2 ? '-phone' : ''}.png`) }); await o.ctx.close(); await api(`rooms/${seed.room}/understood`, { on: false }); }
+    // a room no Mission uses
+    const lone = await fetch(`${base}/api/review-room/open-doc`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ title: 'Loose notes', text: '# Loose notes' }) }).then((r) => r.json());
+    const readIt = p.waitForResponse((r) => r.url().endsWith(`/api/missions/rooms/${lone.id}`), { timeout: 5000 }).then(() => true, () => false); await p.goto(`${base}/#/room/${lone.id}`); await p.waitForSelector(`[data-review-room="${lone.id}"]`); const read = await readIt; await p.waitForTimeout(100);
+    ok(read && await crumb.count() === 0 && await p.locator('[data-room-understood]').count() === 0, 'a room that no Mission uses shows neither'); await back(); }
+
   // a link: its text is pasted, or a file chosen
   const link = await p.locator('[data-material]').first().getAttribute('data-material'), box = p.locator(`[data-material-content="${link}"]`);
   ok(await row(link).locator('a[data-material-original]').getAttribute('href') === 'https://example.com/runbook', 'the original stays a link of its own');
@@ -295,7 +352,7 @@ try {
       .filter((sel) => document.querySelector(sel)));
     const locked = await o.p.evaluate(() => [...document.querySelectorAll('[data-done-chip], [data-mission-status], [data-ask-status]')].every((e) => e.disabled) && document.querySelector('[data-mission-title]').readOnly && document.querySelector('[data-mission-goal]').readOnly);
     ok(!writes.length && locked && await o.p.locator('[data-done-chip]').count() === 2, 'phone: the Mission page reads, with no write control (chips, status and fields locked)', JSON.stringify({ writes, locked }));
-    ok(await o.p.locator('[data-material-state="asked"] a[data-material-open]').getAttribute('href') === `#/room/${seed.room}` && await o.p.locator('[data-material]').last().locator('[data-material-open]').count() === 0, 'phone: a row with a room links to it, one without is plain text');
+    ok(await o.p.locator('[data-material-state="asked"] a[data-material-open]').getAttribute('href') === `#/room/${seed.room}?mission=M-01` && await o.p.locator('[data-material]').last().locator('[data-material-open]').count() === 0, 'phone: a row with a room links to it, one without is plain text');
     await full(o.p); await o.p.screenshot({ path: join(shots, 'mission-390-phone-materials.png'), fullPage: true });
     await o.p.goto(`${base}/#/missions`); await o.p.waitForSelector('[data-mission-row="M-01"]');
     ok(await o.p.locator('[data-mission-new]').count() === 0 && await o.p.locator('[data-mission-add]').count() === 0, 'phone: no new-Mission form or + button');
