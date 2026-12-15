@@ -506,16 +506,15 @@ function mountCard(el, card, opts = {}) {
   // (the last round's proposal open), model text rendered as markdown made of text nodes only
   // "Open this pull request?": where it goes and the exact title and body, the body rendered as markdown made of text nodes
   // a merge card's review room (src/domain/review-room.ts): the same prominent entry on every merge card, and what the room
-  // holds (baton's pages: how many versions, what they cost). Display only: nothing here answers or holds the card.
+  // holds (baton's pages: how many versions). Display only: nothing here answers or holds the card.
   function reviewRoomView(c) {
     const r = c.reviewRoom; if (c.kind !== "merge" || !r) return null;
-    const n = r.versions || 0, usd = typeof r.usd === "number" && r.usd > 0 ? " · US$" + r.usd.toFixed(2) : "";
+    const n = r.versions || 0;
     // one sentence for each state: no page yet (being made, or not), pages (one more being made, or not). Only a page being made
     // counts (generating); the tutor answering a question changes nothing here
     const gen = !!r.generating;
-    const said = n ? (gen ? T(`${n} version${n === 1 ? "" : "s"} of the page${usd} · a new one is being made.`, `頁面 ${n} 個版本${usd} · 新的一版產生中。`) : T(`${n} version${n === 1 ? "" : "s"} of the page${usd}.`, `頁面 ${n} 個版本${usd}。`))
-      : gen ? T(`A page on how and why this change works is being made${usd}.`, `正在產生一頁說明：這個改動怎麼運作、為什麼這樣做${usd}。`)
-      : usd ? T(`No page yet${usd} spent.`, `還沒有頁面 · 已花費 US$${r.usd.toFixed(2)}。`)
+    const said = n ? (gen ? T(`${n} version${n === 1 ? "" : "s"} of the page · a new one is being made.`, `頁面 ${n} 個版本 · 新的一版產生中。`) : T(`${n} version${n === 1 ? "" : "s"} of the page.`, `頁面 ${n} 個版本。`))
+      : gen ? T("A page on how and why this change works is being made.", "正在產生一頁說明：這個改動怎麼運作、為什麼這樣做。")
       : T("Read a page on how and why this change works before you merge.", "合併前，先看一頁說明：這個改動怎麼運作、為什麼這樣做。");
     return h("section", { class: "cc-room", "data-review-room": c.id, "data-review-room-generating": gen ? "" : null },
       h("a", { class: "btn", href: r.href, "data-card-link": "review-room", "data-review-room-open": c.id }, T("Open review room", "開啟審查室")),

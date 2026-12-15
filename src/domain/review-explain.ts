@@ -471,9 +471,7 @@ export function installExplainer(d: ExplainerDeps) {
       materials: (([M, MZ]) => kind === "generate" ? { en: M, zh: MZ } : { en: ["the page you are looking at (its text and the context it embeds), read only", "your question and this room's earlier answers", ...M], zh: ["你正在看的這一版頁面（文字和內嵌的脈絡），唯讀", "你的問題和這間審查室之前的回答", ...MZ] })(k.kind === "doc" ? [DOC_MATERIALS, DOC_MATERIALS_ZH] : [MATERIALS, MATERIALS_ZH]),
       expected: expected(st, p.id, kind), cost: costs(st, p.id, kind), isolation: ISOLATION, scripts,
       // the version's decision: pending asks the captain to pick with this confirmation (bound to the hashes shown); decided, shown
-      decide: dec ? (dec.state === "pending" ? dec : { state: dec.state, via: dec.via, at: dec.at, ready: dec.ready }) : null,
-      // who pays: the provider's own account Studio runs it with (its sign-in on this Mac), never Studio
-      billing: { en: `Billed to the ${t.provider} account Studio runs ${t.provider} with on this Mac (your own sign-in or key).`, zh: `由這台 Mac 上 Studio 使用的 ${t.provider} 帳號付費（你自己的登入或金鑰）。` } };
+      decide: dec ? (dec.state === "pending" ? dec : { state: dec.state, via: dec.via, at: dec.at, ready: dec.ready }) : null, };
   };
   // ---------- the default skill: what a room is explained with when the captain never picked, started by itself on opening ----------
   /** the default skill at its current version (null: none) */
@@ -833,7 +831,7 @@ export function installExplainer(d: ExplainerDeps) {
       for (let n = 1; run.status === "running"; n++) {
         if (live.stop) { Object.assign(run, { status: "stopped", stop: live.stop, why: "captain" }); break; }
         const left = deadline - Date.now(); if (left <= 0) { Object.assign(run, { status: "stopped", stop: `the safety limit of ${run.limitMin} min passed`, why: "limit" }); break; }
-        if (!engine.owns(adm.x) || !takes(k)) { Object.assign(run, { status: "failed", error: "the room no longer takes paid runs (its card was answered, or its pull request closed)", why: "closed" }); break; }
+        if (!engine.owns(adm.x) || !takes(k)) { Object.assign(run, { status: "failed", error: "the room no longer takes runs (its card was answered, or its pull request closed)", why: "closed" }); break; }
         // each round is its own job with its own staffing receipt (the first was issued at admission)
         let receipt: unknown; try { receipt = n === 1 ? adm.admissionReceipt : adm.receipt(adm.rules); } catch (e: any) { Object.assign(run, { status: "failed", error: `the round could not be admitted: ${clip(e?.message ?? e, 300)}`, why: "admission" }); break; }
         const before = outSig(ws.out), round: Round = { n, job: null, status: "running", tools: 0, cost: null, at: now(), ended: null, error: null }; run.rounds.push(round); save(); d.notify(k);
@@ -893,7 +891,7 @@ export function installExplainer(d: ExplainerDeps) {
     // a pull request read a while ago is read again first (closed without a merge by now, the run is refused below)
     if (d.beforePaid) await d.beforePaid(d.keyOf(id));
     let k = d.keyOf(id);
-    if (!takes(k)) throw refuse("This room no longer takes paid runs / 這間審查室不再接受付費執行", "closed");
+    if (!takes(k)) throw refuse("This room no longer takes runs / 這間審查室不再接受執行", "closed");
     if (running.has(k.id)) throw refuse("The skill is already working in this room: stop it or wait / 這間審查室的 skill 正在執行：請先停止或等它完成", "busy");
     const st0 = read(k);
     let from: XVersion | null = null, question = "";
@@ -910,7 +908,7 @@ export function installExplainer(d: ExplainerDeps) {
     const skill = kind === "ask" ? from!.skill.id : a.skill;
     const o0: any = offer(k, skill, kind, prompt, from); if (o0.error) throw refuse(o0.error, o0.code ?? "no_tutor");
     const agreed = kind === "ask" && a.confirm !== o0.hash && st0.consent?.plan === o0.hash;
-    if (a.confirm !== o0.hash && !agreed) throw refuse(`Each run is paid, on ${o0.provider} ${o0.model ?? "(default model)"}: confirm it to start / 每次執行都要付費（${o0.provider} ${o0.model ?? "預設模型"}），請確認後開始`, "confirm_required", { offer: o0 });
+    if (a.confirm !== o0.hash && !agreed) throw refuse(`Each run needs your confirmation, on ${o0.provider} ${o0.model ?? "(default model)"}: confirm it to start / 每次執行都要你確認（${o0.provider} ${o0.model ?? "預設模型"}），請確認後開始`, "confirm_required", { offer: o0 });
     // a script version the captain never decided: the confirmation carries the pick (a standing consent never does)
     const decKey0 = kind === "ask" ? null : (() => { try { return decideKey(decisionOf(pinOf(skill).pin)); } catch { return null; } })();
     const pick = a.skillDecision === "scripts" || a.skillDecision === "text-only" ? a.skillDecision : null;
@@ -918,7 +916,7 @@ export function installExplainer(d: ExplainerDeps) {
     try { await engine.deps.refreshUsable?.(); } catch {}
     // only a pull request, directory or document room is hosted by a Task Studio makes; a merge card or branch room always has its Task
     { const s0 = d.subjectOf(k); if ((!s0.run || !s0.node) && (k.kind === "pr" || k.kind === "dir" || k.kind === "doc")) { await d.ensureHost(k, d.offerOf(k), by); k = d.keyOf(id); } }
-    const s = d.subjectOf(k); if (!s.run || !s.node) throw refuse("No Task hosts this room's paid rounds / 沒有任務能承載這間審查室的付費回合", "no_host");
+    const s = d.subjectOf(k); if (!s.run || !s.node) throw refuse("No Task hosts this room's rounds / 沒有任務能承載這間審查室的回合", "no_host");
     const { pin, body, dir: skillDir, files: skillFiles } = kind === "ask" ? { pin: askPin(from!), body: "", dir: "", files: [] as string[] } : pinOf(skill);
     if (kind === "generate" && pin.v !== o0.skill.v) throw refuse("The skill changed since you confirmed: confirm again / 確認之後 skill 變了，請再確認一次", "confirm_required", { offer: offer(k, skill, kind, prompt, from) });
     // what its scripts run with, as confirmed: read once here and used for the whole run (a change since the offer asks again)

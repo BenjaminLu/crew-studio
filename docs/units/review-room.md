@@ -37,9 +37,9 @@ room's own questions about that page, answered by the room's tutor in a chat bes
 - **Leaving the room** stops its polling, and nothing the room finishes later (a poll, a live event, a run it started)
   redraws the page the captain moved on to.
 
-The merge card shows a summary in one sentence: how many versions of the page there are and what the room cost (its runs
-and an old whiteboard's turns); that the first page, or a new version, is being made; or, with money spent and no page yet,
-"No page yet · US$x spent" (`summary`: `href`, `opened`, `versions`, `questions`, `usd`, `running` (any run), `generating`
+The merge card shows a summary in one sentence: how many versions of the page there are; that the first page, or a new
+version, is being made; or, with no page yet, the invitation to read one before merging. It shows no money: `usd` stays in
+the summary for the readers that want it, the card never draws it (`summary`: `href`, `opened`, `versions`, `questions`, `usd`, `running` (any run), `generating`
 (a page being made: a question the tutor is answering is not one, and leaves the line as it was), `latest`;
 `public/scard.js` `reviewRoomView`). Display only: the room never answers the merge card, never
 holds or releases it, and never changes merge readiness. The card's stored file, its options and its evidence are untouched
@@ -69,7 +69,7 @@ A room has one subject and keeps one identity across that subject's heads (`ROOM
 - **A document** (`#/room/DOC-<12 hex of its name, or of a Mission material's identity>`): a proposal (a design doc, a PRD, a spec) the captain uploads or pastes on
   the Review Room's home (`POST /api/review-room/open-doc {name, base64} | {title, text}`, the desktop captain only). Below.
 
-The paste box says, before anything is pasted, what opening the room starts: baton, by itself, one paid run on the room's
+The paste box says, before anything is pasted, what opening the room starts: baton, by itself, one run on the room's
 tutor model, once per head; Studio only reads GitHub. Open sends the address only.
 
 **Reading a pull request.** Studio reads the pull request with GET only, through the project's own adapter (`remoteRead`:
@@ -272,7 +272,7 @@ in place (a link whose own handler takes the click, or that is not http(s), is l
 ## The page and its questions
 
 - **The room is a skill's page and its questions.** The page has one line over the output: the version menu (each
-  version's head and cost), what the shown version was made from, Generate again, Full screen, New tab, Download and the
+  version's head and model), what the shown version was made from, Generate again, Full screen, New tab, Download and the
   isolation tag.
   A new head's run keeps the version shown, with one progress strip above it. Nothing sits left of the output.
 - **Questions** are the room's own: the chat is answered by the room's tutor (the header's tutor pill: this room's pick,
@@ -289,7 +289,7 @@ in place (a link whose own handler takes the click, or that is not http(s), is l
   (`mat_list`, `mat_read`, `mat_search`, `explain_progress`, `explain_answer {answer, cites}`): no output folder, no skill
   files, no script. An answer is kept on its run with the version it was about (`run.from`); it never makes a version and is
   never anchored to a region. Switching versions keeps the conversation; the next question is about the version then shown.
-- **A question is paid and confirmed.** Its offer (`kind=ask&v=<n>`) names the room's tutor, who pays and the safety limit;
+- **A question is confirmed.** Its offer (`kind=ask&v=<n>`) names the room's tutor and the safety limit;
   its hash covers the room, the tutor's offer hash, Studio's question frame and the limit, so a new version of the skill that
   made the page changes nothing to confirm, and a question asks no script decision. The first question asks for its
   confirmation in the chat, with "Ask the next questions here on this tutor without confirming each" (`consent`, kept per
@@ -352,7 +352,7 @@ Quality first: a skill's run is not one model round.
   a failure is never retried by itself; the stage shows why and "Try again" (`{retry: true}`) starts it once more, still
   without a paid confirmation (a start that never reached Studio is sent again the same way). It starts nothing in a room
   that is closed, archived, busy, or explained with a skill the captain picked. A new head starts a new version on the next
-  opening; the older version stays on the stage while it is made, with one progress strip above it (model, who pays, head,
+  opening; the older version stays on the stage while it is made, with one progress strip above it (model, head,
   Stop). The run is marked on its ledger entries as started on opening (`opened`). `POST /api/review-room/explain/settings
   {autoRun}` turns it off.
 - **The picker** (`[data-explain-picker]`, "Explain with" / 解釋用, at the right end of the header of every room that is not a
@@ -363,11 +363,10 @@ Quality first: a skill's run is not one model round.
   focus, keep Tab inside, and give it back to what opened them on Esc or Cancel. Picking is free: a skill that already has an
   output in this room switches at once (`POST /api/review-room/<room>/explain/select {skill}`); a skill with none asks for its
   first run. A skill not in the library is refused (`bad_skill`).
-- **A run is paid and confirmed**: the offer (`GET …/explain/offer?skill=&kind=generate|ask`) names the room tutor's provider,
-  model and effort (the same pick and independence label as the header), who pays (that provider's account Studio runs it with
-  on this Mac), what this room's runs cost so far and an estimate (the median cost of this skill's earlier finished runs here,
-  else "no estimate yet"), the skill and its version, the materials it gets, "no round cap", the expected time (the median of
-  this skill's earlier finished runs here, else "not known yet"), the safety limit, and the isolation. `POST …/explain/generate
+- **A run is confirmed**: the offer (`GET …/explain/offer?skill=&kind=generate|ask`) names the room tutor's provider,
+  model and effort (the same pick and independence label as the header), the skill and its version, the materials it gets, "no round cap", the expected time (the median of
+  this skill's earlier finished runs here, else "not known yet"), the safety limit, and the isolation. The offer's `cost` stays in the payload for the records; the confirmation draws none
+  of it, and no row of it is left empty. `POST …/explain/generate
   {skill, confirm, prompt}` starts only with that offer's hash; a changed tutor, skill version, limit, scripts plan, decision or
   instructions asks again (`confirm_required`, 409, with the new offer). A pull request, directory or document room no Task hosts
   yet makes its host Task once, after this confirmation (`ensureHost`). The server answers once the run is admitted (a model it
@@ -700,8 +699,7 @@ The room's page says in one line how many whiteboard turns it has (`oldBoard`: i
 its turns and its translation cost, never their text), that the board is gone and nothing was deleted, and offers its record
 as a file: `GET /api/review-room/<room>/export` (`exportRoom`: the room's JSON exactly as kept, as an attachment, never cached;
 a POST is refused, no such room is a 404). The file downloads on this Mac only: a paired phone gets 403 `desktopOnly` and the
-notice says where the file downloads. The old board's cost still counts: the room list, the merge card's summary and a Library
-save add it to the pages'. A Library save of an old room's board (from before) opens as its JSON too, and its pictures stay
+notice says where the file downloads. The old board's cost still counts in the records (the room's `usd`, a Library save's total); the pages draw none of it. A Library save of an old room's board (from before) opens as its JSON too, and its pictures stay
 served from the snapshot (`GET /api/review-room/library/<artifact>/<n>/asset/<name>.png`).
 
 ## The Library
@@ -730,7 +728,7 @@ vN" for its latest version and "Open" for each (`#/room/lib:<artifact>@<n>`), ne
 and the Library refuses any write to it (`room-snapshot-read-only`) except its deletion (`DELETE /api/artifacts/room-<id>`, the
 desktop captain: the artifact and all its versions; the room then no longer links it, and a later save makes it again from v1).
 The room's route of a saved version is read-only: its header (the subject, "Saved … · read-only", its versions), each page
-version as saved (its skill, time, head, model and cost, the old board's share of the total), a warning when files changed since
+version as saved (its skill, time, head and model), a warning when files changed since
 the save, and a link to read the pages in the review room itself. No paid control is there. The room's header links its
 latest save ("Library vN").
 

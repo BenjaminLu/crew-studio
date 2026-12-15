@@ -25,8 +25,6 @@ const zh = () => /^zh/.test(document.documentElement.lang || "");
 /** Studio's refusals come as "English / 中文": the captain's half only */
 const bi = (m) => { const s = String(m ?? ""), i = s.indexOf(" / "); return i < 0 ? s : zh() ? s.slice(i + 3) : s.slice(0, i); };
 const fmtMin = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 1 ? T("under a minute", "不到一分鐘") : T(`${m} min`, `${m} 分鐘`); };
-const money = (c) => (c && typeof c.usd === "number" ? `$${c.usd.toFixed(c.usd < 1 ? 3 : 2)}` : null);
-const usd = (n) => (typeof n === "number" ? `$${n.toFixed(n < 1 ? 3 : 2)}` : null);
 const hhmm = (t) => String(t || "").slice(11, 16);
 const ts = (s) => { const t = Math.max(0, Math.floor(s || 0)); return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
 const skillName = (st, sid) => sid === BUILTIN ? T("baton (built in)", "baton（內建）") : st?.skills?.find((s) => s.id === sid)?.name || sid;
@@ -44,15 +42,14 @@ const runOf = (st, v) => st?.runs?.find((r) => r.n === v?.run) || null;
  *  "baton e74aeed" (the library's counter differs by machine); any other skill, or a changed built-in, "skill vN" */
 const skillTag = (v) => v?.skill?.upstream ? `baton ${v.skill.upstream}` : v?.skill?.v ? `${T("skill", "skill")} v${v.skill.v}` : "";
 const short = (h) => String(h || "").slice(0, 7);
-/** who runs it and who pays, in a line: the run's provider and model, billed to that provider's account on this Mac */
-const whoPays = (run) => T(`On ${run.provider} · ${run.model || "default model"} · billed to the ${run.provider} account Studio runs it with on this Mac`,
-  `用 ${run.provider} · ${run.model || "預設模型"} · 由這台 Mac 上 Studio 使用的 ${run.provider} 帳號付費`);
+/** who runs it, in a line: the run's provider and model */
+const whoRuns = (run) => T(`On ${run.provider} · ${run.model || "default model"}`, `用 ${run.provider} · ${run.model || "預設模型"}`);
 const liveRun = (st) => (st?.running != null ? st.runs.find((r) => r.n === st.running) : null);
-const readOnly = () => !!window.crewRemote?.token?.(); // a paired phone: Studio runs paid work only from the Mac
+const readOnly = () => !!window.crewRemote?.token?.(); // a paired phone: Studio runs work only from the Mac
 const KIND = { html: ["HTML page", "HTML 頁"], markdown: ["Markdown", "Markdown"], image: ["picture", "圖片"], video: ["video", "影片"], text: ["text", "文字"] };
 /** why a run stopped or failed, in the captain's words (the server's code; its English detail only where it adds something) */
 const WHY = { captain: () => T("You stopped it.", "你按了停止。"), cancelled: () => T("It was cancelled.", "已取消。"), limit: (r) => T(`It ran past the safety limit of ${r.limitMin} min, so Studio stopped it.`, `超過 ${r.limitMin} 分鐘的安全時限，Studio 停下了它。`),
-  interrupted: () => T("Studio stopped while it ran.", "執行到一半時 Studio 停止了。"), closed: () => T("The room stopped taking paid runs: its card was answered or its pull request closed.", "這間審查室不再接受付費執行：卡片已回覆，或 PR 已關閉。"),
+  interrupted: () => T("Studio stopped while it ran.", "執行到一半時 Studio 停止了。"), closed: () => T("The room stopped taking runs: its card was answered or its pull request closed.", "這間審查室不再接受執行：卡片已回覆，或 PR 已關閉。"),
   admission: () => T("A round could not be admitted.", "有一輪無法開始。"), provider: () => T("The model's provider reported an error.", "模型供應商回報錯誤。"), outputLimit: () => T("The model's reply hit its output limit twice in a row, so Studio stopped it.", "模型的回覆連續兩次碰到輸出上限，Studio 停下了它。"), stalled: (r) => r.stalled ? T(`The output did not change for ${r.stalled} rounds in a row, so Studio stopped it.`, `產出連續 ${r.stalled} 輪都沒有變，Studio 停下了它。`) : T("The output stopped changing, so Studio stopped it.", "產出不再變化，Studio 停下了它。"),
   entry: () => T("The skill named an output file that is not there.", "skill 說的產出檔案不存在。"), error: () => T("It could not run.", "無法執行。"), start: () => T("It could not start.", "無法開始。"),
   prepare: () => T("Studio could not install the skill's dependencies, so no round ran.", "Studio 沒辦法安裝 skill 的依賴，所以沒有開始任何一輪。") };
@@ -351,20 +348,15 @@ function confirmDialog(r) {
     if (X.confirm !== c) { X.err.set(id, why); render(); return; }
     X.confirm = { ...(err?.offer ? withOffer(c, err.offer) : c), note: why }; render(); focusLater(); load(id); };
   const setLimit = async (v) => { try { await postJ("/api/review-room/explain/settings", { limitMin: Number(v) }); if (X.confirm === c) await openConfirm(r, c.sid, c.kind, undefined, c.kind === "generate" ? c.prompt ?? "" : undefined); } catch (e) { if (X.confirm === c) { X.confirm = { ...c, note: bi(e.message) }; render(); } } };
-  const cost = o?.cost || {};
   return h("div", { class: "rx-modalbg", onclick: (e) => { if (e.target === e.currentTarget) closeDialog(); } },
     h("div", { class: "rx-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "rx-conf-h", "data-explain-confirm": c.sid },
       h("h2", { id: "rx-conf-h" }, T(`Explain with ${sk(o?.skill) || c.sid}`, `用 ${sk(o?.skill) || c.sid} 解釋`)),
       c.loading ? h("p", { class: "faint" }, T("Reading the offer…", "讀取中…"))
       : o?.error ? h("p", { class: "rx-state err", role: "alert" }, h("span", { class: "rx-ic", "aria-hidden": "true" }, "✕"), bi(o.error))
-      : [h("p", { class: "rx-sub" }, T("A paid run on the room's tutor model. Nothing starts until you confirm.", "用審查室導師的模型付費執行。按確認之前什麼都不會開始。")),
+      : [h("p", { class: "rx-sub" }, T("A run on the room's tutor model. Nothing starts until you confirm.", "用審查室導師的模型執行。按確認之前什麼都不會開始。")),
         c.kind === "generate" ? promptField(c, o) : null,
         h("div", { class: "rx-cost" },
           row(T("Model", "模型"), h("b", { "data-explain-model": `${o.provider}/${o.model}` }, `${o.provider} · ${o.model ?? T("default model", "預設模型")}${o.effort ? ` · ${o.effort}` : ""}`), o.independence?.en ? h("small", { class: "faint" }, ` — ${T(o.independence.en, o.independence.zh)}`) : null),
-          row(T("Who pays", "誰付費"), h("span", { "data-explain-billing": "" }, o.billing ? T(o.billing.en, o.billing.zh) : "")),
-          row(T("Cost", "費用"), h("span", { "data-explain-costrow": "" },
-            cost.estimate != null ? T(`about ${usd(cost.estimate)} a run (the median of earlier runs here)`, `每次約 ${usd(cost.estimate)}（這裡之前幾次的中位數）`) : T("no estimate yet: billed by the tokens the skill uses, more rounds cost more", "還沒有估計：依 skill 用掉的 token 計費，輪數越多越貴"),
-            cost.runs ? T(` · this room so far ${usd(cost.spent)} over ${cost.runs} run${cost.runs === 1 ? "" : "s"}`, ` · 這間審查室目前共 ${usd(cost.spent)}（${cost.runs} 次）`) : "")),
           row(T("Skill", "Skill"), `${sk(o.skill)} (v${o.skill.v})`),
           row(T("Materials (read-only)", "給 skill 的材料（唯讀）"), T(o.materials.en.join(", "), o.materials.zh.join("、"))),
           row(T("Rounds", "輪數"), T(o.rounds.en, o.rounds.zh)),
@@ -450,8 +442,8 @@ function bar(r, st) {
       h("span", { class: "rx-vername" }, gen ? sk(run.skill) : cur ? skillName(st, cur.skill.id) : T("Versions", "版本")), gen ? " · " : " ", gen ? h("span", { class: "rx-vergen" }, T("generating…", "產生中…")) : cur ? `v${cur.n}` : null,
       h("span", { class: "rx-vercount" }, `${count}`), " ▾") : null,
     cur && !gen ? versionHead(r, st, cur) : h("span", { class: "rx-linefill" }),
-    cur && !gen && runOf(st, cur) ? h("span", { class: "rx-vfacts faint", "data-explain-vfacts": cur.n, title: whoPays(runOf(st, cur)) },
-      [runOf(st, cur).head ? `head ${short(runOf(st, cur).head)}` : null, money(runOf(st, cur).cost), runOf(st, cur).model || null].filter(Boolean).join(" · ")) : null,
+    cur && !gen && runOf(st, cur) ? h("span", { class: "rx-vfacts faint", "data-explain-vfacts": cur.n, title: whoRuns(runOf(st, cur)) },
+      [runOf(st, cur).head ? `head ${short(runOf(st, cur).head)}` : null, runOf(st, cur).model || null].filter(Boolean).join(" · ")) : null,
     cur && !gen ? autoNote(r, st) : null,
     cur ? lineTools(r, st, cur) : null,
     // under the menu, a clear layer over the page (and the output's frame, which keeps its own clicks): a click there closes it
@@ -489,7 +481,7 @@ function verMenu(r, st) {
     // each version with its own Download beside it (Tab reaches it; the arrow keys walk the versions)
     [...st.versions].reverse().map((v) => h("div", { class: "rx-verrow" }, h("button", { type: "button", class: `rx-ver${cur?.n === v.n ? " on" : ""}`, "data-explain-version": v.n, "data-skill": v.skill.id, "aria-current": cur?.n === v.n ? "true" : null,
         onclick: () => { X.verMenu = null; showVersion(r, v); focusLater("[data-explain-versions]"); } },
-      h("span", { class: "k" }, `${skillName(st, v.skill.id)} v${v.n}`), v.summary || v.entry, h("small", { "data-explain-verfacts": v.n }, `${hhmm(v.at)} · ${T(...(KIND[v.kind] || KIND.text))}${skillTag(v) ? ` · ${skillTag(v)}` : ""}${runOf(st, v)?.head ? ` · ${T("head", "head")} ${short(runOf(st, v).head)}` : ""}${money(runOf(st, v)?.cost) ? ` · ${money(runOf(st, v).cost)}` : ""}${v.from ? T(` · from v${v.from}, a follow-up`, ` · 由 v${v.from} 追問改的`) : ""}`),
+      h("span", { class: "k" }, `${skillName(st, v.skill.id)} v${v.n}`), v.summary || v.entry, h("small", { "data-explain-verfacts": v.n }, `${hhmm(v.at)} · ${T(...(KIND[v.kind] || KIND.text))}${skillTag(v) ? ` · ${skillTag(v)}` : ""}${runOf(st, v)?.head ? ` · ${T("head", "head")} ${short(runOf(st, v).head)}` : ""}${v.from ? T(` · from v${v.from}, a follow-up`, ` · 由 v${v.from} 追問改的`) : ""}`),
       madeFrom(v) ? h("small", { class: "rx-verprompt", "data-explain-verprompt": v.n, title: madeFrom(v).full }, madeFrom(v).short) : null),
       readOnly() ? null : h("button", { type: "button", class: "rx-verdl", "data-explain-verdl": v.n, title: T(`Download v${v.n} as a file, exactly as kept`, `把 v${v.n} 原封不動下載成檔案`), "aria-label": T(`Download v${v.n}`, `下載 v${v.n}`),
         onclick: (e) => download(id, v, e.currentTarget) }, "↓"))),
@@ -556,8 +548,8 @@ function genStrip(r, st, run) {
   const id = r.card.id, ms = Date.now() - Date.parse(run.at), last = (run.progress || []).at(-1);
   return h("div", { class: "rx-genstrip", role: "status", "data-explain-genstrip": run.n },
     h("b", {}, T(`${sk(run.skill)} is making a new version${run.head ? ` for ${short(run.head)}` : ""}`, `${sk(run.skill)} 正在產生新的一版${run.head ? `（${short(run.head)}）` : ""}`)),
-    h("span", { class: "faint" }, `${fmtMin(ms)} · ${T(`round ${run.rounds.length || 1}`, `第 ${run.rounds.length || 1} 輪`)}${money(run.cost) ? ` · ${money(run.cost)}` : ""}`),
-    h("span", { class: "faint", "data-explain-model": "" }, whoPays(run)),
+    h("span", { class: "faint" }, `${fmtMin(ms)} · ${T(`round ${run.rounds.length || 1}`, `第 ${run.rounds.length || 1} 輪`)}`),
+    h("span", { class: "faint", "data-explain-model": "" }, whoRuns(run)),
     last ? h("span", { class: "faint" }, last.text) : null, h("span", { class: "rx-genstrip-fill" }),
     readOnly() ? null : h("button", { type: "button", class: "btn sm", "data-explain-stop": "", disabled: X.posting.has(`${id}/stop`) ? true : null, onclick: () => stop(id) }, T("Stop", "停止")));
 }
@@ -568,8 +560,8 @@ function progressCard(r, st, run) {
   return h("div", { class: "rx-gen", "data-x-stage": "", "data-x-keep": "gen", "data-explain-progress": run.n },
     h("div", { class: "rx-gencard" },
       h("h3", {}, T(`${sk(run.skill)} is making the explanation`, `${sk(run.skill)} 正在產生說明`)),
-      h("div", { class: "faint", "data-explain-model": "" }, whoPays(run)),
-      h("div", { class: "faint" }, T(`${fmtMin(ms)} so far · round ${rounds || 1} · it runs in the background: you can leave, Studio tells you when it is done`, `已跑 ${fmtMin(ms)} · 第 ${rounds || 1} 輪 · 在背景跑：可以先離開，做好了 Studio 會通知`), money(run.cost) ? ` · ${money(run.cost)}` : ""),
+      h("div", { class: "faint", "data-explain-model": "" }, whoRuns(run)),
+      h("div", { class: "faint" }, T(`${fmtMin(ms)} so far · round ${rounds || 1} · it runs in the background: you can leave, Studio tells you when it is done`, `已跑 ${fmtMin(ms)} · 第 ${rounds || 1} 輪 · 在背景跑：可以先離開，做好了 Studio 會通知`)),
       h("ol", { class: "rx-steps", "data-explain-steps": "" },
         step(read ? "done" : "now", read ? "✓" : "●", T("Studio reads the materials (read-only)", "Studio 讀材料（唯讀）")),
         // a version approved with scripts: its dependencies from its lockfiles, in Studio's sandbox, before the first round
@@ -737,7 +729,7 @@ function msgs(r, st) {
   const put = (k, e) => { e.dataset.k = k; out.push(e); };
   put("intro", h("div", { class: "rx-m sys" }, T(`Ask about this page: the room's tutor answers here, from the page shown and ${src[0]}. It never changes the page; Generate again does.`, `問這一頁：審查室的導師在這裡回答，依據目前這一版頁面和${src[1]}。它不會改頁面；要改頁面請按重新產生。`)));
   for (const run of st.runs) {
-    const spent = [run.ended ? fmtMin(Date.parse(run.ended) - Date.parse(run.at)) : null, money(run.cost)].filter(Boolean).join(" · ");
+    const spent = run.ended ? fmtMin(Date.parse(run.ended) - Date.parse(run.at)) : "";
     if (run.kind === "generate") {
       if (run.status === "done" || run.status === "running") put(`g${run.n}`, h("div", { class: "rx-m sys", "data-explain-run": run.n, "data-status": run.status }, run.status === "running" ? T(`${sk(run.skill)}: generating…`, `${sk(run.skill)}：產生中…`) : T(`${sk(run.skill)} v${run.version} made · ${spent}`, `${sk(run.skill)} v${run.version} 完成 · ${spent}`)));
       else { const w = whyOf(run); put(`g${run.n}`, h("div", { class: `rx-m ${run.status === "stopped" ? "warn" : "err"}`, "data-explain-run": run.n, "data-status": run.status }, h("span", { class: "rx-ic", "aria-hidden": "true" }, run.status === "stopped" ? "⚠" : "✕"), h("b", {}, sk(run.skill)), " ", w.text, spent ? h("small", { class: "faint" }, ` · ${spent}`) : null)); }
@@ -763,8 +755,8 @@ function msgs(r, st) {
       h("div", { class: "rx-foot" }, h("button", { type: "button", class: "btn sm", "data-explain-pendx": "", onclick: () => { unpend(id); refresh(id); focusLater("[data-explain-q]"); } }, T("Back to the ask box", "放回輸入框")),
         h("button", { type: "button", class: "btn sm primary", "data-explain-retry": "", disabled: askMode(r, st) === "ask" ? null : true, title: askMode(r, st) === "ask" ? "" : T("Wait for the skill to finish", "等 skill 做完"), onclick: () => retry(id) }, T("Retry", "重試"))))); }
   const a = p?.phase === "confirm" ? p : null, pics = a?.q.files.length ?? 0;
-  if (a) put(`confirm:${a.offer.hash}:${a.q.text}`, h("div", { class: "rx-m ai rx-askconfirm", "data-explain-askconfirm": "", role: "group", "aria-label": T("Confirm the paid question", "確認付費提問") },
-    h("p", {}, T(`The room's tutor answers this question: a paid run on ${a.offer.provider} · ${a.offer.model ?? "default model"}. It reads the page shown${pics ? `, your ${pics === 1 ? "picture" : `${pics} pictures`}` : ""} and ${src[0]}, and never changes the page.`, `審查室的導師回答這個問題：用 ${a.offer.provider} · ${a.offer.model ?? "預設模型"} 付費執行。它讀目前這一版頁面${pics ? `、你附的 ${pics} 張圖片` : ""}和${src[1]}，不會改頁面。`), a.offer.billing ? h("small", { class: "faint" }, ` ${T(a.offer.billing.en, a.offer.billing.zh)}`) : null),
+  if (a) put(`confirm:${a.offer.hash}:${a.q.text}`, h("div", { class: "rx-m ai rx-askconfirm", "data-explain-askconfirm": "", role: "group", "aria-label": T("Confirm the question", "確認提問") },
+    h("p", {}, T(`The room's tutor answers this question: a run on ${a.offer.provider} · ${a.offer.model ?? "default model"}. It reads the page shown${pics ? `, your ${pics === 1 ? "picture" : `${pics} pictures`}` : ""} and ${src[0]}, and never changes the page.`, `審查室的導師回答這個問題：用 ${a.offer.provider} · ${a.offer.model ?? "預設模型"} 執行。它讀目前這一版頁面${pics ? `、你附的 ${pics} 張圖片` : ""}和${src[1]}，不會改頁面。`)),
     h("label", {}, h("input", { type: "checkbox", "data-explain-consent": "", onchange: (e) => { if (e.target.checked) X.consent.add(id); else X.consent.delete(id); } }),
       T(" Ask the next questions here on this tutor without confirming each", " 之後在這裡問同一位導師時不用再確認")),
     h("div", { class: "rx-foot" }, h("button", { type: "button", class: "btn sm", onclick: () => { unpend(id); refresh(id); focusLater("[data-explain-q]"); } }, T("Cancel", "取消")),

@@ -60,6 +60,10 @@ let appLog = ""; app.stdout.on("data", (d) => (appLog += d)); app.stderr.on("dat
 const base = `http://127.0.0.1:${port}`;
 await waitUp(base, app);
 let pass = 0, fail = 0;
+// "token" alone stays allowed: the frame's isolation and the scripts' credentials rows say a GitHub token or session key is never exposed
+const NOCOST = /\$\s?\d|US\$|\bcost\b|\bUSD\b|\bprice\b|\d[\d,.]*k? (in |out )?tokens?\b|tokens? (used|spent)|the tokens the|\bpaid\b|\bpays?\b|\bbill(ed|ing)\b|成本|費用|花費|付費|計費|誰付/i;
+/** everything the captain can see or hear on the page: text, titles, aria-labels */
+const seen = (p) => p.evaluate(() => document.body.innerText + " " + [...document.querySelectorAll("[title],[aria-label]")].map((e) => (e.getAttribute("title") || "") + " " + (e.getAttribute("aria-label") || "")).join(" "));
 const ok = (c, name, extra = "") => { if (c) { pass++; console.log(`  ok    ${name}`); } else { fail++; console.log(`  FAIL  ${name} ${extra}`); } };
 const browser = withSession(await chromium.launch(), base);
 const errors = [];
@@ -218,6 +222,7 @@ try {
     const sv = await w.evaluate(() => { const b = document.querySelector("[data-explain-versions]"); return { btn: b.textContent, title: b.title, facts: Object.fromEntries([...document.querySelectorAll("[data-explain-verfacts]")].map((e) => [e.dataset.explainVerfacts, e.textContent])) }; });
     ok(/· baton e74aeed/.test(sv.facts[1] ?? "") && !/skill v/.test(sv.facts[1] ?? "") && /· skill v\d+/.test(sv.facts[2] ?? "") && !/skill v|e74aeed/.test(sv.btn) && (sv.btn.match(/\bv\d+/g) ?? []).length === 1 && /\(shown: skill v\d+\)/.test(sv.title),
       "each menu item names what made it: the built-in baton by its upstream commit (baton e74aeed), another skill by its version (skill vN); the button shows only the output's own vN, the skill in its title", JSON.stringify(sv));
+    { const t = await seen(w); ok(!NOCOST.test(t), "the version menu and the shown version's facts show no cost (the runs have one recorded)", t.slice(Math.max(0, t.search(NOCOST) - 60), t.search(NOCOST) + 60)); }
     await w.keyboard.press("ArrowDown"); ok(await w.evaluate(() => document.activeElement?.dataset.explainVersion === "1"), "↓ moves to the next version");
     await w.keyboard.press("Enter"); await w.waitForSelector('[data-explain-frame="1"]'); await w.waitForTimeout(100);
     ok(!(await w.$("[data-explain-vermenu]")) && /walkthrough v1/.test(await w.$eval("[data-explain-versions]", (e) => e.textContent)) && (await w.evaluate(() => document.activeElement?.hasAttribute("data-explain-versions"))), "Enter shows that version, closes the menu and gives the focus back to its button");
@@ -306,7 +311,8 @@ try {
   const warn = await p.$eval("[data-explain-confirm] [data-explain-unapproved]", (e) => ({ text: e.textContent, cls: e.className, color: getComputedStyle(e).borderLeftColor }));
   ok(/no decision yet/.test(warn.text) && /rx-warn/.test(warn.cls), "an undecided version is a warning line of its own", JSON.stringify(warn));
   ok(/Output frame/.test(conf) && !/Isolation/.test(conf), "the output frame's row is named for the frame (no clash with the scripts' network)", conf);
-  ok(/Billed to the claude account/.test(conf) && /this room so far \$0\.420 over 1 run/.test(conf) && /no estimate yet/.test(conf) && /applies to every room/.test(conf), "it says who pays, what this room cost so far, and that the limit applies to every room", conf);
+  ok(!NOCOST.test(conf) && !/Who pays|Billed|estimate/i.test(conf) && /A run on the room's tutor model\. Nothing starts until you confirm\./.test(conf) && /applies to every room/.test(conf), "the confirmation shows no money, who pays or estimate; it still says nothing starts until you confirm, and that the limit applies to every room", conf);
+  ok(!(await p.$("[data-explain-billing], [data-explain-costrow]")) && (await p.$$eval("[data-explain-confirm] .rx-cost > *", (es) => es.every((e) => e.textContent.trim()))), "no empty row or leftover cost element in the confirmation");
   ok(await p.waitForFunction(() => document.activeElement?.hasAttribute("data-explain-start"), null, { timeout: 2000 }).then(() => true, () => false), "the confirmation takes the focus on Confirm and start");
   await p.screenshot({ path: join(shots, "2-confirm.png") });
   onGenerate = (r) => { X = { ...X, selected: { id: "walkthrough", v: 1 }, running: 1, runs: [run(1, "generate", "running", { progress: [{ at: "t", text: "reading the diff and the commits" },
@@ -323,6 +329,7 @@ try {
   const steps = await p.$$eval("[data-explain-steps] > li", (es) => es.map((e) => e.className));
   ok(/walkthrough is making the explanation/.test(prog) && /drawing the rounding figure/.test(prog) && /Studio tells you when it is done/.test(prog) && /of the 120 min safety limit/.test(prog) && /walkthrough · generating…/.test(await p.$eval("[data-explain-versions]", (e) => e.textContent)) && !!(await p.$('[data-explain-progress] [role="progressbar"]')) && steps.join(",") === "done,now,todo,todo",
     "the run shows live progress: done, current and upcoming steps, a bar of the time used, in the stage and on the version menu's button", prog);
+  { const t = await seen(p); ok(!NOCOST.test(t), "the running page shows no cost: not the progress line, the header's facts, nor any title or aria-label (the run has a recorded cost)", (t.match(NOCOST) || [""])[0] + " | " + t.slice(Math.max(0, t.search(NOCOST) - 60), t.search(NOCOST) + 60)); }
   const callRows = () => p.$$eval("[data-explain-progress] li.rx-callrow", (es) => es.map((e) => ({ mark: e.querySelector(".d").textContent, cls: e.className, sum: e.querySelector("summary").textContent })));
   let cr = await callRows();
   ok(cr.length === 6 && cr[5].mark === "⚠" && /wait\.sh — hit the time limit \(5 s\)/.test(cr[5].sum), "a time limit names the call's own wall clock (its timeout_s), not the configured one", JSON.stringify(cr[5]));
@@ -392,8 +399,8 @@ try {
   await p.waitForSelector("[data-explain-askconfirm]");
   const first = posts.at(-1)[1];
   ok(posts.at(-1)[0] === "ask" && first.question === "Why round here?" && first.version === 1 && first.selection === undefined && !first.confirm, "the question goes with the version shown, and nothing else (no region)", JSON.stringify(first));
-  const askc = await p.$eval("[data-explain-askconfirm]", (e) => ({ text: e.textContent, scripts: !!e.querySelector("[data-explain-askscripts]"), consent: e.querySelector("label").textContent }));
-  ok(/The room's tutor answers this question: a paid run on claude · claude-opus-5/.test(askc.text) && /never changes the page/.test(askc.text) && !askc.scripts && /questions here on this tutor/.test(askc.consent),
+  const askc = await p.$eval("[data-explain-askconfirm]", (e) => ({ text: e.textContent, scripts: !!e.querySelector("[data-explain-askscripts]"), consent: e.querySelector("label").textContent, label: e.getAttribute("aria-label") || "" }));
+  ok(/The room's tutor answers this question: a run on claude · claude-opus-5/.test(askc.text) && !NOCOST.test(askc.text + askc.label) && !/Billed/.test(askc.text) && /never changes the page/.test(askc.text) && !askc.scripts && /questions here on this tutor/.test(askc.consent),
     "the question's confirmation, in the chat: the room's tutor, paid, never changing the page; no script", JSON.stringify(askc));
   await p.check("[data-explain-consent]"); await p.click("[data-explain-askok]");
   await p.waitForSelector('[data-explain-answer="3"][data-status="running"]', { timeout: 5000 });
@@ -480,7 +487,7 @@ try {
       strip: document.querySelector("[data-explain-genstrip]")?.textContent || "", stop: !!document.querySelector("[data-explain-genstrip] [data-explain-stop]") }));
     const n = await axName(p, "[data-explain-versions]");
     ok(n === "walkthrough, generating, 4 versions", "while a version is made, the version button's accessible name is \"walkthrough, generating, 4 versions\"", JSON.stringify(n));
-    ok(g.frame && !g.card && /claude · claude-opus-5/.test(g.strip) && /billed to the claude account/.test(g.strip) && /aaaaaaa/.test(g.strip) && g.stop, "a generation over a shown version keeps the version on the stage, the progress one strip above it (model, who pays, head, Stop)", JSON.stringify(g)); }
+    ok(g.frame && !g.card && /claude · claude-opus-5/.test(g.strip) && !NOCOST.test(g.strip) && /aaaaaaa/.test(g.strip) && g.stop, "a generation over a shown version keeps the version on the stage, the progress one strip above it (model, head, Stop)", JSON.stringify(g)); }
   await p.evaluate(() => { location.hash = "#/board"; }); await p.waitForFunction(() => S.route?.name === "board");
   X = { ...X, running: null, runs: [...X.runs.slice(0, -1), run(9, "generate", "done", { version: 4 })] };
   await p.evaluate((id) => window.crewRoomExplain.load(id), ID); await p.waitForSelector("[data-explain-toast]", { timeout: 5000 });

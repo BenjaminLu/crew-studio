@@ -357,7 +357,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   const tutorFacts = (run: any | null, p: { provider: string; model: string }) => {
     const host = run && !isHostRun(run) && !isFreeHostRun(run) ? run : null, u = tutorsOf(host, null, [p]).find((x) => x.provider === p.provider && x.model === p.model)!;
     const warning = u.runnable ? null : !u.listed ? { en: ` Not reported by ${p.provider} on this machine (entered by hand); the vendor decides: Studio passes the id as given, and the turn fails with ${p.provider}'s error if it rejects it.`, zh: `${p.provider} 在這台機器上沒有回報這個模型（手動輸入），由供應商決定：Studio 原樣傳給它，不接受時這一回合會失敗並顯示 ${p.provider} 的錯誤。` }
-      : u.held === "not verified on this machine yet" ? { en: " Not verified on this machine yet: Studio verifies it with one bounded request before the paid round, and the turn fails with the reason if it does not pass.", zh: "這台機器還沒驗證：付費回合前 Studio 會先用一次有限請求驗證，沒通過時這一回合會失敗並說明原因。" }
+      : u.held === "not verified on this machine yet" ? { en: " Not verified on this machine yet: Studio verifies it with one bounded request before the round, and the turn fails with the reason if it does not pass.", zh: "這台機器還沒驗證：回合前 Studio 會先用一次有限請求驗證，沒通過時這一回合會失敗並說明原因。" }
       : { en: ` Held now (${u.held}): the turn may fail with ${p.provider}'s error.`, zh: `目前暫停（${u.held}）：這一回合可能失敗並顯示 ${p.provider} 的錯誤。` };
     return { effort: u.effort ?? null, level: (u.level ?? null) as Level | null, warning, unlisted: !u.listed };
   };
@@ -415,7 +415,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
     const def = codeDef(), team = def && project ? engine.deps.teamReviewerPreview?.(def, project) : null;
     if (team) return { provider: team.provider, model: team.model, effort: team.effort ?? null };
     throw none(why); };
-  const noHost = () => refuse("No Studio Task made this pull request, so no reviewer seat can host a tutor here: the room shows the pull request, its reviewers' comments and what changed, without paid turns / 這個 pull request 不是 Studio 的任務開的，沒有審查座位可以當導師：審查室只顯示 PR、審查者的意見和改了什麼，不能付費提問", "no_host");
+  const noHost = () => refuse("No Studio Task made this pull request, so no reviewer seat can host a tutor here: the room shows the pull request, its reviewers' comments and what changed, without turns / 這個 pull request 不是 Studio 的任務開的，沒有審查座位可以當導師：審查室只顯示 PR、審查者的意見和改了什麼，不能提問", "no_host");
   const offerOf = (k: Key) => {
     try { const s = subjectOf(k); if ((!s.run || !s.node) && k.kind !== "pr" && k.kind !== "dir" && k.kind !== "doc") throw noHost();
       if (k.kind === "branch" && !reviewed(s.run, s.head)) throw refuse("Studio's review has not passed at this head yet / Studio 的審查還沒在這個 head 通過", "not_reviewed");
@@ -779,8 +779,8 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   const explainer = installExplainer({ engine, dataDir: o.dataDir, role: TUTOR_ROLE, keyOf, load, subjectOf, offerOf, tutorFor, admit, ensureHost: (k, _offer, by) => ensureHost(k, by),
     subjectRecord,
     beforePaid: async (k) => { if (k.kind !== "pr") return; const r0 = load(k);
-      if (r0?.subject?.url && Date.now() - Date.parse(r0.pr?.checkedAt ?? "0") >= PR_FRESH_MS()) { try { await readPr(r0.subject.url); } catch (e: any) { throw refuse(`Studio could not read the pull request again on GitHub before this paid run: ${String(e?.message ?? e).slice(0, 200)} / Studio 在這次付費執行前沒辦法再讀一次 GitHub 上的 pull request`, "stale"); } }
-      const r1 = load(k); if (r1?.pr?.stale && r1.pr.state === "open") throw refuse("GitHub shows newer commits Studio could not fetch yet: check for new commits before a paid run / GitHub 上有 Studio 還沒抓到的新 commit：付費執行前請先檢查新的 commit", "stale"); },
+      if (r0?.subject?.url && Date.now() - Date.parse(r0.pr?.checkedAt ?? "0") >= PR_FRESH_MS()) { try { await readPr(r0.subject.url); } catch (e: any) { throw refuse(`Studio could not read the pull request again on GitHub before this run: ${String(e?.message ?? e).slice(0, 200)} / Studio 在這次執行前沒辦法再讀一次 GitHub 上的 pull request`, "stale"); } }
+      const r1 = load(k); if (r1?.pr?.stale && r1.pr.state === "open") throw refuse("GitHub shows newer commits Studio could not fetch yet: check for new commits before a run / GitHub 上有 Studio 還沒抓到的新 commit：執行前請先檢查新的 commit", "stale"); },
     // its own live event: a run's progress redraws the explainer's parts, never the whole room (whose output frame would reload);
     // a run that ends in a finished room saves its pages to the Library then (autoSave waits for it)
     notify: (k) => { try { engine.deps.send("review-explain", { card: k.id }); } catch {}

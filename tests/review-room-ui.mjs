@@ -97,6 +97,7 @@ async function open(width, lang, mic = "available") {
   p.on("request", (q) => { if (/\/api\/voice\/|\/api\/review-room\/[^/?]+\/(speech|voice|audio)\b/.test(q.url())) speech.push(q.url()); });
   return { ctx, p, posts, cites, speech, release: () => hold?.() };
 }
+const NOCOST = /\$\s?\d|US\$|\bcost\b|\bUSD\b|\bprice\b|\btokens?\b|\bpaid\b|\bpays?\b|\bbill(ed|ing)\b|成本|費用|花費|付費|計費/i;
 const noScroll = (p) => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 const XEMPTY = { selected: { id: "studio-baton", v: 1 }, tutor: false, skills: [{ id: "studio-baton", name: "baton (built in)", description: "", v: 1, source: "builtin", own: false }], versions: [], runs: [], running: null, consent: null, log: [], settings: { limitMin: 120, defaultSkill: "studio-baton", autoRun: true }, busy: false,
   auto: { on: true, skill: "studio-baton", head: "a".repeat(40), due: false, why: "done", tried: { head: "a".repeat(40), skill: "studio-baton", at: "t", run: 1 } } };
@@ -109,20 +110,20 @@ try {
       return { link: a.querySelector("[data-review-room-open]")?.getAttribute("href"), text: a.querySelector("[data-review-room-open]")?.textContent, summary: a.querySelector("[data-review-room-summary]")?.textContent, merge: !!a.querySelector('[data-option="merge"]'), other: !!b.querySelector("[data-review-room]") }; },
       [card("merge", { reviewRoom: summary }), card("dispatch")]);
     ok(r.link === "#/room/SC-50" && r.text === "Open review room" && r.merge, "a merge card shows Open review room beside its own options", JSON.stringify(r));
-    ok(/^3 versions of the page · US\$1\.23\. /.test(r.summary) && /never answers this card or changes whether it can merge/.test(r.summary) && !/question|check|source/.test(r.summary), "the card shows the room's summary: baton's versions and what they cost; display only", r.summary);
+    ok(/^3 versions of the page\. /.test(r.summary) && !NOCOST.test(r.summary) && /never answers this card or changes whether it can merge/.test(r.summary) && !/question|check|source/.test(r.summary), "the card shows the room's summary: baton's versions, no money; display only", r.summary);
     ok(!r.other, "a card that is not a merge card has no review room");
     // each state reads as one sentence: no page yet (being made or not), pages (with one more being made or not)
     const says = await p.evaluate((list) => list.map((rr) => { const a = document.createElement("div"); document.body.append(a); window.crewCard.mountCard(a, rr); return a.querySelector("[data-review-room-summary]")?.textContent.split(" (")[0]; }),
       [{ versions: 0, usd: 0, running: false }, { versions: 0, usd: 0, running: true, generating: true }, { versions: 1, usd: 1.6, running: true, generating: true }, { versions: 1, usd: 1.6, running: false },
         { versions: 1, usd: 1.6, running: true, generating: false }, { versions: 0, usd: 0.42, running: false }, { versions: 0, usd: 0.42, running: true, generating: false }].map((o) => card("merge", { reviewRoom: { ...summary, ...o } })));
-    ok(JSON.stringify(says) === JSON.stringify(["Read a page on how and why this change works before you merge.", "A page on how and why this change works is being made.", "1 version of the page · US$1.60 · a new one is being made.", "1 version of the page · US$1.60.",
-      "1 version of the page · US$1.60.", "No page yet · US$0.42 spent.", "No page yet · US$0.42 spent."]),
-      "the merge card's line reads naturally in each state: nothing yet, the first page being made, a new version being made, pages made; the tutor answering a question changes nothing; money spent with no page says so", JSON.stringify(says));
-    // and in 繁體中文: money spent with no page reads as one sentence, the amount after 已花費
+    ok(JSON.stringify(says) === JSON.stringify(["Read a page on how and why this change works before you merge.", "A page on how and why this change works is being made.", "1 version of the page · a new one is being made.", "1 version of the page.",
+      "1 version of the page.", "Read a page on how and why this change works before you merge.", "Read a page on how and why this change works before you merge."]),
+      "the merge card's line reads naturally in each state: nothing yet, the first page being made, a new version being made, pages made; the tutor answering a question changes nothing; money spent with no page says nothing of it", JSON.stringify(says));
+    // and in 繁體中文: the same states, no money anywhere
     { const z = await open(1440, "zh-TW"); await z.p.goto(`${base}/#/board`); await z.p.waitForFunction(() => window.crewCard?.mountCard);
-      const zh = await z.p.evaluate((rr) => { const a = document.createElement("div"); document.body.append(a); window.crewCard.mountCard(a, rr); return a.querySelector("[data-review-room-summary]")?.textContent.split("（")[0].trim(); },
-        card("merge", { reviewRoom: { ...summary, versions: 0, usd: 0.42, running: false } }));
-      ok(zh === "還沒有頁面 · 已花費 US$0.42。", "in 繁體中文, money spent with no page: 還沒有頁面 · 已花費 US$0.42。", JSON.stringify(zh)); await z.ctx.close(); }
+      const zh = await z.p.evaluate((list) => list.map((rr) => { const a = document.createElement("div"); document.body.append(a); window.crewCard.mountCard(a, rr); return a.querySelector("[data-review-room-summary]")?.textContent; }),
+        [{ versions: 0, usd: 0.42, running: false }, { versions: 3, usd: 1.23, running: false }, { versions: 1, usd: 1.6, running: true, generating: true }].map((o) => card("merge", { reviewRoom: { ...summary, ...o } })));
+      ok(zh.every((t) => !NOCOST.test(t)) && zh[1].startsWith("頁面 3 個版本。"), "in 繁體中文 the merge card's room line has no money either", JSON.stringify(zh)); await z.ctx.close(); }
     await ctx.close(); }
 
   // ---------- two routes, two pages: #/review is the Library's artifact review, #/room the review room ----------
@@ -155,7 +156,7 @@ try {
     await p.route(/\/api\/review-room\/open-pr$/, (r) => { opened.push(JSON.parse(r.request().postData() || "{}")); r.fulfill({ json: { id: "SC-50", href: "#/room/SC-50", room: ROOM } }); });
     await p.goto(`${base}/#/room`); await p.waitForSelector('[data-pr-box="home"]', { timeout: 15000 });
     const line = await p.$eval('[data-pr-box="home"] [data-paste-offer]', (e) => e.textContent);
-    ok(/Opening the room starts baton by itself: one paid run on the room's tutor model, once per head/.test(line) && !(await p.$("[data-auto-global]")), "the paste box says what opening the room starts (baton, once per head); no auto-teach switch", line);
+    ok(/Opening the room starts baton by itself: one run on the room's tutor model, once per head/.test(line) && !NOCOST.test(line) && !(await p.$("[data-auto-global]")), "the paste box says what opening the room starts (baton, once per head); no auto-teach switch", line);
     await p.fill('[data-pr-url="home"]', "https://github.com/fixture/project/pull/7"); await p.click('[data-pr-open="home"]'); await p.waitForFunction(() => location.hash === "#/room/SC-50", null, { timeout: 5000 });
     ok(opened.length === 1 && opened[0].url === "https://github.com/fixture/project/pull/7" && !("auto" in opened[0]) && !("plan" in opened[0]), "Open sends the address only (no lesson plan, no paste offer asked); the room opens", JSON.stringify(opened));
     await ctx.close(); }
@@ -231,7 +232,7 @@ try {
     await p.goto(`${base}/#/room`); await p.waitForSelector("[data-doc-box]", { timeout: 15000 });
     const home = await p.evaluate(() => ({ line: document.querySelector('[data-paste-offer="doc"]')?.textContent || "", h: document.querySelector("[data-doc-box] h2")?.textContent, open: document.querySelector("[data-doc-open]")?.textContent, accept: document.querySelector("[data-doc-file]")?.getAttribute("accept"), seg: !!document.querySelector("[data-doc-box] .seg [data-doc-mode=file][aria-pressed=true]"), own: !document.querySelector("[data-doc-section] [data-pr-box]") }));
     await p.click("[data-doc-open]"); const none = await p.textContent("[data-doc-error]").catch(() => "");
-    ok(/one paid run on the room's tutor model\. A new version runs it again/.test(home.line) && home.h === "Learn a proposal document" && home.open === "Open the document's room" && home.own && home.accept === ".md,.markdown,.txt,.text,.html,.htm,.pdf" && home.seg && /Choose a file first/.test(none) && !sent.length,
+    ok(/one run on the room's tutor model\. A new version runs it again/.test(home.line) && !NOCOST.test(home.line) && home.h === "Learn a proposal document" && home.open === "Open the document's room" && home.own && home.accept === ".md,.markdown,.txt,.text,.html,.htm,.pdf" && home.seg && /Choose a file first/.test(none) && !sent.length,
       "the Review room's home takes a document in a card of its own: a file of a document's type (or pasted text), saying what opening its room and a new version start; Open with nothing chosen says why and sends nothing", JSON.stringify({ home, none }));
     const bytes = Buffer.from("# A proposal\n\nBuild a reading list.\n");
     await p.setInputFiles("[data-doc-file]", { name: "proposal.md", mimeType: "text/markdown", buffer: bytes }); await p.waitForSelector("[data-doc-chosen]");
