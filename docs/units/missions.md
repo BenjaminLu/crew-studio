@@ -95,7 +95,7 @@ A Task, PR or open card is Unfiled when no active or paused Mission references i
 - On a paired phone the pages read only: no new-Mission form, no add, remove, link or picker, and the chips, status and fields are locked, with a note to make changes on the Mac.
 - Motion: the current PR stage and a running Task's dot pulse three times, then rest; none with reduced motion.
 - Unfiled (`#/unfiled`).
-- Sidebar: a Missions item first in the backbone, with the number waiting on the captain; below the backbone, a Missions section listing each active or paused Mission. The Projects section sits after it and folds first when the window is short.
+- Sidebar (phase 5's UI half, pulled forward; docs/units/backbone-nav.md): the Missions item first, with the number waiting on the captain; right under it, the Missions section listing each active or paused Mission (paused ones dimmed and marked Paused), closed by + New Mission; then Unfiled, whose count is the overview's one line (PRs not live yet, Tasks and cards in no Mission). The Board, Tasks and Library left the sidebar and light Missions when open. With no active or paused Mission the section is not drawn (the overview has the form).
 - Missions is home: an empty hash opens `#/missions`. The first-run Firstmate welcome is shown above the Missions overview, and redraws in place when the account or Firstmate state changes.
 - Every user value is a text child, never markup, and never passes through `T()`: in 简体中文 only Studio's own words convert, what the captain typed (who, what) stays as typed. Freshness: the page's stream, its reconnect and the tab becoming visible refetch what is open, at most once a second.
 
@@ -103,7 +103,7 @@ Files: `src/missions.ts`, `src/mission-routes.ts`, `public/missions.js`, `public
 
 ## What phase 1 does not do
 
-- No review room on a material (phase 2), no Firstmate thread per Mission (phase 3), no Here target protocol (phase 4), no removals (phase 5).
+- No review room on a material (phase 2), no Firstmate thread per Mission (phase 3), no Here target protocol (phase 4), no removals (phase 5). Phase 5's sidebar change is done (docs/units/backbone-nav.md); no route, page or server code is removed.
 - No live read for Firstmate: `missions`, `mission` and `unfiled` are `TOOL_PAGES` of `studio_manual` (`manual/studio/pages/missions.md`), not an observe kind, until a later phase.
 - PR follow and grant cards stay in the Inbox; they are not moved onto Mission pages.
 - Linking is manual (the page, or Unfiled); nothing files work automatically.
@@ -123,4 +123,4 @@ Files: `src/missions.ts`, `src/mission-routes.ts`, `public/missions.js`, `public
 - A PR Studio no longer knows, a PR closed without merge and a PR with watch off all read "unknown"; they are not told apart yet.
 - A PR is recorded live only when Studio reads the Mission (overview or page) while PR watch still lists it live: one that
   went live and was dropped within a time no one opened Studio reads "unknown".
-- Until phase 5 the sidebar may scroll at about 900 px window height.
+- With many active Missions the section's list scrolls past 30% of the window height; + New Mission stays below it.

@@ -200,11 +200,15 @@ function soft() {
   if (pressing) { deferred = true; deferredOn = null; afterPress(() => { deferred = false; render(); }); return updateNav(); }
   render();
 }
+/** the crew at work: firstmate's rounds and Studio's agents (Settings' Crew entry shows it, public/backbone.js) */
+function crewAtWork() { return S.crew.filter((c) => c.alive).length + (window.studioAgents?.count() || 0); }
 function updateNav() {
   const n = S.pending.length + (window.studioCards?.count() || 0); // firstmate's cards and Studio's own
   const needs = $("#navNeeds"); needs.hidden = !n; needs.textContent = n;
   $("#navInbox").textContent = n || "";
-  $("#navCrew").textContent = (S.crew.filter((c) => c.alive).length + (window.studioAgents?.count() || 0)) || ""; // firstmate's rounds and Studio's agents
+  // the Inbox is in the sidebar only while it holds open cards (or is the page open): some cards show on no Mission yet
+  const ib = $('.nav-item[data-view="inbox"]'); if (ib) ib.hidden = !n && S.route?.name !== "inbox";
+  $("#navCrew").textContent = crewAtWork() || "";
   document.title = n ? `(${n}) Crew Studio` : "Crew Studio";
 }
 

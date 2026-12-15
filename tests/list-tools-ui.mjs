@@ -357,8 +357,9 @@ try {
     await p.waitForSelector(`[data-lt-count="${list}"]`); const c0 = await count(p, list);
     await p.focus(`[data-lt-q="${list}"]`); await p.keyboard.type("zzqx"); await p.waitForTimeout(list === "activity" ? 600 : 200);
     ok(await count(p, list) !== c0 && !!await p.$(`[data-lt-empty="${list}"]`), `${list}: after leaving mid-composition and coming back, typing filters again`, `${c0} -> ${await count(p, list)}`);
-    // 2. typed, then a sidebar hop (with a deferred live redraw waiting): the next page opens clean
-    await p.evaluate(() => soft()); await p.click('.nav-item[data-view="board"]'); await p.waitForFunction(() => location.hash.startsWith("#/board")); await p.waitForTimeout(300);
+    // 2. typed, then a hop to the Board (with a deferred live redraw waiting): the next page opens clean. The Board left the
+    // sidebar (docs/units/backbone-nav.md), so the hop is its link, set the way the sidebar item set it
+    await p.evaluate(() => soft()); await p.evaluate(() => { location.hash = "#/board"; }); await p.waitForFunction(() => location.hash.startsWith("#/board")); await p.waitForTimeout(300);
     ok(await p.evaluate(() => location.hash === "#/board"), `${list}: typed, then a sidebar hop: the next page's address has no query`, await p.evaluate(() => location.hash));
     // 3. key: then ↓ and Enter picks the first suggestion from the keyboard; the box keeps the focus
     await p.goto(`${base}/${hash}?`); if (list === "terminals") { await launcherOpen(p); }
@@ -400,7 +401,8 @@ try {
   // the search that started on Tasks never follows a hop to the Inbox (the review's case), with or without a pending live redraw
   for (const live of [false, true]) { const { p, ctx } = await open("zh-CN"); await go(p, "#/runs", "runs");
     await p.focus('[data-lt-q="runs"]'); await p.keyboard.type("ru"); await p.waitForTimeout(150); if (live) await p.evaluate(() => soft());
-    await p.click('.nav-item[data-view="inbox"]'); await p.waitForFunction(() => location.hash.startsWith("#/inbox")); await p.waitForTimeout(400);
+    // the Inbox is a sidebar item only while it holds cards (docs/units/backbone-nav.md): the hop is its link
+    await p.evaluate(() => { location.hash = "#/inbox"; }); await p.waitForFunction(() => location.hash.startsWith("#/inbox")); await p.waitForTimeout(400);
     ok(await p.evaluate(() => !/[?&]q=/.test(location.hash)), `Tasks → Inbox after typing${live ? " (a live redraw waiting)" : ""}: the Inbox opens without the search`, await p.evaluate(() => location.hash));
     await ctx.close(); }
 

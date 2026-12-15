@@ -5,6 +5,10 @@ the Board, the Inbox and the Crew page changed shape.
 
 ## Briefing
 
+- **The sidebar.** Missions first, with each active or paused Mission under it and + New Mission; then Unfiled (with its
+  count), Pull requests, Review room, Terminals, Firstmate, and the Inbox only while it holds open cards; then Settings.
+  The Board, Tasks, Library and Peers are not in the sidebar; Workflows, Crew, Skills, Projects and Doctor are in
+  Settings. Every one of them still opens by its `#/` link. On a phone the top bar is the same list.
 - **Missions** (`#/missions`, home): the captain's goals, each with its Tasks, pull requests, materials and asks; `#/mission/<id>` is one Mission and `#/unfiled` the work no Mission claims. Read `studio/pages/missions`.
 - **Board** (`#/board`): a task overview, one row per Task, ordered Waiting for you, Stuck, Running, Done
   today, with filter tabs and their counts. A row shows the status, the title with its workflow and project, a
@@ -21,8 +25,8 @@ the Board, the Inbox and the Crew page changed shape.
 - **Firstmate** (`#/firstmate`): this conversation, also the side panel on every page.
 - **Tasks** (`#/runs`): every Task, and Start a task (or the Board's New task) to start one without Firstmate.
 - **Workflows** (`#/workflows`): the installed workflows and the editor. **Library** (`#/library`): accepted
-  deliverables with their exports, and the skill library. The gear opens Settings (accounts, operating rules,
-  Doctor).
+  deliverables with their exports, and the skill library. **Settings** (`#/settings`): first Studio's own pages
+  (Workflows, Crew, Skills, Projects with each project's state, Doctor), then language, accounts and operating rules.
 
 ## Environment
 

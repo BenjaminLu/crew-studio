@@ -1,9 +1,9 @@
-// Projects: overview and captain-confirmed local registration. the sidebar's Projects section, the projects index
+// Projects: overview and captain-confirmed local registration. the project rows in Settings' Studio section, the projects index
 // (#/projects) and one project's page (#/project/<id>), ported from the approved prototype. Data comes from
 // GET /api/projects/overview and GET /api/projects/<id>/overview. The only writes are the existing sensitive-path
 // routes (propose, approve, decline); answering a card, changing the crew and the Tasks list are links.
 // Freshness (§3.4): the page's one stream. A wrun for this project or any scard refetches the page after 300 ms;
-// the sidebar refetches at most every 2 s; health (no event) refetches on (re)connect, on focus, after the page's
+// the rows in Settings refetch at most every 2 s; health (no event) refetches on (re)connect, on focus, after the page's
 // own writes and every 60 s while visible. Loaded before backbone.js.
 (() => {
 const PJ = { side: null, sideErr: null, sideAt: 0, sideBusy: false, sideNext: null, pages: new Map(), pageTimer: null, proposing: null, adding: null };
@@ -25,7 +25,9 @@ async function copyPath(path) {
 }
 const copyBtn = (path, cls = "btn ghost icon") => h("button", { class: cls, type: "button", "data-copy": path, "aria-label": T("Copy path", "複製路徑"), title: T("Copy path", "複製路徑"), onclick: (e) => { e.preventDefault(); copyPath(path); } }, icon("copy", "ic sm"));
 
-// ---------- the sidebar section ----------
+// ---------- the project rows in Settings ----------
+// Projects left the sidebar for Settings' Studio section (public/backbone.js): each project's row keeps what the sidebar
+// showed, its mark, name, state and the cards waiting on the captain
 function sideRow(p) {
   const cur = curId() === p.id || (p.kind === "studio" && S.route?.name === "runs" && S.route.query?.get("project") === "studio");
   const attn = p.attention ? h("span", { class: "count attn", title: T(`${p.attention} cards wait for you`, `${p.attention} 張卡片等你處理`) }, String(p.attention)) : h("span", { class: "count" });
@@ -34,34 +36,17 @@ function sideRow(p) {
     h("span", { class: "ps" }, h("i", { class: `sdot ${p.status?.tone || ""}`.trim() }), h("span", { "data-project-status": p.id }, LX(p.status))));
 }
 function drawSide() {
-  const side = $(".side"), nav = $(".nav"); if (!side || !nav) return;
-  let sec = side.querySelector("[data-projects-nav]");
-  if (!sec) { sec = h("section", { class: "nav-proj", "data-projects-nav": "1", "aria-labelledby": "projH" }); nav.after(sec); }
-  const head = h("div", { class: "nav-proj-h" }, h("a", { id: "projH", href: "#/projects" }, T("Projects", "專案")), h("span", { class: "x-grow" }),
-    h("button", { class: "nav-proj-add", type: "button", "data-side-add-project": "1", title: T("Add local project", "新增本機專案"), "aria-label": T("Add local project", "新增本機專案"), onclick: openAdd }, icon("plus", "ic sm")));
+  const box = document.querySelector("[data-settings-projects]"); if (!box) return;
   let body;
-  if (PJ.side === null && !PJ.sideErr) body = [0, 1, 2].map(() => h("div", { class: "skel pj-side-skel", "data-projects-skel": "1" }));
+  if (PJ.side === null && !PJ.sideErr) body = [0, 1].map(() => h("div", { class: "skel pj-side-skel", "data-projects-skel": "1" }));
   else if (PJ.sideErr && !PJ.side) body = [h("div", { class: "pj-side-msg bad", role: "status" }, T("Registry unreadable", "無法讀取登錄資料"))];
   else {
     const list = PJ.side.projects || [], real = list.filter((p) => p.kind !== "studio");
     body = [PJ.side.error ? h("div", { class: "pj-side-msg bad", role: "status" }, LX(PJ.side.error)) : !real.length ? h("div", { class: "pj-side-msg", "data-projects-empty": "1" }, T("No project yet", "還沒有專案")) : null, ...list.map(sideRow)];
   }
-  // the heading stays outside the scrolling list, so no row is ever drawn under or above it
-  const prev = sec.querySelector("[data-projects-list]"), keepTop = prev ? prev.scrollTop : 0;
-  const listBox = h("div", { class: "nav-proj-list", "data-projects-list": "1" }, ...body.filter(Boolean));
-  sec.replaceChildren(head, listBox);
-  listBox.scrollTop = keepTop;
-  markMore(listBox);
-  listBox.addEventListener("scroll", () => markMore(listBox), { passive: true });
-  if (!sec.dataset.moreWatch) { sec.dataset.moreWatch = "1"; addEventListener("resize", () => { const l = document.querySelector("[data-projects-list]"); if (l) markMore(l); }); }
-  hydrateIcons(sec);
-  // the phone's top-bar item carries the open-card count
-  const n = (PJ.side?.projects || []).reduce((a, p) => a + (p.attention || 0), 0);
-  const ph = document.querySelector('.nav-item[data-view="projects"]');
-  if (ph) { let c = ph.querySelector(".count"); if (!c) { c = h("span", { class: "count attn" }); ph.append(c); } c.hidden = !n; c.textContent = n ? String(n) : ""; }
+  box.replaceChildren(...body.filter(Boolean));
+  hydrateIcons(box);
 }
-/** the list runs on below its visible part (it scrolls above the sidebar footer): data-more="1" draws a fade at its foot */
-function markMore(sec) { sec.dataset.more = sec.scrollHeight - sec.clientHeight - sec.scrollTop > 2 ? "1" : "0"; }
 async function loadSide(force = false) {
   const wait = 2000 - (Date.now() - PJ.sideAt);
   if (!force && wait > 0) { if (!PJ.sideNext) PJ.sideNext = setTimeout(() => { PJ.sideNext = null; loadSide(true); }, wait); return; }
@@ -79,7 +64,7 @@ async function loadSide(force = false) {
 
 // ---------- the projects index ----------
 function pipe(segs, cls = "pipe") { return h("div", { class: cls }, (segs || []).map((s) => h("i", { class: s || null }))); }
-/** opens the add form on the projects index, from the index's button or the sidebar's + from any page */
+/** opens the add form on the projects index, from the index's button or the + beside Projects in Settings */
 function openAdd() {
   PJ.adding = PJ.adding || { path: "", name: "", busy: false, error: null };
   PJ.adding.focus = true;
@@ -381,5 +366,5 @@ setInterval(() => { if (document.hidden) return; loadSide(true); const id = curI
 addEventListener("hashchange", () => { PJ.proposing = null; setTimeout(drawSide, 0); const id = curId(); if (id && PJ.pages.get(id)?.data) loadPage(id); });
 { const prev = window.onLang; window.onLang = () => { prev?.(); drawSide(); }; }
 drawSide(); loadSide(true);
-window.crewProjects = { reload: () => { loadSide(true); const id = curId(); if (id) loadPage(id); }, state: PJ };
+window.crewProjects = { reload: () => { loadSide(true); const id = curId(); if (id) loadPage(id); }, state: PJ, draw: drawSide, load: () => loadSide(), add: openAdd };
 })();

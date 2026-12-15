@@ -6,17 +6,19 @@
 .pmark.ms-mark.lg{width:38px;height:38px;border-radius:11px;font-size:18px}
 .pmark.ms-mark.xl{width:46px;height:46px;border-radius:13px;font-size:22px;background:var(--surface);box-shadow:var(--shadow-1)}
 
-/* the sidebar section: above Projects, as tall as its rows (Projects keeps the rest) */
-/* its rows (each active or paused Mission and what waits on you) keep their height; past 30vh the list scrolls. In a short
-   window the Projects section below folds first, down to its heading (it moves into Settings later). With no Mission yet
-   the section is not drawn (the overview has the form), and Projects keeps its own rules. */
-.nav-proj.nav-mis{flex:0 0 auto;min-height:0;max-height:30vh}
+/* the sidebar section: in the menu, right under the Missions item, as tall as its rows. Its rows (each active or paused
+   Mission and what waits on you) keep their height; past 30vh the list scrolls, and + New Mission stays below it. With no
+   Mission yet the section is not drawn (the overview has the form). */
+.nav-proj.nav-mis{flex:0 0 auto;min-height:0;max-height:30vh;margin:2px 0 0;border-top:0}
 .nav-proj.nav-mis[hidden]{display:none}
-@media (min-width:761px){
-  .side:has(.nav-mis:not([hidden])) .nav-proj:not(.nav-mis){min-height:26px}
-  .side:has(.nav-mis:not([hidden])) .nav-proj:not(.nav-mis) .nav-proj-list{min-height:0}
-}
 .nav-proj.nav-mis .nav-proj-list{flex:0 1 auto;min-height:0}
+.nav-mis-add{flex:none;display:flex;align-items:center;gap:10px;width:100%;min-height:32px;padding:4px 10px 4px 13px;border:0;border-radius:6px;background:none;color:var(--text-3);font-size:13px;text-align:left;cursor:pointer}
+.nav-mis-add:hover{background:var(--surface-2);color:var(--text)}
+@media (min-width:761px){
+  body.side-collapsed .nav-mis-add{width:40px;height:32px;padding:0;justify-content:center;position:relative}
+  body.side-collapsed .nav-mis-add .nl{display:none}
+  body.side-collapsed .nav-mis-add:hover::after,body.side-collapsed .nav-mis-add:focus-visible::after{content:attr(data-tip);position:absolute;left:50px;top:50%;transform:translateY(-50%);background:var(--text);color:var(--bg);font:500 12px var(--f-sans);padding:4px 8px;border-radius:6px;white-space:nowrap;z-index:30;pointer-events:none}
+}
 
 .ms-page{max-width:1040px;gap:20px}
 .ms-back{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--text-2);text-decoration:none;width:max-content}

@@ -1,6 +1,7 @@
 import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
-// Projects in the sidebar, phase 1 (projects design §2, §3.4): the real server on temporary data with three projects in
-// different states and a Task in no project (tests/projects-fixture.ts), driven in a browser.
+// Projects, phase 1 (projects design §2, §3.4): the real server on temporary data with three projects in different states and
+// a Task in no project (tests/projects-fixture.ts), driven in a browser. The project rows, once the sidebar's Projects section,
+// live in Settings' Studio section since the sidebar was slimmed (docs/units/backbone-nav.md).
 //   bun tests/projects-ui.mjs          (PLAYWRIGHT_MODULE may point at a playwright install)
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -45,8 +46,10 @@ try {
     ok(await p.locator('[data-crew-link]').count() === 0, 'no Choose your crew together link while no task can start');
     ok((await p.locator('[data-project-enabled="1"]').getAttribute('class')).includes('warn') && (await p.locator('[data-project-enabled="1"]').getAttribute('data-can-start')) === '0', 'the header Enabled badge warns too, matching the tile');
     ok(!(await p.locator('[data-health="crew"]').getAttribute('class')).includes(' ok'), 'the warning does not count as a passing check');
-    const rows = Object.fromEntries(await p.locator('[data-projects-nav] [data-project-row]').evaluateAll((es) => es.map((e) => [e.dataset.projectRow, e.querySelector('[data-project-status]').textContent])));
-    ok(rows['reef-log'] === 'Folder missing' && rows['kelp-notes'] === 'Disabled' && rows['harbor-api'] === 'No task can start', 'the sidebar: Folder missing for an enabled project whose folder is gone, Disabled first', JSON.stringify(rows));
+    await p.goto(`${base}/#/settings`); await p.waitForSelector('[data-settings-projects] [data-project-row="studio"]');
+    const rows = Object.fromEntries(await p.locator('[data-settings-projects] [data-project-row]').evaluateAll((es) => es.map((e) => [e.dataset.projectRow, e.querySelector('[data-project-status]').textContent])));
+    ok(rows['reef-log'] === 'Folder missing' && rows['kelp-notes'] === 'Disabled' && rows['harbor-api'] === 'No task can start', 'the project rows in Settings: Folder missing for an enabled project whose folder is gone, Disabled first', JSON.stringify(rows));
+    await p.goto(`${base}/#/project/harbor-api`); await p.waitForSelector('[data-project-page="harbor-api"]:not([data-loading])');
     await full(p); await p.screenshot({ path: join(shots, 'project-harbor-broken-registry-1280-light.png'), fullPage: true });
     { const ph = await open(390, 'dark'); await ph.p.goto(`${base}/#/project/harbor-api`); await ph.p.waitForSelector('[data-project-page="harbor-api"]:not([data-loading])');
       const sum = await ph.p.locator('.pj-h-sum').innerText().catch(() => '');
@@ -64,51 +67,16 @@ try {
     await p.screenshot({ path: join(shots, 'project-kelp-notes-1280-light.png'), fullPage: false });
     await p.goto(`${base}/#/projects`); await p.waitForSelector('[data-projects-index] [data-project-card="reef-log"]');
     ok((await p.locator('[data-project-card="reef-log"] .faint').textContent()).startsWith('Folder missing'), 'the index card of reef-log says Folder missing');
-    // the sidebar at 1280x900 with more projects than it can show (independent of the sidebar's own chrome): spare
-    // registrations (missing roots, so they block nothing) are added until the list runs on 100 px past its height
-    const spare = (i) => ({ id: `spare-${String(i).padStart(2, '0')}`, name: `spare-${String(i).padStart(2, '0')}`, path: join(seed.data, `spare-gone-${i}`), base: 'main', sensitive: [], proposed: null, proposedAt: null, approvedAt: null });
-    const overflowList = async () => { for (let n = 4; n <= 60; n += 4) {
-      writeFileSync(regFile, JSON.stringify([...JSON.parse(healthy), ...seed.broken, ...Array.from({ length: n }, (_, i) => spare(i + 1))], null, 1));
-      await p.goto(`${base}/#/project/harbor-api`); await p.reload(); await p.waitForSelector('[data-projects-nav] [data-project-row="studio"]'); await p.waitForTimeout(300);
-      const o = await p.evaluate(() => { const l = document.querySelector('[data-projects-list]'); return { sh: l.scrollHeight, ch: l.clientHeight }; });
-      if (o.sh > o.ch + 100) return { n, ...o }; } return null; };
-    const of = await overflowList();
-    ok(!!of, 'precondition: the projects list overflows its height by more than 100 px at 1280x900 (spare registrations added until it does)', JSON.stringify(of));
-    const side = await p.evaluate(async () => { const sec = document.querySelector('[data-projects-list]'), foot = document.querySelector('.side-foot'); const moreAtTop = sec.dataset.more; sec.scrollTop = sec.scrollHeight; await new Promise((r) => setTimeout(r, 200));
-      const sr = sec.getBoundingClientRect(), fr = foot.getBoundingClientRect(), last = sec.querySelector('[data-project-row="studio"]').getBoundingClientRect();
-      return { secBottom: sr.bottom, footTop: fr.top, lastTop: last.top, lastBottom: last.bottom, secTop: sr.top, scrolls: sec.scrollHeight > sec.clientHeight, moreAtTop, moreAtEnd: sec.dataset.more }; });
-    ok(side.secBottom <= side.footTop + 0.5 && side.lastBottom <= side.secBottom + 0.5 && side.lastTop >= side.secTop, 'at 1280x900 the projects list scrolls above the footer; its last row is fully visible when scrolled', JSON.stringify(side));
-    ok(side.footTop - side.secBottom <= 24, 'a long projects list takes the sidebar down to its footer, not a fixed short box', JSON.stringify(side));
-    const navFit = await p.evaluate(() => { const n = document.querySelector('.side .nav'); return { sh: n.scrollHeight, ch: n.clientHeight }; });
-    ok(navFit.sh <= navFit.ch + 1, 'the long list takes only the space below the menu: every menu item still shows', JSON.stringify(navFit));
-    // a short window: the list shrinks first, but its heading and at least its first row still show, open and collapsed
-    for (const [w, hgt] of [[1280, 600], [1000, 500]]) for (const collapsed of [false, true]) {
-      await p.setViewportSize({ width: w, height: hgt }); await p.evaluate((c) => document.body.classList.toggle('side-collapsed', c), collapsed); await p.waitForTimeout(150);
-      const short = await p.evaluate(() => { const sec = document.querySelector('[data-projects-nav]'), list = sec.querySelector('[data-projects-list]'); list.scrollTop = 0; const hdr = sec.querySelector('.nav-proj-h'), row = list.querySelector('.pj-item');
-        const sr = sec.getBoundingClientRect(), lr = list.getBoundingClientRect(), rr = row.getBoundingClientRect(), hr = hdr.getBoundingClientRect(), hidden = getComputedStyle(hdr).display === 'none';
-        return { hdrShows: hidden || (hr.top >= sr.top - 0.5 && hr.bottom <= sr.bottom + 0.5 && hr.height > 0), rowShows: rr.top >= lr.top - 0.5 && rr.bottom <= lr.bottom + 0.5, list: lr.height, sec: sr.height }; });
-      ok(short.hdrShows && short.rowShows, `at ${w}x${hgt}${collapsed ? ' collapsed' : ''} the projects heading and the first project still show`, JSON.stringify(short)); }
-    await p.evaluate(() => document.body.classList.remove('side-collapsed')); await p.setViewportSize({ width: 1280, height: 900 });
-    ok(side.scrolls && side.moreAtTop === '1' && side.moreAtEnd === '0', 'a list that runs on past the footer says so (a fade and a "more" mark) until it is scrolled to the end', JSON.stringify(side));
-    await p.evaluate(() => { document.querySelector('[data-projects-list]').scrollTop = 0; });
-    await p.screenshot({ path: join(shots, 'sidebar-1280x900-overflowing.png'), clip: { x: 0, y: 0, width: 240, height: 900 } });
-    // ten projects at 1280x900, the list scrolled to the middle: nothing shows through above the PROJECTS heading, and no row
-    // is drawn under it (a row's visible part starts below the heading)
-    { // the overflowing registry written above is still in place
-      await p.reload(); await p.waitForSelector('[data-projects-nav] [data-project-row="studio"]'); await p.waitForTimeout(300);
-      const r = await p.evaluate(async () => {
-        const sec = document.querySelector('[data-projects-nav]'), hdr = sec.querySelector('.nav-proj-h');
-        const scroller = [sec, ...sec.querySelectorAll('*')].find((e) => e.scrollHeight > e.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(e).overflowY));
-        if (!scroller) return { error: 'no scroller' };
-        scroller.scrollTop = Math.round((scroller.scrollHeight - scroller.clientHeight) / 2) + 13; await new Promise((x) => setTimeout(x, 150));
-        const h = hdr.getBoundingClientRect(), sr = sec.getBoundingClientRect(), clip = scroller.getBoundingClientRect(), bad = [];
-        for (let y = Math.ceil(sr.top) + 1; y < h.bottom - 1; y += 2) for (const x of [h.left + 14, (h.left + h.right) / 2, h.right - 14]) { const el = document.elementFromPoint(x, y); if (el && el.closest('.pj-item')) bad.push(`row shows at y=${y}`); }
-        const rowsUnder = [...sec.querySelectorAll('.pj-item')].map((e) => e.getBoundingClientRect()).filter((b) => b.bottom > clip.top && b.top < clip.bottom).filter((b) => Math.max(b.top, clip.top) < h.bottom - 0.5).length;
-        return { bad: bad.slice(0, 3), rowsUnder, hdrBottom: h.bottom, clipTop: clip.top, scrollTop: scroller.scrollTop };
-      });
-      ok(!r.error && !r.bad.length && r.rowsUnder === 0, 'an overflowing list, scrolled: no row shows above or under the PROJECTS heading', JSON.stringify(r));
-      await p.screenshot({ path: join(shots, 'sidebar-1280x900-ten-projects-scrolled.png'), clip: { x: 0, y: 0, width: 240, height: 900 } });
-      writeFileSync(regFile, JSON.stringify([...JSON.parse(healthy), ...seed.broken], null, 1)); await p.reload(); await p.waitForSelector('[data-projects-nav] [data-project-row="studio"]'); }
+    // many projects: Settings lists every row (the page scrolls, not a box of its own), and the sidebar menu is not touched by them
+    { const spare = (i) => ({ id: `spare-${String(i).padStart(2, '0')}`, name: `spare-${String(i).padStart(2, '0')}`, path: join(seed.data, `spare-gone-${i}`), base: 'main', sensitive: [], proposed: null, proposedAt: null, approvedAt: null });
+      writeFileSync(regFile, JSON.stringify([...JSON.parse(healthy), ...seed.broken, ...Array.from({ length: 24 }, (_, i) => spare(i + 1))], null, 1));
+      await p.goto(`${base}/#/settings`); await p.reload(); await p.waitForSelector('[data-settings-projects] [data-project-row="spare-24"]'); await p.waitForTimeout(300);
+      const many = await p.evaluate(async () => { const rows = document.querySelectorAll('[data-settings-projects] [data-project-row]'), last = document.querySelector('[data-settings-projects] [data-project-row="studio"]');
+        last.scrollIntoView({ block: 'end' }); await new Promise((r) => setTimeout(r, 150)); const lr = last.getBoundingClientRect(), n = document.querySelector('.side .nav');
+        return { rows: rows.length, lastShows: lr.height > 0 && lr.top >= 0 && lr.bottom <= innerHeight + 0.5, nav: { sh: n.scrollHeight, ch: n.clientHeight }, sideRows: document.querySelectorAll('.side [data-project-row]').length }; });
+      ok(many.rows >= 28 && many.lastShows && many.nav.sh <= many.nav.ch + 1 && many.sideRows === 0, 'with many projects Settings lists every row and the last one scrolls into view; the sidebar shows none of them and its menu still fits', JSON.stringify(many));
+      await p.screenshot({ path: join(shots, 'settings-1280x900-many-projects.png'), fullPage: false });
+      writeFileSync(regFile, JSON.stringify([...JSON.parse(healthy), ...seed.broken], null, 1)); await p.reload(); await p.waitForSelector('[data-settings-projects] [data-project-row="studio"]'); }
     // an unreadable project policy: every path is one-way; the page says so and offers no edits
     { const pf = join(seed.data, 'policies', 'project-harbor-api.yaml'), keep = readFileSync(pf, 'utf8'); writeFileSync(pf, 'sensitive_paths: [unclosed\n  - : :');
       await p.goto(`${base}/#/projects`); await p.goto(`${base}/#/project/harbor-api`); await p.waitForSelector('[data-project-page="harbor-api"]:not([data-loading]) #s-paths');
@@ -146,23 +114,22 @@ try {
     await p.waitForSelector('[data-project-page="harbor-api"]:not([data-loading])');
     const zh = lang === 'zh-TW', L = (en, tw) => (zh ? tw : en);
 
-    // ---- the sidebar (desktop) or the top-bar item (phone) ----
-    if (width > 760) {
-      await p.waitForSelector('[data-projects-nav] [data-project-row="studio"]');
-      const rows = await p.locator('[data-projects-nav] [data-project-row]').evaluateAll((es) => es.map((e) => ({ id: e.dataset.projectRow, href: e.getAttribute('href'), status: e.querySelector('[data-project-status]')?.textContent, count: e.querySelector('.count')?.textContent })));
-      ok(rows.map((r) => r.id).join() === 'harbor-api,tidepool-docs,sandbox,studio', `sidebar renders the projects and the Studio row last (${tag})`, JSON.stringify(rows));
+    // ---- the project rows: Settings' Studio section, on a desktop and on a phone; the sidebar has none ----
+    ok(await p.locator('#navSettings[aria-current="page"]').count() === 1 && await p.locator('.side [data-project-row], [data-projects-nav]').count() === 0, `a project page lights Settings, where Projects lives; the sidebar lists no project (${tag})`);
+    await p.goto(`${base}/#/settings`); await p.waitForSelector('[data-settings-projects] [data-project-row="studio"]');
+    {
+      const rows = await p.locator('[data-settings-projects] [data-project-row]').evaluateAll((es) => es.map((e) => ({ id: e.dataset.projectRow, href: e.getAttribute('href'), status: e.querySelector('[data-project-status]')?.textContent, count: e.querySelector('.count')?.textContent })));
+      ok(rows.map((r) => r.id).join() === 'harbor-api,tidepool-docs,sandbox,studio', `Settings renders the projects and the Studio row last (${tag})`, JSON.stringify(rows));
       ok(rows[0].status === L('Waiting for you', '等你處理') && rows[0].count === '2' && rows[1].status === L('GitHub: grant not signed by this Studio', 'GitHub：授權不是這個 Studio 簽的') && rows[2].status === L('Built-in · idle', '內建 · 閒置'), `each row has its status line and card count (${tag})`, JSON.stringify(rows));
       ok(rows[3].href === '#/runs?project=studio' && rows[3].status === L('No project · Waiting for you', '無專案 · 等你處理'), `the Studio row links to Tasks with no project (${tag})`, JSON.stringify(rows[3]));
-      ok(await p.locator('[data-projects-nav] [data-project-row="harbor-api"][aria-current="page"]').count() === 1, `the open project is marked current (${tag})`);
       const ratio = await p.evaluate(() => { const lum = (c) => { const [r, g, b] = c.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-        let worst = 99; for (const row of document.querySelectorAll('[data-projects-nav] .pj-item')) { const fg = getComputedStyle(row.querySelector('.ps')).color; let el = row, bg = 'rgba(0, 0, 0, 0)'; while (el && /rgba\(0, 0, 0, 0\)|transparent/.test(bg)) { bg = getComputedStyle(el).backgroundColor; el = el.parentElement; }
+        let worst = 99; for (const row of document.querySelectorAll('[data-settings-projects] .pj-item')) { const fg = getComputedStyle(row.querySelector('.ps')).color; let el = row, bg = 'rgba(0, 0, 0, 0)'; while (el && /rgba\(0, 0, 0, 0\)|transparent/.test(bg)) { bg = getComputedStyle(el).backgroundColor; el = el.parentElement; }
           const a = lum(fg), b = lum(bg); worst = Math.min(worst, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)); } return worst; });
-      ok(ratio >= 4.5, `sidebar status text contrast is at least 4.5:1 (${tag})`, String(ratio));
-      ok(await p.locator('.nav-item[data-view="projects"]').isHidden(), `no Projects nav item on a desktop (${tag})`);
-    } else {
-      ok(await p.locator('[data-projects-nav]').isHidden(), `the sidebar section folds away on a phone (${tag})`);
-      ok(await p.locator('.nav-item[data-view="projects"]').isVisible() && (await p.locator('.nav-item[data-view="projects"] .count').textContent()) === '3', `a Projects item with the card count in the phone top bar (${tag})`);
+      ok(ratio >= 4.5, `project status text contrast is at least 4.5:1 (${tag})`, String(ratio));
+      ok(await p.locator('.nav-item[data-view="projects"]').isHidden(), `no Projects item in the sidebar or the phone's top bar (${tag})`);
+      ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `Settings with the project rows: no horizontal overflow (${tag})`);
     }
+    await p.goto(`${base}/#/project/harbor-api`); await p.waitForSelector('[data-project-page="harbor-api"]:not([data-loading])');
 
     // ---- the page: every section ----
     const pg = p.locator('[data-project-page="harbor-api"]');
@@ -201,13 +168,14 @@ try {
       const started = await p.evaluate(async () => (await (await fetch('/api/wruns', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ workflow: 'ask', title: 'Live arrival', text: 'Live arrival', params: { project: 'harbor-api' } }) })).json()));
       const appeared = await p.waitForSelector(`[data-project-task="${started.id}"]`, { timeout: 8000 }).then(() => true).catch(() => false);
       ok(!!started.id && appeared && (await p.locator('[data-project-task]').count()) === before + 1, 'a wrun event for this project refetches the page: the new Task appears', JSON.stringify(started).slice(0, 200));
-      const counted = await p.waitForFunction(() => document.querySelector('[data-projects-nav] [data-project-row="harbor-api"] .count')?.textContent === '3', null, { timeout: 8000 }).then(() => true).catch(() => false);
-      ok(counted, 'the sidebar count follows the new card');
-      // language switch: the sidebar and the page relabel
-      // the language picker lives on Settings now (it left the sidebar): switch there, then come back to the project page
-      await p.goto(`${base}/#/settings`); await p.click('[data-lang-set="zh-TW"]');
+      await p.goto(`${base}/#/settings`);
+      const counted = await p.waitForFunction(() => document.querySelector('[data-settings-projects] [data-project-row="harbor-api"] .count')?.textContent === '3', null, { timeout: 8000 }).then(() => true).catch(() => false);
+      ok(counted, "Settings' project row counts the new card");
+      // language switch: Settings' Projects entry and the page relabel (the language picker is on Settings)
+      await p.click('[data-lang-set="zh-TW"]'); await p.waitForFunction(() => document.querySelector('[data-studio-entry="projects"] b')?.textContent === '專案', null, { timeout: 4000 }).catch(() => {});
+      const entryZh = await p.locator('[data-studio-entry="projects"] b').textContent();
       await p.goto(`${base}/#/project/harbor-api`); await p.waitForSelector('[data-project-page="harbor-api"]:not([data-loading]) #hHealth');
-      ok((await p.locator('#projH').textContent()) === '專案' && (await pg.locator('#hHealth').textContent()) === '健康狀態' && (await pg.locator('[data-health="rules"]').textContent()).includes('尚未檢查'), 'switching to zh-TW relabels the section and the page');
+      ok(entryZh === '專案' && (await pg.locator('#hHealth').textContent()) === '健康狀態' && (await pg.locator('[data-health="rules"]').textContent()).includes('尚未檢查'), 'switching to zh-TW relabels the Projects entry and the page', entryZh);
       await p.goto(`${base}/#/settings`); await p.click('[data-lang-set="en"]');
       // the Studio page refetches on a wrun of a run that counts under Studio (a coffee run's own namespace, not a registered id)
       await p.goto(`${base}/#/project/studio`); await p.waitForSelector('[data-project-page="studio"]:not([data-loading])');
@@ -229,7 +197,7 @@ try {
       // the Studio row: Tasks filtered to no project
       // the project filter is the Tasks toolbar's project facet (public/list-tools.js): while its filtered rounds load (read on the server), the Agent rounds panel says loading
       await p.route('**/api/node-runs*', async (r) => { await new Promise((x) => setTimeout(x, 1500)); await r.continue(); });
-      await p.click('[data-projects-nav] [data-project-row="studio"]');
+      await p.goto(`${base}/#/settings`); await p.click('[data-settings-projects] [data-project-row="studio"]');
       await p.waitForSelector('[data-project-filter="studio"]');
       const loadingPanel = await p.waitForSelector('[data-section="node-runs"][data-loading]', { timeout: 1200 }).then(() => true).catch(() => false);
       ok(loadingPanel && !(await p.locator('[data-section="node-runs"]').innerText()).includes('No agent rounds yet'), 'while the filtered rounds load, the Agent rounds panel shows loading');

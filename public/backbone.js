@@ -1,17 +1,18 @@
-// The backbone sidebar (docs/architecture.md §2): exactly Missions, Board, Firstmate, Terminals, Inbox, Pull requests,
-// Crew, Runs, Workflows, Skills, Library, Review room, Peers, plus a gear for Settings. Everything else is a
-// lab: hidden from the sidebar and the home page unless "Show labs" is on
-// (Settings, or ?labs=1). A labs link without the flag shows a small roadmap
-// panel instead of a 404. Loaded last, so every module has registered its routes.
+// The backbone sidebar (docs/units/backbone-nav.md, the Mission-centred design §5.2): Missions with its section (each
+// Mission and + New Mission), then the pages that follow work (Unfiled, Pull requests, Review room, Terminals, Firstmate,
+// and the Inbox only while it holds open cards), then Settings. Board, Tasks, Library and Peers left the sidebar; Workflows,
+// Crew, Skills, Projects and Doctor live in Settings. Every one of their routes and links still works. Everything else is
+// a lab: hidden from the sidebar unless "Show labs" is on (Settings, or ?labs=1). A labs link without the flag shows a
+// small roadmap panel instead of a 404. Loaded last, so every module has registered its routes.
 (() => {
-const BACKBONE = [
-  // Missions: Studio opens here (public/missions.js); its sidebar section lists each Mission under the items
-  ["missions", "flag", "Missions", "任務目標"],
-  ["board", "board", "Board", "看板"], ["firstmate", "message", "Firstmate", "Firstmate"], ["terminals", "terminal", "Terminals", "終端機"], ["inbox", "inbox", "Inbox", "收件匣"], ["prs", "pr", "Pull requests", "Pull requests"], ["crew", "crew", "Crew", "船員"],
-  ["runs", "play", "Tasks", "任務"], ["workflows", "workflow", "Workflows", "流程"], ["skills", "library", "Skills", "技能"], ["library", "library", "Library", "成品庫"], ["room", "monitor", "Review room", "審查室"], ["lan", "link", "Peers", "區網同事"],
-  // Projects: on a desktop the sidebar's own Projects section (public/projects.js); this item shows only in the phone's top bar
-  ["projects", "folder", "Projects", "專案"],
-];
+// Missions: Studio opens here (public/missions.js); its sidebar section sits right under the item
+const MISSIONS = ["missions", "flag", "Missions", "任務目標"];
+const WORK = [["unfiled", "box", "Unfiled", "未歸檔"], ["prs", "pr", "Pull requests", "Pull requests"], ["room", "monitor", "Review room", "審查室"],
+  ["terminals", "terminal", "Terminals", "終端機"], ["firstmate", "message", "Firstmate", "Firstmate"], ["inbox", "inbox", "Inbox", "收件匣"]];
+const SETTINGS = ["settings", "gear", "Settings", "設定"];
+const BACKBONE = [MISSIONS, ...WORK, SETTINGS];
+// items that left the sidebar (index.html and older modules still add some): hidden, never moved into labs
+const OFF = ["board", "runs", "library", "lan", "crew", "workflows", "skills", "projects", "doctor", "activity", "workflow"];
 // planned work, by milestone: these routes are labs
 const ROADMAP = [
   { id: "skins", routes: ["skins"], m: "M4/M5", en: "Skins: a sandboxed, read-only face over Studio (Voyage, Terminal).", tw: "外觀：在 Studio 之上的沙箱唯讀介面（Voyage、Terminal）。" },
@@ -23,7 +24,11 @@ const ROADMAP = [
   { id: "remote", routes: ["remote"], m: "M2.5", en: "Phone pairing: Studio on your phone over Wi-Fi or Tailscale.", tw: "手機配對：透過 Wi-Fi 或 Tailscale 在手機上用 Studio。" },
 ];
 const LABS = new Map(ROADMAP.flatMap((r) => r.routes.map((x) => [x, r])));
-const OWNED = { mission: "missions", unfiled: "missions", project: "projects", activity: "crew", team: "crew", review: "runs", compare: "runs", artifact: "library", run: "runs", workflow: "workflows", flow: "workflows", settings: "settings", doctor: "settings", roadmap: "settings", task: "crew", event: "crew" };
+// a page off the sidebar lights the item it now lives under: Board, Tasks and Library under Missions; Workflows, Crew,
+// Skills, Projects and Doctor under Settings
+const OWNED = { mission: "missions", board: "missions", runs: "missions", run: "missions", review: "missions", compare: "missions", library: "missions", artifact: "missions",
+  workflows: "settings", workflow: "settings", flow: "settings", crew: "settings", team: "settings", activity: "settings", task: "settings", event: "settings",
+  skills: "settings", projects: "settings", project: "settings", doctor: "settings", roadmap: "settings" };
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch {} } };
 if (/[?&]labs=1\b/.test(location.search)) store.set("crew.labs", "1");
 const labsOn = () => store.get("crew.labs") === "1";
@@ -31,14 +36,17 @@ window.crewLabs = labsOn;
 
 // ---------- the sidebar ----------
 const nav = $(".nav");
+// counts: Pull requests (rows waiting on an approval or ready to merge, public/prs.js), Unfiled (public/missions.js)
+const COUNT = { prs: ["count attn", "navPrs"], unfiled: ["count num", "navUnfiled"] };
 const item = (view, ic, en, tw) => {
   let b = nav.querySelector(`.nav-item[data-view="${view}"]`);
-  if (!b) { b = h("button", { class: view === "projects" ? "nav-item nav-proj-phone" : "nav-item", "data-view": view, "data-tip": T(en, tw) }, icon(ic), h("span", { class: "nl" }, T(en, tw)),
-    // Pull requests carries how many rows wait on an approval or are ready to merge (public/prs.js sets it)
-    view === "prs" ? h("span", { class: "count attn", id: "navPrs", hidden: true }) : null); b.addEventListener("click", () => { location.hash = `#/${view}`; }); }
+  if (!b) { b = h("button", { class: "nav-item", "data-view": view, "data-tip": T(en, tw), id: view === "settings" ? "navSettings" : null }, icon(ic), h("span", { class: "nl" }, T(en, tw)),
+    COUNT[view] ? h("span", { class: COUNT[view][0], id: COUNT[view][1], hidden: true }) : null); b.addEventListener("click", () => { location.hash = `#/${view}`; }); }
   else { b.dataset.tip = T(en, tw); const nl = b.querySelector(".nl"); if (nl) nl.textContent = T(en, tw); }
   b.dataset.backbone = "1"; return b;
 };
+const sep = () => h("div", { class: "nav-sep", role: "separator" });
+const seps = [sep(), sep()];
 const labsBody = h("div", { id: "navLabsBody", class: "nav-labs-body" });
 const labsToggle = h("button", { type: "button", class: "nav-labs-h", "aria-controls": "navLabsBody", onclick: () => {
   store.set("crew.labsExpanded", labsToggle.getAttribute("aria-expanded") === "true" ? "0" : "1"); showLabs(false);
@@ -51,14 +59,14 @@ function showLabs(deepLink = true) {
   const expanded = (deepLink && active) || store.get("crew.labsExpanded") === "1";
   labsToggle.setAttribute("aria-expanded", String(expanded)); labsBody.hidden = !expanded;
 }
-const gear = h("button", { class: "btn ghost icon side-gear", id: "navSettings", "data-view": "settings", onclick: () => { location.hash = "#/settings"; } }, icon("tool"));
 function arrange() {
-  const keep = BACKBONE.map(([v, ic, en, tw]) => item(v, ic, en, tw));
+  const [mis, ...work] = BACKBONE.map(([v, ic, en, tw]) => item(v, ic, en, tw)), gear = work.pop();
+  const section = $(".side [data-missions-nav]");
   const others = [...nav.querySelectorAll(".nav-item")].filter((b) => !b.dataset.backbone);
-  nav.replaceChildren(...keep, labsGroup);
-  for (const b of others) { if (["activity", "workflow", "doctor"].includes(b.dataset.view)) { b.hidden = true; labsGroup.after(b); continue; } b.dataset.lab = "1"; labsBody.append(b); }
+  nav.replaceChildren(mis, ...(section ? [section] : []), seps[0], ...work, seps[1], gear, labsGroup);
+  for (const b of others) { if (OFF.includes(b.dataset.view)) { b.hidden = true; labsGroup.after(b); continue; } b.dataset.lab = "1"; labsBody.append(b); }
   showLabs();
-  // attention counts live on backbone items: Board and Inbox carry the decisions (the Inbox is decisions only), the gear the Doctor's
+  // the Doctor's attention count rides on Settings, where the Doctor now lives
   const doc = document.getElementById("navDoctor"); if (doc && doc.parentElement !== gear) gear.append(doc);
 }
 arrange();
@@ -68,19 +76,17 @@ const navObs = new MutationObserver((ms) => {
   navObs.disconnect(); try { arrange(); } finally { navObs.observe(nav, { childList: true, subtree: true }); }
 });
 navObs.observe(nav, { childList: true, subtree: true });
-$(".side-foot").prepend(gear);
 // every label follows the language switch: nothing is computed once at load
-const relabel = () => { for (const [v, ic, en, tw] of BACKBONE) item(v, ic, en, tw); gear.setAttribute("aria-label", T("Settings", "設定")); gear.title = T("Settings", "設定");
-  labsToggle.textContent = T("Labs", "實驗中"); };
+const relabel = () => { for (const [v, ic, en, tw] of BACKBONE) item(v, ic, en, tw); labsToggle.textContent = T("Labs", "實驗中"); };
 relabel();
 { const prev = window.onLang; window.onLang = () => { prev?.(); relabel(); }; }
 
 // sub-pages light their section
 const mark = () => {
   showLabs();
-  const n = S.route?.name; const o = n === "library" && S.route?.arg === "skills" ? "skills" : OWNED[n] ?? (LABS.get(n)?.id || n);
+  // #/library/skills is the Skills list (its older link): Settings, like #/skills
+  const n = S.route?.name; const o = n === "library" && S.route?.arg === "skills" ? "settings" : OWNED[n] ?? (LABS.get(n)?.id || n);
   $$(".nav-item").forEach((b) => (b.dataset.view === o ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
-  n === "settings" || o === "settings" ? gear.setAttribute("aria-current", "page") : gear.removeAttribute("aria-current");
 };
 addEventListener("hashchange", () => setTimeout(mark, 0));
 
@@ -104,9 +110,9 @@ const langPicker = () => h("div", { class: "bb-set bb-lang", "data-settings-lang
     h("div", { class: "seg", role: "radiogroup", "aria-labelledby": "settingsLangH", id: "settingsLang" }, window.crewI18n.LANGS.map((l) =>
       h("button", { type: "button", role: "radio", "data-lang-set": l, lang: l, "aria-checked": String(lang === l), "aria-pressed": String(lang === l), onclick: () => setLang(l) },
         h("span", { class: "keep" }, window.crewI18n.NAMES[l]))))));
-routes.settings = () => page(T("Settings", "設定"), T("Language, Doctor, keys and phone pairing, the labs switch, and the operating rules every job gets.", "語言、健康檢查、金鑰、手機配對、實驗功能開關，以及每個工作都會收到的作業規則。"),
+routes.settings = () => page(T("Settings", "設定"), T("Studio's workflows, crew, skills, projects and Doctor; language, phone pairing, the labs switch, and the operating rules every job gets.", "Studio 的流程、船員、技能、專案和健康檢查；語言、手機配對、實驗功能開關，以及每個工作都會收到的作業規則。"),
+  studioSection(),
   h("div", { class: "card x-pad bb-settings" }, langPicker(),
-    h("a", { class: "bb-set", href: "#/doctor" }, icon("tool"), h("span", {}, h("b", {}, T("Doctor", "健康檢查")), h("span", { class: "faint" }, T("What works, what is missing, one-click installs, API keys.", "哪些可用、缺什麼、一鍵安裝、API 金鑰。")))),
     h("a", { class: "bb-set", href: "#/remote" }, icon("monitor"), h("span", {}, h("b", {}, T("Phone pairing", "手機配對")), h("span", { class: "faint" }, T("Planned (labs).", "規劃中（實驗功能）。")))),
     h("a", { class: "bb-set", href: "#/roadmap" }, icon("target"), h("span", {}, h("b", {}, T("Roadmap", "路線圖")), h("span", { class: "faint" }, T("What is planned next, by milestone.", "接下來的規劃，依里程碑。")))),
     h("label", { class: "bb-set" }, h("input", { type: "checkbox", id: "labsToggle", checked: labsOn(), onchange: (e) => { store.set("crew.labs", e.target.checked ? "1" : null); showLabs(); } }),
@@ -115,6 +121,33 @@ routes.settings = () => page(T("Settings", "設定"), T("Language, Doctor, keys 
   // grants (which never receive it)
   focusSharing(),
   cliGrants(), rulesEditor());
+// Studio's own pages that left the sidebar: each with a line on what it holds and the status its sidebar item showed (the
+// crew at work, each project's state and waiting cards, what the Doctor flags). Projects draws its rows into
+// [data-settings-projects] (public/projects.js); the counts are filled in place while Settings is open, so a refresh never
+// redraws the rules or grants below.
+function fillStudio() {
+  const crew = document.querySelector('[data-studio-status="crew"]'), doc = document.querySelector('[data-studio-status="doctor"]');
+  if (crew) { const n = crewAtWork(); crew.hidden = !n; crew.textContent = n ? T(`${n} at work`, `${n} 位工作中`) : ""; }
+  if (doc) { const n = window.crewDoctor?.attention() || 0; doc.hidden = !n; doc.textContent = n ? T(n === 1 ? "1 needs a look" : `${n} need a look`, `${n} 項要看`) : ""; }
+}
+function studioSection() {
+  const entry = (view, href, ic, en, tw, den, dtw, status) => h("a", { class: "bb-set bb-studio-e", href, "data-studio-entry": view }, icon(ic),
+    h("span", {}, h("b", {}, T(en, tw)), h("span", { class: "faint" }, T(den, dtw))), status || null);
+  const status = (id, cls) => h("span", { class: `bb-studio-st ${cls}`, "data-studio-status": id, hidden: true });
+  setTimeout(() => { fillStudio(); window.crewProjects?.draw?.(); window.crewProjects?.load?.(); }, 0);
+  return h("section", { class: "card x-pad bb-studio", "data-settings-studio": "1", "aria-labelledby": "studioH" },
+    h("h2", { id: "studioH" }, T("Studio", "Studio 管理")),
+    h("div", { class: "bb-studio-list" },
+      entry("workflows", "#/workflows", "workflow", "Workflows", "流程", "The workflows Studio runs, their editor and the starter catalog.", "Studio 執行的流程、流程編輯器和範本目錄。"),
+      entry("crew", "#/team", "crew", "Crew", "船員", "Who runs each step, with which model and effort; the recent agent rounds.", "每個步驟由誰執行、用哪個模型和投入程度；最近的 agent 回合。", status("crew", "num")),
+      entry("skills", "#/skills", "library", "Skills", "技能", "The skill library the crew draws on.", "船員取用的技能庫。"),
+      h("div", { class: "bb-studio-proj" },
+        entry("projects", "#/projects", "folder", "Projects", "專案", "The repositories Studio works in, and what each one is doing now.", "Studio 工作的儲存庫，以及它們現在在做什麼。"),
+        h("button", { class: "btn ghost icon bb-studio-add", type: "button", "data-settings-add-project": "1", title: T("Add local project", "新增本機專案"), "aria-label": T("Add local project", "新增本機專案"), onclick: () => window.crewProjects?.add?.() }, icon("plus", "ic sm"))),
+      h("div", { class: "bb-studio-rows", "data-settings-projects": "1" }),
+      entry("doctor", "#/doctor", "tool", "Doctor", "健康檢查", "What works, what is missing, one-click installs, API keys.", "哪些可用、缺什麼、一鍵安裝、API 金鑰。", status("doctor", "attn"))));
+}
+setInterval(() => { if (S.route?.name === "settings" && !document.hidden) fillStudio(); }, 2000);
 function focusSharing() {
   return h("section", { class: "card x-pad bb-focus", "data-focus-sharing": "" },
     h("h2", { style: "margin:0 0 8px;font-size:16px" }, "Firstmate"),
