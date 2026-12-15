@@ -11,7 +11,7 @@ One file per Mission: `data/missions/<id>.json` (ids `M-01`, `M-02`, ...). It st
 - `title` (120 chars), `goal` (400), `status` (`active`, `paused`, `done`), `emoji`.
 - `done`: the "Done when" items, each `{id, text, checked, evidence}`; evidence is `null`, `{kind:"link", url}` or `{kind:"pr-live", pr}`.
 - `tasks`: Task ids. `prs`: `owner/repo#N`. Both are strings of at most 200 characters, matched case-insensitively everywhere (link, page, waiting count, Unfiled).
-- `materials`: `{id, kind (link|pr|file|artifact|room|note), title, ref, source, addedAt, room?, understood?}`. `room` is the review room id the material opens (null or at most 120 characters); `understood` is `{at, head}` or null; a note keeps its text in `ref` (1 to 2000 characters).
+- `materials`: `{id, kind (link|pr|file|artifact|room|note), title, ref, source, addedAt, room?, understood?}`. `room` is the review room id the material opens (null or at most 120 characters); `understood` is `{at, head}` or null. A `room` that is no room id, or an `understood` of another shape, reads as absent: the rest of the material stays and reading rewrites no file. A note keeps its text in `ref` (1 to 2000 characters).
 - `roomDefault` (optional, on the Mission): `{skill, prompt}` or null, the skill and instructions its rooms start with. `skill` matches `[A-Za-z0-9][A-Za-z0-9._-]{0,119}` (else "unknown skill id"); `prompt` is cut to 2000 characters. A file without these fields reads as before.
 - `asks`: `{id, who, what, status (open|asked|answered|confirmed), answer, at}`.
 
@@ -33,8 +33,34 @@ Auth: a desktop read needs Studio's session, otherwise 401 `session`. Every writ
 | `POST /api/missions/<id>/done` | `{add}`, `{set, checked}`, `{remove}` or `{evidence:{id, pr}}`. A tick is set, never flipped, so two stale tabs sending the same click agree; `{toggle}` is refused (400) | the Mission |
 | `POST /api/missions/<id>/link` | `{kind: "task"\|"pr", ref, on: true\|false}`; references match case-insensitively and are never duplicated | the Mission |
 | `POST /api/missions/<id>/materials` | `{add:{kind, ref, title?}}` or `{remove}`; `link` must be http(s), `file` an absolute path or `~/`, `pr` is `owner/repo#N` | the Mission |
+| `POST /api/missions/<id>/materials/<mid>/room` | opens the material's review room (below); body `{}`, or the content of a link: `{name, base64}` or `{text}` | `{room, href, added, gone}`; 409 `needs_content`; 400 `{error, code}` |
+| `POST /api/missions/<id>/room-default` | `{skill, prompt}` (a skill of the library) or `{clear: true}` | the Mission |
+| `GET /api/missions/rooms/<room>` | the materials bound to a room, in every Mission | `{missions: [{id, title, emoji, material: {id, title, understood}}]}` |
+| `POST /api/missions/rooms/<room>/understood` | `{on: true\|false}`: the captain's "Got it", set or taken back | `{materials: n}`; 404 when no material has that room |
 | `POST /api/missions/<id>/asks` | `{add:{who, what}}`, `{remove}` or `{id, status?, answer?}` | the Mission |
 | `POST /api/missions/<id>/delete` | remove the file | `{ok:true}` |
+
+On the page object each material also has `facts` (its room's `RoomFacts`, or null) and `newer`. `rooms` and `unfiled` are reserved words where a Mission id goes. `createMissionRoutes(...).read(id)` gives the same page object without saving a done tick.
+
+## A material's room
+
+`src/mission-rooms.ts`. One material has one room: opening it again returns there, and the opens of one material run one after another, so two clicks at once are one room. Opening starts no page and asks nothing; the room's own page does, under its own rules. The Mission's `roomDefault` goes along as the room's `start`, which only a room made now keeps.
+
+| Material | Its room |
+| --- | --- |
+| `pr`, or a link to a GitHub pull request (any tail after the number) | the pull request's |
+| a link to a GitHub repository or its `/tree/` | the directory's |
+| `file` | a document, `file:<real path>`; read again at every open, changed bytes are the next version |
+| `note` | a document, `note:<mission>/<material>`, its text |
+| `artifact` | the latest version's primary file, `artifact:<id>`; a saved review room opens the room it came from |
+| `room` | that room |
+| any other link | a document, `link:<url>`, from the content the captain sends; Studio never fetches it (`needs_content`). Content sent again is the next version |
+
+- Content sent for any other kind is refused (`content_not_taken`); a body with both forms, or another shape, is `bad_request`. The body is read up to the cap of `POST /api/review-room/open-doc`; over it is 413 `too_large`.
+- A file is judged by its real path: a regular file with a document's extension, within the size limit, outside Studio's data folder. Codes: `gone`, `is_folder`, `bad_type`, `too_large`, `refused`. With no room yet that is a 400; a material that has a room still opens it (200), with the reason in `gone`. The same when its path now leads to another file through a link: that file's text never joins the room.
+- Refusals never name where a link leads. An unexpected error is 500 `failed`, its details only in Studio's log.
+- A new material never gets the id of a removed note whose room is still there, so it cannot take over that room.
+- "Got it" keeps the time and the room's head on every material bound to that room. A later version leaves it, and `newer` becomes true. A material bound afterwards is not marked.
 
 ## PR stage
 
@@ -62,11 +88,11 @@ A Task, PR or open card is Unfiled when no active or paused Mission references i
 - Missions is home: an empty hash opens `#/missions`. The first-run Firstmate welcome is shown above the Missions overview, and redraws in place when the account or Firstmate state changes.
 - Every user value is a text child, never markup, and never passes through `T()`: in 简体中文 only Studio's own words convert, what the captain typed (who, what) stays as typed. Freshness: the page's stream, its reconnect and the tab becoming visible refetch what is open, at most once a second.
 
-Files: `src/missions.ts`, `src/mission-routes.ts`, `public/missions.js`, `public/missions.css`; tests `tests/missions.ts`, `tests/mission-rooms.ts`, `tests/missions-ui.mjs`, `tests/missions-fixture.ts` (`bun run test:missions`).
+Files: `src/missions.ts`, `src/mission-routes.ts`, `src/mission-rooms.ts`, `public/missions.js`, `public/missions.css`; tests `tests/missions.ts`, `tests/mission-rooms.ts`, `tests/missions-ui.mjs`, `tests/missions-fixture.ts` (`bun run test:missions`).
 
 ## What phase 1 does not do
 
-- No review room on a material (phase 2), no Firstmate thread per Mission (phase 3), no Here target protocol (phase 4), no removals (phase 5).
+- No Firstmate thread per Mission (phase 3), no Here target protocol (phase 4), no removals (phase 5).
 - No live read for Firstmate: `missions`, `mission` and `unfiled` are `TOOL_PAGES` of `studio_manual` (`manual/studio/pages/missions.md`), not an observe kind, until a later phase.
 - PR follow and grant cards stay in the Inbox; they are not moved onto Mission pages.
 - Linking is manual (the page, or Unfiled); nothing files work automatically.

@@ -7,7 +7,7 @@ import {lanUntrusted,baseProblem,pinBase,commitPatch as lanCommitPatch} from '..
 import {taintRefusal} from '../lan/taint';
 import {installOwnClaudeGrants,ownClaudePlan} from '../providers/own-workflow-claude-refresh';
 import {installHelloWeb} from "../domain/hello-web";
-import { DOC_MAX_BYTES } from "../domain/review-doc";
+import { readDocumentBody } from "../domain/review-doc";
 import { refusesRulesPatch } from "../operating-rules";
 import { taskTitle } from "../task-title";
 import { taskRow } from "./task-row";
@@ -426,10 +426,7 @@ export function createRuntime(d: RuntimeDeps) {
         if(reader){while(true){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>cap){await reader.cancel();return json({error:'Package request exceeds 12 MiB'},413);}chunks.push(r.value);}}
         try{b=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return json({error:'Invalid package request JSON'},400);}
       }else if(p==='/api/review-room/open-doc'){
-        // a document's bytes come as base64 in the body: read up to what the largest document needs, never more
-        const cap=Math.ceil(DOC_MAX_BYTES()/3)*4+256*1024,reader=req.body?.getReader();let size=0;const chunks:Uint8Array[]=[];
-        if(reader){while(true){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>cap){await reader.cancel();return json({error:`The document is larger than ${DOC_MAX_BYTES()/1024**2} MB / 文件超過 ${DOC_MAX_BYTES()/1024**2} MB`,code:'too_large'},413);}chunks.push(r.value);}}
-        try{b=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return json({error:'Send the document as JSON: {name, base64} or {title, text}',code:'bad_request'},400);}
+        const r=await readDocumentBody(req);if('refused' in r)return json(r.refused,r.status);b=r.body;
       }else{try { b = await req.json(); } catch {}}
     }
     const by = who.kind === "phone" ? "captain (phone)" : "captain";

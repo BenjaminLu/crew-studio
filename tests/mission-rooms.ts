@@ -5,7 +5,7 @@ import { checkedTempDir, assertTempRepo } from "./lib/git-hygiene.mjs"; // repos
 // first opened it wants it to start, and its first page is made so; and what a Mission's row reads of a room (facts, qa) comes from Studio's own files: no
 // git, no GitHub, nothing written, nothing marked read, no cost. Stub providers, a local bare repository, a stub GitHub
 // adapter; temporary data only.        bun tests/mission-rooms.ts
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { harness, suite, until } from "./rt-harness";
@@ -199,5 +199,118 @@ try {
   // ---------- integrity holds for a room by identity ----------
   writeFileSync(join(docs, `${B.id}-heads`, sha("# B, revised"), "text.md"), "# changed on disk\n"); script.push(baton("never")); const rt = await pageIn(B.id);
   ok(rt?.status === "failed" && /changed on disk since it was uploaded/.test(String(rt.error ?? "")), "a file changed on disk since it was opened fails the run", JSON.stringify(rt && [rt.status, rt.error]));
+
+  // ---------- the Mission routes: any material opens its room (src/mission-rooms.ts), real review room, real files ----------
+  { const { createMissionRoutes } = await import("../src/mission-routes"), { MissionStore } = await import("../src/missions"), { ArtifactStore } = await import("../src/artifacts");
+    const MR: any = await import("../src/mission-rooms").catch(() => ({}));
+    const SESSION = "sess", lib = new ArtifactStore(H.data), home = join(tmp, "home"), f = (...p: string[]) => join(tmp, "files", ...p);
+    for (const d of [home, f("a"), f("b"), f("folder.md")]) mkdirSync(d, { recursive: true });
+    const fileA = f("a", "README.md"); writeFileSync(fileA, "# A file"); writeFileSync(f("b", "README.md"), "# B file");
+    writeFileSync(f("pic.png"), Buffer.from("89504e470d0a1a0a", "hex")); symlinkSync(f("pic.png"), f("notes.md")); writeFileSync(join(H.data, "inner.md"), "# inner");
+    const deps = { dataDir: H.data, session: SESSION, home, runs: () => [], openCards: () => [], prRows: () => [{ id: "acme/kit#7", open: false, merged: true, live: true, next: null, envs: [], title: "Retry once", url: PULL.html_url, repo: "acme/kit", number: 7 }] as any,
+      rooms: () => RR, skills: () => E.skillLibrary().library().map((s: any) => ({ id: s.id, name: s.name })), artifactDoc: (id: string) => MR.artifactDocument(lib, id) };
+    const R: any = createMissionRoutes(deps as any), bodies: string[] = [];
+    const call = async (method: string, path: string, body?: any, o: { session?: boolean; kind?: string; raw?: string } = {}) => {
+      const req = new Request(`http://127.0.0.1${path}`, { method, headers: { "content-type": "application/json", ...(o.session === false ? {} : { "x-crew-session": SESSION }) }, body: method === "GET" ? undefined : o.raw ?? JSON.stringify(body ?? {}) });
+      const res = await R.handle(req, new URL(req.url), { kind: o.kind ?? "desktop" }, method !== "GET"); if (!res) return { status: 404, json: {} as any };
+      const t = await res.text(); bodies.push(t); return { status: res.status, json: JSON.parse(t) }; };
+    const post = (p: string, b?: any) => call("POST", p, b), get = (p: string) => call("GET", p);
+    const S = new MissionStore(H.data), mid = S.create({ title: "Payments migration" }).id, two = S.create({ title: "Docs refresh" }).id, missionFile = join(H.data, "missions", `${mid}.json`);
+    const mat = async (kind: string, ref: string, title = "t", m = mid) => (await post(`/api/missions/${m}/materials`, { add: { kind, ref, title } })).json.materials.at(-1).id as string;
+    const open = (id: string, body: any = {}, m = mid) => post(`/api/missions/${m}/materials/${id}/room`, body), kept = (id: string, m = mid) => S.get(m)!.materials.find((x) => x.id === id)!;
+    const row = async (id: string, m = mid) => (await get(`/api/missions/${m}`)).json.materials.find((x: any) => x.id === id);
+    const realFetch = globalThis.fetch, fetches: string[] = []; globalThis.fetch = (async (u: any) => { fetches.push(String(u)); throw new Error("no network"); }) as any;
+    try {
+      const m1 = await mat("file", fileA), m2 = await mat("file", f("b", "README.md")), m3 = await mat("link", "https://example.com/doc/spec", "Spec"), m4 = await mat("file", f("folder.md")), m5 = await mat("file", f("notes.md")), m6 = await mat("file", join(H.data, "inner.md"));
+      const [x, y] = await Promise.all([open(m1), open(m1)]);
+      ok(x.status === 200 && x.json.room === y.json.room && kept(m1).room === x.json.room && x.json.href === `#/room/${x.json.room}`, "two clicks at once: one room, kept on the material", JSON.stringify([x, y]));
+      ok(RR.facts(x.json.room)?.kind === "doc" && x.json.added.n === 1 && y.json.added.again === true && x.json.gone === null && X.view(x.json.room).runs.length === 0, "the document is in it once, and opening starts no page and asks nothing", JSON.stringify([x.json, y.json]));
+      ok((await open(m2)).json.room !== x.json.room, "the other README.md has its own room");
+      const other = await mat("file", fileA, "same file", two); ok((await open(other, {}, two)).json.room === x.json.room, "the same file in another Mission is the same room");
+      { const bytes = readFileSync(missionFile, "utf8"); await open(m1); ok(readFileSync(missionFile, "utf8") === bytes, "a later click does not write the Mission again"); }
+      ok((await row(m1)).facts.id === x.json.room && (await row(m1)).newer === false && (await row(m3)).facts === null, "a row carries its room's facts; none without a room");
+
+      // ---- Got it ----
+      const un = `/api/missions/rooms/${x.json.room}/understood`;
+      ok((await post(un, { on: true })).json.materials === 2 && kept(m1).understood!.head === RR.facts(x.json.room)!.head && !!kept(other, two).understood, "Got it marks the material in both Missions, at the room's head");
+      writeFileSync(fileA, "# A file, revised"); const next = await open(m1);
+      ok(next.json.room === x.json.room && next.json.added.n === 2, "changed bytes are the next version", JSON.stringify(next.json));
+      ok((await row(m1)).understood && (await row(m1)).newer === true && (await row(other, two)).newer === true, "a newer version keeps Got it and says so");
+      const uses = await get(`/api/missions/rooms/${x.json.room}`);
+      ok(uses.status === 200 && uses.json.missions.length === 2 && uses.json.missions.every((v: any) => Object.keys(v).sort().join() === "emoji,id,material,title" && Object.keys(v.material).sort().join() === "id,title,understood" && v.material.understood.at), "a room names the Missions that use it", JSON.stringify(uses.json));
+      ok((await post(un, { on: false })).json.materials === 2 && !kept(m1).understood && !kept(other, two).understood && (await row(m1)).newer === false, "and it is taken back in both");
+      for (const b of [{}, { on: "yes" }, { on: 1 }]) ok((await post(un, b)).status === 400, `understood ${JSON.stringify(b)} is 400`);
+      ok((await post("/api/missions/rooms/DOC-ffffffffffff/understood", { on: true })).status === 404 && (await get("/api/missions/rooms/DOC-ffffffffffff")).json.missions.length === 0, "a room no material has: nothing to mark, no Mission");
+      for (const bad of ["M-01", "doc-0123456789ab", "..%2f..%2fx", "DOC-0123456789ab.json"]) ok((await get(`/api/missions/rooms/${bad}`)).status === 404 && (await post(`/api/missions/rooms/${bad}/understood`, { on: true })).status === 404, `${bad} is no room id: 404`);
+
+      // ---- a file that cannot be read ----
+      rmSync(fileA); const z = await open(m1);
+      ok(z.status === 200 && z.json.room === x.json.room && /no longer there/.test(z.json.gone) && z.json.added === null && !z.json.gone.includes(tmp), "a deleted file still opens its room, and says so", JSON.stringify(z.json));
+      symlinkSync(f("b", "README.md"), fileA); const moved = await open(m1);
+      ok(moved.json.room === x.json.room && /another file/.test(moved.json.gone ?? "") && RR.facts(x.json.room)!.head === sha("# A file, revised"), "a path that now leads to another file keeps its own room, and gives neither room the other's text", JSON.stringify(moved.json));
+      rmSync(fileA); writeFileSync(fileA, Buffer.from([0x23, 0, 1, 2])); const bin = await open(m1);
+      ok(bin.status === 200 && bin.json.room === x.json.room && !!bin.json.gone, "a file that is no document any more still opens its room", JSON.stringify(bin.json));
+      rmSync(fileA); const lost = await open(await mat("file", fileA)); ok(lost.status === 400 && lost.json.code === "gone", "a missing file with no room yet is refused: gone", JSON.stringify(lost));
+      for (const [id, code] of [[m4, "is_folder"], [m5, "bad_type"], [m6, "refused"]]) { const r = await open(id); ok(r.status === 400 && r.json.code === code && / \/ /.test(r.json.error) && !r.json.error.includes(tmp) && !/png|inner/.test(r.json.error) && !kept(id).room, `${id} is refused: ${code}`, JSON.stringify(r)); }
+      writeFileSync(f("big.md"), "x".repeat(2048)); process.env.CREW_REVIEW_DOC_MB = "0.001"; const big = await open(await mat("file", f("big.md"))); delete process.env.CREW_REVIEW_DOC_MB;
+      ok(big.status === 400 && big.json.code === "too_large", "a file over the cap is refused: too_large", JSON.stringify(big));
+      writeFileSync(join(home, "plan.md"), "# Plan"); ok((await open(await mat("file", "~/plan.md"))).status === 200, "~/ is the captain's home");
+
+      // ---- readLocalDocument: the real path decides ----
+      const read = (p: string, dataDir = H.data) => { try { return MR.readLocalDocument(p, { home, dataDir }); } catch (e: any) { return { code: e.code }; } };
+      symlinkSync(H.data, f("data-link")); symlinkSync(join(H.data, "inner.md"), f("into.md")); symlinkSync(f("b"), f("outer"));
+      ok(read(join(f("data-link"), "inner.md")).code === "refused" && read(f("into.md")).code === "refused" && read(join(H.data, "inner.md"), f("data-link")).code === "refused" && read(H.data).code === "refused", "the data folder is refused through a link to it, a link into it, when it is itself reached by a link, and as a folder");
+      ok(read(f("outer", "README.md")).base64 === b64("# B file") && read("b/README.md").code === "refused" && read(`${f("b")}/README.md/x.md`).code === "gone", "a linked folder elsewhere is read; a relative path never is");
+      mkdirSync(`${H.data}-beside`); writeFileSync(`${H.data}-beside/x.md`, "# x"); ok(read(`${H.data}-beside/x.md`).name === "x.md", "a folder whose name only starts like the data folder's is not it"); rmSync(`${H.data}-beside`, { recursive: true });
+
+      // ---- a link: its content comes from the captain ----
+      const nc = await open(m3); ok(nc.status === 409 && nc.json.code === "needs_content" && !kept(m3).room, "an external link asks for its content", JSON.stringify(nc));
+      const p1 = await open(m3, { text: "# Spec" }), p2 = await open(m3);
+      ok(p1.status === 200 && p2.status === 200 && p2.json.room === p1.json.room && p2.json.added === null, "pasted once, it opens from then on");
+      const p3 = await open(m3, { name: "spec-export.html", base64: b64("<h1>Spec</h1><p>two</p>") }); ok(p3.json.room === p1.json.room && p3.json.added.n === 2, "a file sent for it later is the next version", JSON.stringify(p3.json));
+      for (const b of [{ text: "x", name: "a.md", base64: b64("x") }, { text: 5 }, { name: "a.md" }, { base64: b64("x") }, { text: "x", path: "/etc/hosts" }, [], null, { name: 1, base64: b64("x") }])
+        ok((await call("POST", `/api/missions/${mid}/materials/${m3}/room`, null, { raw: JSON.stringify(b) })).status === 400, `a body ${JSON.stringify(b).slice(0, 40)} is 400`);
+      ok((await call("POST", `/api/missions/${mid}/materials/${m3}/room`, null, { raw: "{" })).status === 400 && (await open(m3, { text: "" })).json.code === "empty" && RR.facts(p1.json.room)!.head === sha("<h1>Spec</h1><p>two</p>"), "a body that is no JSON, or empty text, is 400 and adds nothing");
+      { const r = await open(m2, { text: "# not the file" }); ok(r.status === 400 && r.json.code === "content_not_taken", "content sent for a file is refused, never ignored", JSON.stringify(r)); }
+      process.env.CREW_REVIEW_DOC_MB = "0.001"; const huge = await open(m3, { text: "x".repeat(400_000) }); delete process.env.CREW_REVIEW_DOC_MB; ok(huge.status === 413 && huge.json.code === "too_large", "a body over the cap is not read", JSON.stringify(huge));
+      process.env.CREW_REVIEW_DOC_MB = "0.001"; const bigDoc = await open(m3, { text: "x".repeat(2000) }); delete process.env.CREW_REVIEW_DOC_MB; ok(bigDoc.status === 413 && bigDoc.json.code === "too_large", "nor is a sent document over the limit kept", JSON.stringify(bigDoc));
+      ok((await open(await mat("link", "https://example.com/long", "T".repeat(200)), { text: "# long" })).status === 200 && (await open(await mat("link", "https://example.com/odd", "___"), { text: "# odd" })).status === 200, "a title too long for, or no use as, a document's name is no obstacle");
+
+      // ---- notes, pull requests, directories, rooms, artifacts ----
+      const n1 = await mat("note", "Submitting twice books twice.", "F3 duplicate submit"), nr = await open(n1); ok(nr.status === 200 && RR.facts(nr.json.room)?.kind === "doc" && (await open(n1)).json.room === nr.json.room, "a note opens as a document");
+      await post(`/api/missions/${mid}/materials`, { remove: n1 }); const n2 = await mat("note", "Another finding.", "F4"), nr2 = await open(n2); ok(nr2.json.room !== nr.json.room && nr2.json.added.n === 1, "a note added after another was removed never takes over its room", JSON.stringify([n1, n2]));
+      const g0 = asked, pr = await open(await mat("pr", "acme/kit#7")), g1 = asked, prl = await mat("link", `${PULL.html_url}/files#diff-1`), prlr = await open(prl);
+      ok(pr.json.room === P.id && prlr.json.room === P.id && g1 > g0, "a pull request and a link to one open its room", JSON.stringify([pr, prlr])); { const g = asked; await open(prl); ok(asked === g, "a later click asks GitHub nothing"); }
+      ok((await open(await mat("link", "https://github.com/acme/kit/tree/main"))).json.room === D.id, "a link to a directory opens its room");
+      { const r = await open(await mat("pr", "acme/other#1")); ok(r.status === 400 && r.json.code === "not_connected", "a repository no project is connected to: why, and its code", JSON.stringify(r)); }
+      ok((await open(await mat("room", P.id))).json.room === P.id && (await open(await mat("room", "DOC-ffffffffffff"))).status === 404 && (await open(await mat("room", "room:abc_1"))).status === 404, "a room material opens that room; no such room is 404");
+      const put = (id: string, source: any, name: string, text: string) => { const d = join(tmp, `art-${id}`); mkdirSync(d); writeFileSync(join(d, name), text); if (!lib.get(id)) lib.create({ id, title: id, type: "doc", source }); lib.addVersion(id, { from: d, primary: name, createdBy: { kind: "host" } }); };
+      put("brief", "file", "brief.md", "# Brief"); put("clip", "file", "clip.mp4", "x"); put(`room-${P.id.toLowerCase()}`, "room", "room.json", "{}");
+      ok((await open(await mat("artifact", "brief"))).json.room === materialRoomId("artifact:brief") && (await open(await mat("artifact", `room-${P.id.toLowerCase()}`))).json.room === P.id, "a Library document has its room; a saved review room opens the room it came from");
+      for (const id of ["clip", "nothing", "a:b"]) ok((await open(await mat("artifact", id))).json.code === "bad_type", `artifact ${id} is no document`);
+      const plan = (kind: string, ref: string) => { const p = MR.roomPlan({ id: "m1", kind, ref, title: "T", source: "manual", addedAt: "t" }); return `${p.via}:${p.url ?? p.path ?? p.id ?? p.room ?? p.title}`; };
+      for (const [ref, want] of [["https://github.com/acme/api/pull/12#discussion_r1", "pr:https://github.com/acme/api/pull/12"], ["https://github.com/acme/api/pull/12/commits/abc?x=1", "pr:https://github.com/acme/api/pull/12"], ["https://github.com/acme/api", "dir:https://github.com/acme/api"], ["https://github.com/acme/api/tree/main/docs?x=1", "dir:https://github.com/acme/api/tree/main/docs"],
+        ["https://github.com/acme/api/blob/main/a.md", "content:T"], ["https://github.com/acme/api/pull/12abc", "content:T"], ["https://github.com.example.com/acme/api/pull/12", "content:T"], ["https://user@github.com:8443/acme/api/pull/1", "content:T"]]) ok(plan("link", ref) === want, `${ref} is ${want}`, plan("link", ref));
+      ok(plan("pr", "acme/api#12") === "pr:https://github.com/acme/api/pull/12", "acme/api#12 is its GitHub address");
+      ok((await open("m999")).status === 404 && (await open(m1, {}, "M-99")).status === 404, "no such material, no such Mission: 404");
+
+      // ---- the Mission's default ----
+      const rd = (b: any) => post(`/api/missions/${mid}/room-default`, b);
+      ok((await rd({ skill: "nope", prompt: "" })).status === 400 && (await rd({ skill: "slides", prompt: 5 })).status === 400 && (await rd({})).status === 400 && !S.get(mid)!.roomDefault, "an unknown skill is refused");
+      ok((await rd({ skill: "slides", prompt: "Ten slides." })).json.roomDefault.skill === "slides", "a skill of the library is kept");
+      writeFileSync(f("new.md"), "# New"); const nd = await open(await mat("file", f("new.md"))), start = record("doc", nd.json.room).start;
+      ok(JSON.stringify(start) === JSON.stringify({ mission: mid, skill: "slides", prompt: "Ten slides." }) && !("start" in record("doc", p1.json.room)) && X.view(nd.json.room).runs.length === 0, "a room made now starts the Mission's way; one already there does not", JSON.stringify(start));
+      ok((await rd({ clear: true })).json.roomDefault == null, "and it can be cleared");
+
+      // ---- gates, cost, read(), removal while opening ----
+      for (const p of [`/api/missions/${mid}/materials/${m1}/room`, `/api/missions/${mid}/room-default`, un]) ok((await call("POST", p, { on: true }, { kind: "phone" })).json.code === "desktopOnly", `a phone may not write ${p.split("/").at(-1)}`);
+      ok((await call("GET", `/api/missions/rooms/${P.id}`, undefined, { session: false })).status === 401 && (await call("GET", `/api/missions/rooms/${P.id}`, undefined, { kind: "phone" })).status === 200, "a read needs the session; a phone may read");
+      S.update(mid, (m) => { m.done.push({ id: "d1", text: "Live", checked: false, evidence: { kind: "pr-live", pr: "acme/kit#7" } }); }); const bytes = readFileSync(missionFile, "utf8"), rp = R.read(mid);
+      ok(rp.mission.done[0].checked === true && readFileSync(missionFile, "utf8") === bytes && R.read("M-99") === null, "read answers the page and saves no tick"); ok(JSON.stringify(rp.materials) === JSON.stringify((await get(`/api/missions/${mid}`)).json.materials) && S.get(mid)!.done[0].checked, "the same materials the page gets");
+      { const gone = S.create({ title: "Short lived" }).id, id = await mat("pr", "acme/kit#7", "t", gone), job = open(id, {}, gone); await post(`/api/missions/${gone}/delete`); const r = await job; ok(r.status === 404 && !S.get(gone), "a Mission deleted while a material opens stays deleted", JSON.stringify(r)); }
+      { const late = await mat("pr", "acme/kit#7"), job = open(late); await post(`/api/missions/${mid}/materials`, { remove: late }); const r = await job; ok(r.status === 404 || r.status === 200 && !S.get(mid)!.materials.some((v) => v.id === late), "a material removed while it opens does not come back", JSON.stringify(r)); }
+      ok(!bodies.some((b) => /usd|cost|token|price/i.test(b)), "no cost in any answer", bodies.find((b) => /usd|cost|token|price/i.test(b))?.slice(0, 300)); ok(fetches.length === 0, "Studio fetched nothing", fetches.join());
+      const none = createMissionRoutes({ ...deps, rooms: () => null } as any) as any; ok(none.read(mid).materials.every((v: any) => v.facts === null), "with no review room installed the page still reads");
+    } finally { globalThis.fetch = realFetch; } }
 } finally { for (const r of E.list()) if (!["succeeded", "failed", "cancelled"].includes(r.status)) await E.cancel(r.id, "cleanup"); H.stop(); }
 end();

@@ -101,7 +101,7 @@ const rdir = mkdtempSync(join(tmpdir(), "crew-mroutes-"));
 let prs: any[] | null = [{ id: "acme/api#12", open: false, merged: true, next: null, title: "Ledger", url: "https://example.com/pr/12", repo: "acme/api", number: 12, envs: [{ name: "prod", on: true, production: true }] }];
 const R = createMissionRoutes({ dataDir: rdir, session: SESSION,
   runs: () => [{ id: "R-001", title: "Port ledger", status: "running", workflow: "w" }, { id: "R-002", title: "Docs", status: "succeeded", workflow: "w" }],
-  openCards: () => [card("c1", "R-001")], prRows: () => prs });
+  openCards: () => [card("c1", "R-001")], prRows: () => prs, rooms: () => null, skills: () => [], artifactDoc: () => null });
 const bodies: string[] = [];
 const call = async (method: string, path: string, body?: unknown, o: { session?: boolean; kind?: string } = {}) => {
   const headers: Record<string, string> = { origin: "http://127.0.0.1" };
@@ -190,7 +190,7 @@ ok((await call("POST", "/api/missions/M-01/link", { kind: "task", ref: "R".repea
 ok((await call("POST", "/api/missions/M-01/done", { evidence: { id: "d1", pr: "a".repeat(201) } })).status === 400, "over-long evidence pr is 400");
 { let n = 0, last = 200; for (let i = 0; i < 205 && last === 200; i++) { last = (await call("POST", "/api/missions/M-01/link", { kind: "pr", ref: `acme/api#${i + 100}`, on: true })).status; n++; }
   ok(last === 400 && n > 150 && n <= 201, "prs list is capped at 200", `${n} ${last}`); }
-prRows_throws: { const T = createMissionRoutes({ dataDir: rdir, session: SESSION, runs: () => [], openCards: () => [], prRows: () => { throw new Error("boom"); } });
+prRows_throws: { const T = createMissionRoutes({ dataDir: rdir, session: SESSION, runs: () => [], openCards: () => [], prRows: () => { throw new Error("boom"); }, rooms: () => null, skills: () => [], artifactDoc: () => null });
   const rq = new Request("http://127.0.0.1/api/missions", { headers: { "x-crew-session": SESSION } });
   const rs = await T.handle(rq, new URL(rq.url), { kind: "desktop" }, false);
   const rq2 = new Request("http://127.0.0.1/api/missions/M-01", { headers: { "x-crew-session": SESSION } });
@@ -219,6 +219,15 @@ e2 = ""; try { S.update(old.id, (m) => { m.materials[0].room = "r".repeat(121); 
 ok(e2 !== "", "a room id over 120 characters is refused", e2);
 const keep = S.create({ title: "Untouched" });
 ok(!("roomDefault" in JSON.parse(require("node:fs").readFileSync(join(dir, "missions", `${keep.id}.json`), "utf8"))), "a Mission file is not given fields it never had");
+// a value of the wrong shape in a file reads as absent: the rest of the material stays, and reading rewrites nothing
+const f = join(dir, "missions", "M-90.json"), mat = (o: any) => ({ id: "m1", kind: "note", title: "F3", ref: "text", source: "manual", addedAt: "t", ...o });
+for (const bad of [{ understood: "yes" }, { understood: { at: 5, head: null } }, { understood: { at: "t" } }, { understood: ["t"] }, { room: 7 }, { room: "../../x" }, { room: "" }, { room: "r".repeat(500) }]) {
+  const bytes = JSON.stringify(mk({ id: "M-90", materials: [mat({ ...bad }), mat({ id: "m2", room: "DOC-0123456789ab", understood: { at: "t", head: null } })] })); writeFileSync(f, bytes);
+  const k = Object.keys(bad)[0], got = S.get("M-90")!;
+  ok(!(k in got.materials[0]) && got.materials[0].ref === "text" && got.materials[1].room === "DOC-0123456789ab" && got.materials[1].understood!.at === "t" && require("node:fs").readFileSync(f, "utf8") === bytes, `${JSON.stringify(bad).slice(0, 50)} reads as absent`, JSON.stringify(got.materials[0]));
+}
+for (const bad of [{ skill: 5, prompt: "" }, { skill: "baton" }, "baton"]) { writeFileSync(f, JSON.stringify(mk({ id: "M-90", roomDefault: bad as any }))); ok(S.get("M-90")!.roomDefault === undefined && S.update("M-90", (m) => { m.goal = "g"; }).goal === "g", `a room default ${JSON.stringify(bad)} reads as absent and blocks no write`); }
+writeFileSync(f, JSON.stringify(mk({ id: "M-90", materials: [null as any] }))); ok(materialsOfRoom(S.list(), "DOC-0123456789ab").every((x) => x.mission.id !== "M-90"), "an empty entry in a hand-edited file trips nothing");
 }
 
 end();

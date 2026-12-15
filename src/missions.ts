@@ -3,6 +3,7 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { allocate, withLock } from "./ids";
+import { ROOM_ID } from "./domain/review-room";
 
 export type MissionStatus = "active" | "paused" | "done";
 export type DoneItem = { id: string; text: string; checked: boolean; evidence: { kind: "pr-live"; pr: string } | { kind: "link"; url: string } | null };
@@ -19,6 +20,17 @@ const STATUSES: MissionStatus[] = ["active", "paused", "done"];
 const ID = /^[A-Za-z0-9_-]+$/;
 const SKILL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
 const cap = (s: unknown, n: number) => String(s ?? "").slice(0, n);
+
+/** An optional field of the wrong shape (a hand-edited file) reads as absent: the rest stays, and reading rewrites no file */
+function clean(m: Mission): Mission {
+  const d: any = m.roomDefault; if (d != null && !(SKILL_ID.test(typeof d.skill === "string" ? d.skill : "") && typeof d.prompt === "string")) delete m.roomDefault;
+  for (const x of m.materials) {
+    const u: any = x?.understood;
+    if (x?.room != null && !(typeof x.room === "string" && ROOM_ID.test(x.room))) delete x.room;
+    if (u != null && !(typeof u.at === "string" && (u.head === null || typeof u.head === "string"))) delete x.understood;
+  }
+  return m;
+}
 
 /** Re-apply the caps and refuse what is not a Mission; returns the cleaned mission. */
 function validate(m: Mission): Mission {
@@ -56,7 +68,7 @@ export class MissionStore {
       // a hand-edited file of the wrong shape counts as corrupt, so no route ever trips over it
       const shaped = m && typeof m === "object" && m.id === id && typeof m.title === "string"
         && ["done", "materials", "tasks", "prs", "asks"].every((k) => Array.isArray(m[k]));
-      return shaped ? m as Mission : null;
+      return shaped ? clean(m as Mission) : null;
     } catch { return null; }
   }
 
@@ -145,5 +157,5 @@ export function unfiled(missions: Mission[], runs: { id: string }[], prIds: stri
 
 /** Every material that opens the review room `room`, with its Mission; room ids are compared exactly. */
 export function materialsOfRoom(missions: Mission[], room: string): { mission: Mission; material: Material }[] {
-  return missions.flatMap((mission) => mission.materials.filter((material) => material.room === room).map((material) => ({ mission, material })));
+  return missions.flatMap((mission) => mission.materials.filter((material) => material?.room === room).map((material) => ({ mission, material })));
 }

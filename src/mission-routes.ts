@@ -3,16 +3,29 @@
 //   POST /api/missions            create
 //   GET  /api/missions/unfiled    the work that belongs to no active or paused Mission
 //   GET  /api/missions/<id>       one Mission with its tasks, PRs (stage) and what waits on the captain
-//   POST /api/missions/<id>[/done|/link|/materials|/asks|/delete]
+//   POST /api/missions/<id>[/done|/link|/materials|/asks|/room-default|/delete]
+//   POST /api/missions/<id>/materials/<mid>/room   open the material's review room (src/mission-rooms.ts)
+//   GET  /api/missions/rooms/<room>                the materials bound to a room
+//   POST /api/missions/rooms/<room>/understood     the captain's "Got it", on or off
 // A linked task or PR that Studio no longer knows is kept and shown with found:false. There are no cost fields.
+import { homedir } from "node:os";
 import { hasSession } from "./csrf";
-import { MissionStore, missionPending, missionSummary, prStage, unfiled, type CardRef, type Mission, type MissionStatus, type PrRow } from "./missions";
+import { readDocumentBody } from "./domain/review-doc";
+import { ROOM_ID } from "./domain/review-room";
+import { contentOf, createMaterialRooms, materialRow, openError, type MaterialRow, type RoomsPort } from "./mission-rooms";
+import { MissionStore, materialsOfRoom, missionPending, missionSummary, prStage, unfiled, type CardRef, type Mission, type MissionStatus, type PrRow, type PrStage } from "./missions";
 
 export type MissionDeps = { dataDir: string; session: string;
   runs: () => { id: string; title: string; status: string; workflow: string }[];
   openCards: () => CardRef[];
   prRows: () => (PrRow & { title: string; url: string; repo: string; number: number })[] | null;
-  artifacts?: () => { id: string; title: string; url: string | null }[] };
+  artifacts?: () => { id: string; title: string; url: string | null }[];
+  /** the review room (null: not installed), the skill library, and a Library artifact as a document or the room it was saved from */
+  rooms: () => RoomsPort | null; skills: () => { id: string; name: string }[]; artifactDoc: (id: string) => { room: string } | { name: string; base64: string } | null;
+  /** what ~/ is in a file material (tests) */
+  home?: string };
+export type MissionPage = { mission: Mission; pending: ReturnType<typeof missionPending>; tasks: { id: string; title: string; status: string | null; found: boolean }[];
+  prs: { id: string; title: string; url: string | null; stage: PrStage; found: boolean }[]; materials: MaterialRow[] };
 
 class Bad extends Error {}
 const str = (v: unknown, what: string) => { if (typeof v !== "string" || !v.trim()) throw new Bad(`${what} is required`); return v; };
@@ -28,23 +41,25 @@ function checkRef(kind: string, ref: string) {
 
 export function createMissionRoutes(d: MissionDeps) {
   const store = new MissionStore(d.dataDir);
+  const rooms = createMaterialRooms({ store, dataDir: d.dataDir, home: d.home ?? homedir(), rooms: d.rooms, artifactDoc: d.artifactDoc });
   const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
   const rowsNow = () => { try { return d.prRows(); } catch { return null; } };
   const key = (s: string) => s.toLowerCase();
 
-  const page = (m: Mission) => {
-    const runs = d.runs(), rows = rowsNow(), cards = d.openCards();
+  /** save false: a done item that reads live is shown ticked, and the Mission's file is left alone */
+  const page = (m: Mission, save = true): MissionPage => {
+    const runs = d.runs(), rows = rowsNow(), cards = d.openCards(), rr = d.rooms();
     const rowOf = (id: string) => rows?.find((r) => key(r.id) === key(id)) ?? null;
     // a PR that is live ticks its done item for good: PR watch drops merged rows after a while, the tick must stay
     const liveIds = m.done.filter((x) => !x.checked && x.evidence?.kind === "pr-live" && prStage(rowOf(x.evidence.pr)) === "live").map((x) => x.id);
     if (liveIds.length) {
-      try { m = store.update(m.id, (x) => { for (const it of x.done) if (liveIds.includes(it.id)) it.checked = true; }); }
-      catch { m = { ...m, done: m.done.map((x) => liveIds.includes(x.id) ? { ...x, checked: true } : x) }; }
+      const shown = { ...m, done: m.done.map((x) => liveIds.includes(x.id) ? { ...x, checked: true } : x) };
+      try { m = save ? store.update(m.id, (x) => { for (const it of x.done) if (liveIds.includes(it.id)) it.checked = true; }) : shown; } catch { m = shown; }
     }
     return { mission: m, pending: missionPending(m, cards),
       tasks: m.tasks.map((id) => { const r = runs.find((x) => key(x.id) === key(id)); return { id, title: r?.title ?? id, status: r?.status ?? null, found: !!r }; }),
       prs: m.prs.map((id) => { const r = rowOf(id); return { id, title: r?.title ?? id, url: r?.url ?? null, stage: prStage(r), found: !!r }; }),
-      materials: m.materials };
+      materials: m.materials.map((x) => materialRow(x, rr)) };
   };
   const unfiledNow = () => {
     const runs = d.runs(), rows = rowsNow() ?? [], cards = d.openCards();
@@ -81,12 +96,19 @@ export function createMissionRoutes(d: MissionDeps) {
         const kind = String(b.add.kind), ref = str(b.add.ref, "ref");
         if (!KINDS.includes(kind)) throw new Bad("unknown material kind");
         checkRef(kind, ref);
-        let n = m.materials.length + 1; while (m.materials.some((x) => x.id === `m${n}`)) n++;
+        let n = m.materials.length + 1; while (m.materials.some((x) => x?.id === `m${n}`) || rooms.idTaken(m.id, `m${n}`)) n++;
         m.materials.push({ id: `m${n}`, kind: kind as any, title: String(b.add.title || ref), ref, source: "manual", addedAt: new Date().toISOString() });
       } else if (typeof b.remove === "string") {
         if (!m.materials.some((x) => x.id === b.remove)) throw new Bad("no such material");
         m.materials = m.materials.filter((x) => x.id !== b.remove);
       } else throw new Bad("add or remove");
+    } else if (sub === "room-default") {
+      if (b.clear === true && Object.keys(b).length === 1) m.roomDefault = null;
+      else {
+        if (typeof b.skill !== "string" || (b.prompt !== undefined && typeof b.prompt !== "string")) throw new Bad("send {skill, prompt} or {clear: true}");
+        if (!d.skills().some((s) => s.id === b.skill)) throw new Bad("Pick a skill from Studio's skill library (the Skills page) / 請從 Studio 的技能庫（技能頁）挑一個技能");
+        m.roomDefault = { skill: b.skill, prompt: b.prompt ?? "" };
+      }
     } else if (sub === "asks") {
       if (b.add) {
         let n = m.asks.length + 1; while (m.asks.some((x) => x.id === `a${n}`)) n++;
@@ -103,16 +125,39 @@ export function createMissionRoutes(d: MissionDeps) {
     }
   }
 
-  return { store, async handle(req: Request, url: URL, who: { kind: string }, writing: boolean): Promise<Response | null> {
+  /** /api/missions/rooms/<room>[/understood] */
+  async function ofRoom(req: Request, room: string, sub: string, write: boolean): Promise<Response | null> {
+    if (write !== (sub === "understood") || (sub && sub !== "understood")) return null;
+    if (!ROOM_ID.test(room)) return json({ error: "no such review room", code: "notFound" }, 404);
+    if (!write) return json({ missions: materialsOfRoom(store.list(), room).map(({ mission: m, material: x }) => ({ id: m.id, title: m.title, emoji: m.emoji, material: { id: x.id, title: x.title, understood: x.understood ?? null } })) });
+    const b: any = await req.json().catch(() => null);
+    if (typeof b?.on !== "boolean") throw new Bad("on is true or false");
+    const materials = rooms.understood(room, b.on);
+    return materials ? json({ materials }) : json({ error: "no material has this review room", code: "notFound" }, 404);
+  }
+  async function openRoom(req: Request, id: string, material: string): Promise<Response> {
+    const r = await readDocumentBody(req); if ("refused" in r) return json(r.refused, r.status);
+    try { return json(await rooms.open(id, material, contentOf(r.body))); }
+    // what was sent being too large is 413, as POST /api/review-room/open-doc answers; a file on this Mac is the material's own fault: 400
+    catch (e) { const { status, ...x } = openError(e); return json(x, x.code === "too_large" && Object.keys(r.body ?? {}).length ? 413 : status); }
+  }
+
+  return { store,
+    /** what GET /api/missions/<id> answers, without saving a done tick; null: no such Mission */
+    read(id: string): MissionPage | null { const m = store.get(id); return m ? page(m, false) : null; },
+    async handle(req: Request, url: URL, who: { kind: string }, writing: boolean): Promise<Response | null> {
     const parts = url.pathname.split("/").filter(Boolean);
-    if (parts[0] !== "api" || parts[1] !== "missions" || parts.length > 4) return null;
+    if (parts[0] !== "api" || parts[1] !== "missions" || parts.length > 6) return null;
     const id = parts[2], sub = parts[3] ?? "";
-    if (!["", "done", "link", "materials", "asks", "delete"].includes(sub)) return null;
-    const write = req.method === "POST";
+    const write = req.method === "POST", opens = write && parts.length === 6 && sub === "materials" && parts[5] === "room", inRooms = id === "rooms" && !!parts[3] && parts.length <= 5;
+    if (!opens && !inRooms && (parts.length > 4 || !["", "done", "link", "materials", "asks", "room-default", "delete"].includes(sub))) return null;
     if (!write && req.method !== "GET") return null;
     if (write) { if (who.kind !== "desktop") return json({ error: "do this on the Mac", code: "desktopOnly" }, 403); }
     else if (who.kind === "desktop" && !hasSession(req, d.session)) return json({ error: "open Studio with its session link", code: "session" }, 401);
     try {
+      if (inRooms) return await ofRoom(req, parts[3], parts[4] ?? "", write);
+      if (id === "rooms") return null;
+      if (opens) return await openRoom(req, id, parts[4]);
       if (!id) {
         if (!write) {
           const missions = store.list(), runs = d.runs(), cards = d.openCards(), u = unfiledNow();
