@@ -257,6 +257,13 @@ const makesFirst = (x, m) => !x.facts?.pages?.length && x.facts?.open !== false 
 /** a row's own state: opening, why it was refused, the box for a link's content with what was typed. Kept outside the row: the page redraws it */
 const matKey = (id, x) => `${id}/${x.id}/${x.addedAt}`;
 const matUi = (id, x) => { const k = matKey(id, x); let u = MS.mats.get(k); if (!u) MS.mats.set(k, u = { busy: false, err: null, code: null, box: false, text: "", file: null }); return u; };
+/** A row whose open ended while the captain was at another one: drawn anew by itself, since a page redraw waits while they type
+ *  (app.js soft), often in the other row's box; the page then reads what the open changed */
+function settled(id, x) {
+  const d = MS.pages.get(id)?.data, now = d?.materials.find((y) => y.id === x.id), el = document.querySelector(`[data-material="${CSS.escape(x.id)}"]`);
+  if (now && el) { if (el.contains(document.activeElement)) own(); else el.replaceWith(materialRow(now, d.mission, id)); }
+  refresh();
+}
 /** Open a material's room. The captain is taken there only when this is still the page, and the row, they are waiting on */
 async function openMaterial(id, x, body) {
   const key = matKey(id, x), u = matUi(id, x); if (u.busy) return;
@@ -269,6 +276,7 @@ async function openMaterial(id, x, body) {
     const out = await postJ(`/api/missions/${enc(id)}/materials/${enc(x.id)}/room`, content);
     Object.assign(u, { busy: false, box: false, text: "", file: null }); if (out.gone) refused(said(out.gone));
     if (here() && MS.want === key) { if (out.gone) toast(said(out.gone)); location.hash = out.href; }
+    else if (here()) settled(id, x);
   } catch (e) {
     u.busy = false;
     if (e.code === "needs_content") { u.box = true; own(); return focus(text); }
@@ -332,7 +340,7 @@ function roomDefaultBox(m, id) {
   const save = async (e) => { e.preventDefault(); const sent = st.draft || cur;
     if (await act(id, "room-default", sent.skill ? { skill: sent.skill, prompt: sent.prompt } : { clear: true }, "room-default", "[data-room-default-save]")) { if (st.draft === sent) st.draft = null; own(); toast(T("Room default saved", "已儲存審查室預設")); } };
   return h("details", { class: "ms-rd", "data-room-default": id, open: st.open, ontoggle: (e) => { if (st.open === e.target.open) return; st.open = e.target.open; if (st.open) loadRoomChoices(true); } },
-    h("summary", {}, T("Room default", "審查室預設"), h("span", { class: "faint" }, ` · ${cur.skill ? nameOf(cur.skill) : T("Studio's own default", "Studio 的預設")}`)),
+    h("summary", { "data-room-default-toggle": id }, T("Room default", "審查室預設"), h("span", { class: "faint" }, ` · ${cur.skill ? nameOf(cur.skill) : T("Studio's own default", "Studio 的預設")}`)),
     h("form", { onsubmit: save },
       h("p", { class: "faint" }, T("A room opened from this Mission starts with this. Rooms already there stay as they are.", "從這個任務目標新開的審查室會照這個開始，已有的審查室不變。")),
       h("label", {}, h("span", {}, T("Skill", "技能")), pick), h("label", {}, h("span", {}, T("Instructions", "指示")), prompt),

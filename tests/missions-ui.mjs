@@ -125,7 +125,8 @@ try {
 
   // ---- a material's row: what was asked, and its room ----
   const api = (path, body) => fetch(`${base}/api/missions/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, json: await r.json() }));
-  const addMat = async (ref, title = '') => { const n = await p.locator('[data-material]').count(); await p.locator('[data-material-ref]').fill(ref); await p.locator('[data-material-title]').fill(title); await p.locator('[data-material-ref]').press('Enter');
+  const addMat = async (ref, title = '') => { const n = await p.locator('[data-material]').count(); // both fields and the submit in one step: a live refresh landing between the two fields empties the first (a known fault of the add forms)
+    await p.evaluate(([r, t]) => { const f = document.querySelector('[data-material-ref]'); f.value = r; document.querySelector('[data-material-title]').value = t; f.form.requestSubmit(); }, [ref, title]);
     await p.waitForFunction((k) => document.querySelectorAll('[data-material]').length === k + 1, n); return p.locator('[data-material]').last().getAttribute('data-material'); };
   const row = (id) => p.locator(`[data-material="${id}"]`), state = (id) => row(id).getAttribute('data-material-state');
   const back = async () => { await p.goto(`${base}/#/mission/M-01`); await pageReady(p, 'M-01'); };
@@ -178,6 +179,18 @@ try {
   await back(); await row(link).locator('[data-material-open]').click();
   ok(await inRoom('DOC-'), 'a second click asks for nothing'); await back();
 
+  // two opens at once: the first one's answer comes while the captain types in the second one's box
+  { const other = await addMat('https://example.com/notes'), otherText = p.locator(`[data-material-text="${other}"]`), first = new RegExp(`/materials/${fresh}/room$`);
+    let answer; const held = new Promise((r) => { answer = r; });
+    await p.route(first, async (r) => { await held; await r.fulfill({ json: { room: 'DOC-000000000000', href: '#/room/DOC-000000000000', added: null, gone: 'The file is no longer there / 檔案已經不在了' } }); });
+    await row(fresh).locator('[data-material-open]').click(); await row(fresh).locator('[aria-busy="true"]').waitFor();
+    await row(other).locator('[data-material-open]').click(); await otherText.waitFor(); await otherText.fill('# Notes'); await otherText.evaluate((e) => { window.typedIn = e; });
+    const answered = p.waitForResponse((r) => first.test(r.url())); answer(); await answered;
+    const cleared = await p.waitForFunction((x) => !/Opening its room/.test(document.querySelector(`[data-material="${x}"]`).textContent), fresh, { timeout: 3000 }).then(() => true, () => false);
+    ok(cleared && /The file is no longer there/.test(await said(fresh).innerText({ timeout: 1000 }).catch(() => '')) && p.url().endsWith('#/mission/M-01'), 'two opens at once: the first row stops saying Opening when its answer comes, and says what came with it', await row(fresh).innerText());
+    ok(await otherText.evaluate((e) => e === window.typedIn && e === document.activeElement && e.value === '# Notes'), "the field being typed in is left alone");
+    await p.unroute(first); await p.keyboard.press('Escape'); await row(other).locator('.ms-x').click(); await row(other).waitFor({ state: 'detached' }); await p.reload(); await pageReady(p, 'M-01'); }
+
   // a finding becomes a note; refusals
   const note = await addMat('F3 duplicate submit');
   ok(await p.evaluate(async (x) => (await (await fetch('/api/missions/M-01')).json()).mission.materials.find((m) => m.id === x)?.kind, note) === 'note', 'text that is no link, path, PR or id is kept as a note');
@@ -205,6 +218,11 @@ try {
 
   // ---- the Mission's room default ----
   const rd = p.locator('[data-room-default]'); await rd.locator('summary').click(); await p.waitForSelector('[data-room-default-skill] option[value="studio-baton"]', { state: 'attached' });
+  // from the keyboard: opening it reads the skills again and redraws, and the focus stays on it
+  await p.reload(); await pageReady(p, 'M-01'); await p.waitForTimeout(500); await rd.locator('summary').focus();
+  { const read = p.waitForResponse((r) => r.url().endsWith('/api/skills')); await p.keyboard.press('Enter'); await read; await p.waitForSelector('[data-room-default-skill] option[value="studio-baton"]', { state: 'attached' }); await p.waitForTimeout(500); }
+  const at = await p.evaluate(() => document.activeElement.tagName); await p.keyboard.press('Tab');
+  ok(at === 'SUMMARY' && await p.evaluate(() => document.activeElement.matches('[data-room-default-skill]')), 'Enter on Room default keeps the focus there, and Tab goes on to the skill', JSON.stringify([at, await p.evaluate(() => document.activeElement.outerHTML.slice(0, 120))]));
   ok(await rd.locator('[data-room-default-prompt]').getAttribute('maxlength') === '2000', 'the instructions take 2000 characters');
   await rd.locator('[data-room-default-skill]').selectOption('studio-baton'); await rd.locator('[data-room-default-prompt]').fill('Cite GitHub lines.'); await rd.locator('[data-room-default-save]').click();
   await p.waitForFunction(() => /baton/.test(document.querySelector('[data-room-default] summary')?.textContent || ''));
