@@ -22,7 +22,7 @@ export const OBSERVE_RULES = [
 ] as const;
 /** The kinds the read tools know (the registry's, src/observe/registry.ts; tests/observe-index.ts keeps them equal). Listed
  *  here so the MCP helper names them without loading the providers. */
-export const OBSERVE_KINDS = ["task", "card", "room", "pr", "workflow", "project", "skill", "crew", "terminal", "artifact", "doc", "doctor", "settings", "peer"] as const;
+export const OBSERVE_KINDS = ["task", "card", "room", "pr", "workflow", "project", "skill", "crew", "terminal", "artifact", "doc", "doctor", "settings", "peer", "mission"] as const;
 export const KINDS_LINE = `Refs are kind:id; the kinds are ${OBSERVE_KINDS.join(", ")} (task:R-162, card:SC-248, room:PR-<hash>-1645, pr:owner/repo#1645, skill:baton@v2).`;
 
 export const MANUAL_POINTER = "Where studio_manual is listed, call it with no arguments for the index of Studio's operating manual, then read the section you need.";

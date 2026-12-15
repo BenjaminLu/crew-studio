@@ -99,7 +99,7 @@ Files: `src/missions.ts`, `src/mission-routes.ts`, `src/mission-rooms.ts`, `publ
 ## What phase 1 does not do
 
 - No Firstmate thread per Mission (phase 3), no Here target protocol (phase 4), no removals (phase 5).
-- No live read for Firstmate: `missions`, `mission` and `unfiled` are `TOOL_PAGES` of `studio_manual` (`manual/studio/pages/missions.md`), not an observe kind, until a later phase.
+- Firstmate reads a Mission and its review rooms' questions with `studio_get {ref: "mission:M-01"}` (`src/observe/kinds/mission.ts`, docs/units/observe.md), and only reads. Unfiled has no read tool: it is the manual's (`TOOL_PAGES`).
 - PR follow and grant cards stay in the Inbox; they are not moved onto Mission pages.
 - Linking is manual (the page, or Unfiled); nothing files work automatically.
 

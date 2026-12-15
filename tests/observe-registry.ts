@@ -41,7 +41,7 @@ const F = await observeFixture();
 const O = F.observe;
 try {
   // ---------- the registry ----------
-  ok(J(kinds()) === J(["task", "card", "room", "pr", "workflow", "project", "skill", "crew", "terminal", "artifact", "doc", "doctor", "settings", "peer"]), "the kinds (P1's four, then P2's), in registration order", J(kinds()));
+  ok(J(kinds()) === J(["task", "card", "room", "pr", "workflow", "project", "skill", "crew", "terminal", "artifact", "doc", "doctor", "settings", "peer", "mission"]), "the kinds (P1's four, P2's, then Missions), in registration order", J(kinds()));
   const specs = O.specs;
   ok(J(specs.map((s) => s.name)) === J([...OBSERVE_TOOLS]) && OBSERVE_TOOLS.length === 6, "the six read tools, in a fixed order", J(specs.map((s) => s.name)));
   ok(specs.every((s) => s.annotations?.readOnlyHint === true && s.annotations?.destructiveHint === false && s.outputSchema === ENVELOPE_SCHEMA), "every read tool is annotated readOnlyHint and returns the one envelope schema");
@@ -292,8 +292,9 @@ try {
   for (const alias of ["run", "runs", "task"]) if (byKind.has("run")) byKind.set(alias, "task");
   const uncovered = [...routes].filter((r) => !byKind.has(r) && !TOOL_PAGES[r]);
   ok(routes.size > 30 && !uncovered.length, "every board route is a kind's or a read tool's: the pending list is empty", J(uncovered));
+  ok(byKind.get("missions") === "mission" && byKind.get("mission") === "mission" && !("missions" in TOOL_PAGES) && !("mission" in TOOL_PAGES) && TOOL_PAGES.unfiled === "studio_manual", "Missions and a Mission are the mission kind's pages; Unfiled stays the manual's", J(TOOL_PAGES));
   ok(Object.values(TOOL_PAGES).every((t) => [...OBSERVE_TOOLS, "studio_manual"].includes(t as any)) && Object.keys(TOOL_PAGES).every((r) => routes.has(r)), "the tool pages name real routes and real read tools", J(TOOL_PAGES));
-  ok(kindDefs().every((d) => d.grantable === !(NEVER_GRANTABLE as readonly string[]).includes(d.kind)) && ["settings", "peer", "terminal"].every((k) => kinds().includes(k)), "settings, peers and terminals are kinds no grant may reach; every other kind may be granted", J(kindDefs().map((d) => [d.kind, d.grantable])));
+  ok(kindDefs().every((d) => d.grantable === !(NEVER_GRANTABLE as readonly string[]).includes(d.kind)) && ["settings", "peer", "terminal", "mission"].every((k) => kinds().includes(k)), "settings, peers, terminals and Missions are kinds no grant may reach; every other kind may be granted", J(kindDefs().map((d) => [d.kind, d.grantable])));
   ok(["remote", "lan"].every((r) => byKind.get(r) === "peer") && ["terminals", "takeover"].every((r) => byKind.get(r) === "terminal") && byKind.get("settings") === "settings", "the phone, LAN, terminal and settings pages are those never-grantable kinds'", J(Object.fromEntries(byKind)));
   ok((() => { try { registerKind({ ...kindDef("terminal")!, kind: "grant", grantable: true }); return false; } catch (e: any) { return /never be grantable/.test(e.message); } })(), "a never-grantable kind that says a grant may see it never registers");
   // ---------- option labels are someone else's words; studio_now's summary holds eight cards ----------
