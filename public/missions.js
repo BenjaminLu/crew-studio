@@ -11,7 +11,7 @@
 (() => {
 const MS = { list: null, listErr: null, pages: new Map(), unfiled: null, unfiledErr: null, at: 0, timer: null, busy: false, again: false,
   draft: "", focusNew: false, newErr: null, open: new Map(), seen: new Set(), errs: new Map(), me: null, finishing: new Set(),
-  mats: new Map(), want: null, roomDefault: new Map(), skills: null, explain: null };
+  mats: new Map(), want: null, roomDefault: new Map(), forms: new Map(), skills: null, explain: null };
 const STAGES = ["review", "fix", "merge", "rolling", "live"];
 const STAGE_WORD = { review: ["In review", "審查中"], fix: ["Needs a fix", "待修正"], merge: ["Ready to merge", "可合併"], rolling: ["Rolling out", "部署中"],
   live: ["Live", "已上線"], closed: ["Closed", "已關閉"], unknown: ["Stage unknown", "階段未知"] };
@@ -41,8 +41,10 @@ const isUrl = (s) => /^https?:\/\//i.test(String(s || ""));
 const enter = (key) => { if (MS.seen.has(key)) return () => null; MS.seen.add(key); let i = 0; return () => ({ class: "ms-in", style: `--i:${Math.min(i++, 6)}` }); };
 const withIn = (attrs, anim) => { const a = anim(); if (!a) return attrs; return { ...attrs, class: `${attrs.class || ""} ${a.class}`.trim(), style: `${attrs.style ? attrs.style + ";" : ""}${a.style}` }; };
 /** a write takes the focus out of the field it came from, so the redraw is not held for it (app.js soft) */
-const release = () => { const a = document.activeElement; if (a && $("#view")?.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.blur(); };
-const refocus = (sel) => requestAnimationFrame(() => { const el = document.querySelector(sel); if (el) el.focus({ preventScroll: true }); });
+const inField = () => { const a = document.activeElement; return a && $("#view")?.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) ? a : null; };
+const release = () => inField()?.blur();
+/** not when the captain is in a field already: they went on to it while something was saved or opened (every write leaves its own first) */
+const refocus = (sel) => requestAnimationFrame(() => { if (inField()) return; const el = document.querySelector(sel); if (el) el.focus({ preventScroll: true }); });
 /** a redraw keeps the keyboard's place: the button or link it was on is found again by its key (app.js render) */
 const keeping = (draw) => { render.restore = true; try { draw(); } finally { render.restore = false; } };
 const redraw = () => { drawSide(); if (mine()) keeping(soft); };
@@ -179,14 +181,20 @@ function viewOverview() {
 const errOf = (id, sec) => MS.errs.get(`${id}:${sec}`) || null;
 const errBox = (id, sec) => { const e = errOf(id, sec); return e ? h("div", { class: "err", role: "alert", "data-err": sec }, e) : null; };
 /** one write from the page: the error (400 {error}) shows inline in its section, the page refetches either way */
-async function act(id, sub, body, sec, focus) {
+async function act(id, sub, body, sec, focus, saved) {
   release();
-  try { await postJ(`/api/missions/${enc(id)}${sub ? `/${sub}` : ""}`, body); MS.errs.delete(`${id}:${sec}`); }
+  try { await postJ(`/api/missions/${enc(id)}${sub ? `/${sub}` : ""}`, body); MS.errs.delete(`${id}:${sec}`); saved?.(); }
   catch (e) { MS.errs.set(`${id}:${sec}`, said(e.message)); }
   await after(id);
   if (focus) refocus(focus);
   return !MS.errs.has(`${id}:${sec}`);
 }
+/** What is typed in an add form with several fields, kept outside the form: a live refresh draws it anew when the first field
+ *  is left (app.js soft). A refused add keeps it; one that went through empties it, unless more was typed meanwhile */
+const formOf = (id, sec) => MS.forms.get(`${id}:${sec}`) || {};
+const typed = (id, sec, key) => ({ value: formOf(id, sec)[key] || "", oninput: (e) => MS.forms.set(`${id}:${sec}`, { ...formOf(id, sec), [key]: e.target.value }) });
+const addFrom = (id, sec, add, focus) => { const k = `${id}:${sec}`, sent = MS.forms.get(k); return act(id, sec, { add }, sec, focus, () => { if (MS.forms.get(k) !== sent) return; MS.forms.delete(k);
+  for (const el of document.querySelectorAll(`[data-sec="${sec}"] form.ms-inline input`)) el.value = ""; }); }; // the drawn ones too: a redraw carries a focused field's text over
 function hero(m, id) {
   const save = (field) => (e) => { const v = e.target.value.trim(); if (field === "title" && !v) { e.target.value = m.title; return; } if (v !== (m[field] || "")) act(id, "", { [field]: v }, "head"); };
   const r = ro();
@@ -313,6 +321,8 @@ function loadRoomChoices(again = false) {
 }
 /** opening it makes a first page by itself: no page yet, and baton is what the Mission (else Studio) starts a room with */
 const makesFirst = (x, m) => !x.facts?.pages?.length && x.facts?.open !== false && !x.facts?.archived && !!MS.explain?.autoRun && (m.roomDefault?.skill ?? MS.explain.defaultSkill) === BATON;
+/** a file is read again on each opening, and a changed one gets a page by itself where baton made the last one */
+const makesNext = (x) => x.kind === "file" && x.facts?.pages?.at(-1)?.skill === "baton (built in)" && x.facts.open && !x.facts.archived && !!MS.explain?.autoRun && MS.explain.defaultSkill === BATON;
 /** a row's own state: opening, why it was refused, the box for a link's content with what was typed. Kept outside the row: the page redraws it */
 const matKey = (id, x) => `${id}/${x.id}/${x.addedAt}`;
 const matUi = (id, x) => { const k = matKey(id, x); let u = MS.mats.get(k); if (!u) MS.mats.set(k, u = { busy: false, err: null, code: null, box: false, text: "", file: null }); return u; };
@@ -362,7 +372,7 @@ function contentBox(x, u, id) {
       : h("textarea", { class: "input", rows: 5, "data-material-text": x.id, readonly: u.busy, placeholder: T("Paste its text here", "把內容貼在這裡"), "aria-label": T("The document's text", "文件內容"), oninput: (e) => { u.text = e.target.value; } }, u.text),
     h("div", { class: "ms-content-b" }, h("button", { type: "submit", class: "btn primary sm", "data-material-send": x.id, "aria-busy": u.busy ? "true" : null }, u.busy ? T("Opening…", "開啟中…") : T("Open its room", "開啟審查室")),
       u.file ? null : h("button", { type: "button", class: "btn sm", "data-material-pick": x.id, disabled: u.busy, onclick: () => file.click() }, T("Choose a file…", "選擇檔案…")),
-      h("button", { type: "button", class: "btn ghost sm", disabled: u.busy, onclick: close }, T("Cancel", "取消"))));
+      h("button", { type: "button", class: "btn ghost sm", "data-material-cancel": x.id, disabled: u.busy, onclick: close }, T("Cancel", "取消"))));
 }
 function materialRow(x, m, id) {
   const f = x.facts, n = f?.answered || 0, u = ro() ? { busy: false } : matUi(id, x), state = x.understood ? "understood" : n ? "asked" : "none";
@@ -376,13 +386,16 @@ function materialRow(x, m, id) {
     h("span", { class: "ms-mat-m" }, (f?.pages || []).map((v) => h("span", { class: "badge", "data-material-page": String(v.n) }, `v${v.n} ${pageSkill(v.skill)}`)),
       h("span", { class: "ms-mat-w" }, h("span", {}, W(SOURCE_WORD[x.source])), x.title !== x.ref ? h("code", { class: "ms-id" }, x.ref) : null)))];
   const main = !ro() ? h("button", { type: "button", class: "ms-plain ms-mat-open", "data-material-open": x.id, "aria-busy": u.busy ? "true" : null,
-      title: makesFirst(x, m) ? T("Opens its room and makes a first page", "開啟審查室，並先做一份說明頁") : T("Open its review room", "開啟它的審查室"), onclick: () => openMaterial(id, x) }, body)
+      title: makesFirst(x, m) ? T("Opens its room and makes a first page", "開啟審查室，並先做一份說明頁") : makesNext(x) ? T("Opens its room; a changed file gets a new page", "開啟審查室；檔案有變動時會再做一頁") : T("Open its review room", "開啟它的審查室"), onclick: () => openMaterial(id, x) }, body)
     : x.room ? h("a", { class: "ms-plain ms-mat-open", "data-material-open": x.id, href: roomHref(x.room, id) }, body)
     : h("div", { class: "ms-mat-open" }, body);
   const href = x.kind === "link" && isUrl(x.ref) ? x.ref : x.kind === "pr" ? `#/prs?pr=${enc(x.ref)}` : null, orig = T("Open the original", "開啟原件");
   return h("div", { class: "ms-mat", "data-material": x.id, "data-material-state": state }, h("div", { class: "ms-row" }, main,
       href ? h("a", { class: "btn ghost icon ms-orig", href, ...(x.kind === "link" ? { target: "_blank", rel: "noopener noreferrer" } : {}), "data-material-original": x.id, title: orig, "aria-label": `${orig}: ${x.title}` }, icon("link", "ic sm")) : null,
-      ro() ? null : h("button", { type: "button", class: "btn ghost icon ms-x", title: T("Remove", "移除"), "aria-label": `${T("Remove", "移除")}: ${x.title}`, onclick: () => { MS.mats.delete(matKey(id, x)); act(id, "materials", { remove: x.id }, "materials"); } }, icon("x", "ic sm"))),
+      ro() ? null : h("button", { type: "button", class: "btn ghost icon ms-x", "data-material-remove": x.id, title: T("Remove", "移除"), "aria-label": `${T("Remove", "移除")}: ${x.title}`, onclick: () => { MS.mats.delete(matKey(id, x));
+        // the keyboard goes on to the next row (the last one: the row before it), and to the add field when none is left
+        const all = MS.pages.get(id)?.data?.materials || [], i = all.findIndex((y) => y.id === x.id), next = all[i + 1] || all[i - 1];
+        act(id, "materials", { remove: x.id }, "materials", next ? `[data-material-remove="${CSS.escape(next.id)}"]` : "[data-material-ref]"); } }, icon("x", "ic sm"))),
     u.box ? contentBox(x, u, id) : null,
     u.err ? h("div", { class: "err ms-mat-err", role: "alert", "data-material-error": x.id }, u.err, u.code === "not_connected" ? [" ", h("a", { href: "#/projects" }, T("Open Projects", "開啟專案"))] : null) : null);
 }
@@ -412,9 +425,9 @@ function materialsSec(d, id) {
   const add = ro() ? null : h("form", { class: "ms-inline ms-mat-add", onsubmit: (e) => {
     e.preventDefault(); const ref = e.target.querySelector("[data-material-ref]").value.trim(), title = e.target.querySelector("[data-material-title]").value.trim(); if (!ref) return;
     const kind = isUrl(ref) ? "link" : ref.startsWith("/") || ref.startsWith("~/") ? "file" : /^[\w.-]+\/[\w.-]+#\d+$/.test(ref) ? "pr" : /^[\w.:-]+$/.test(ref) ? "artifact" : "note";
-    act(id, "materials", { add: { kind, ref, ...(title ? { title } : {}) } }, "materials", "[data-material-ref]");
-  } }, h("input", { class: "input", type: "text", autocomplete: "off", "data-material-ref": "1", placeholder: T("Link, path or finding", "連結、路徑或發現"), "aria-label": T("Link, path or finding", "連結、路徑或發現") }),
-    h("input", { class: "input", type: "text", autocomplete: "off", maxlength: 200, "data-material-title": "1", placeholder: T("Title (optional)", "標題（選填）"), "aria-label": T("Title", "標題") }),
+    addFrom(id, "materials", { kind, ref, ...(title ? { title } : {}) }, "[data-material-ref]");
+  } }, h("input", { class: "input", type: "text", autocomplete: "off", "data-material-ref": "1", ...typed(id, "materials", "ref"), placeholder: T("Link, path or finding", "連結、路徑或發現"), "aria-label": T("Link, path or finding", "連結、路徑或發現") }),
+    h("input", { class: "input", type: "text", autocomplete: "off", maxlength: 200, "data-material-title": "1", ...typed(id, "materials", "title"), placeholder: T("Title (optional)", "標題（選填）"), "aria-label": T("Title", "標題") }),
     h("button", { class: "btn", type: "submit" }, T("Add", "加入")));
   return h("section", { class: "ms-sec", "data-sec": "materials", "aria-labelledby": "msMat" },
     h("div", { class: "sec-head" }, h("h2", { id: "msMat" }, T("Materials", "資料")), d.materials.length ? h("span", { class: "badge" }, String(d.materials.length)) : null), roomDefaultBox(d.mission, id),
@@ -435,9 +448,9 @@ function asksSec(m, id) {
   const add = ro() ? null : h("form", { class: "ms-inline ms-ask-add", onsubmit: (e) => {
     e.preventDefault(); const who = e.target.querySelector("[data-ask-who]").value.trim(), what = e.target.querySelector("[data-ask-what]").value.trim();
     if (!who || !what) { MS.errs.set(`${id}:asks`, T("Say who you ask and what.", "寫下問誰、問什麼。")); release(); own(); refocus("[data-ask-who]"); return; }
-    act(id, "asks", { add: { who, what } }, "asks", "[data-ask-who]");
-  } }, h("input", { class: "input ms-who", type: "text", autocomplete: "off", maxlength: 80, "data-ask-who": "1", placeholder: T("Who", "問誰"), "aria-label": T("Who", "問誰") }),
-    h("input", { class: "input", type: "text", autocomplete: "off", maxlength: 400, "data-ask-what": "1", placeholder: T("What you need from them", "需要對方什麼"), "aria-label": T("What", "問什麼") }),
+    addFrom(id, "asks", { who, what }, "[data-ask-who]");
+  } }, h("input", { class: "input ms-who", type: "text", autocomplete: "off", maxlength: 80, "data-ask-who": "1", ...typed(id, "asks", "who"), placeholder: T("Who", "問誰"), "aria-label": T("Who", "問誰") }),
+    h("input", { class: "input", type: "text", autocomplete: "off", maxlength: 400, "data-ask-what": "1", ...typed(id, "asks", "what"), placeholder: T("What you need from them", "需要對方什麼"), "aria-label": T("What", "問什麼") }),
     h("button", { class: "btn", type: "submit" }, T("Add", "加入")));
   return h("section", { class: "ms-sec", "data-sec": "asks", "aria-labelledby": "msAsk" },
     h("div", { class: "sec-head" }, h("h2", { id: "msAsk" }, T("Asks", "詢問")), m.asks.length ? h("span", { class: "badge" }, String(m.asks.length)) : null),

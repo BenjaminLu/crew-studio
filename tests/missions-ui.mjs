@@ -125,8 +125,8 @@ try {
 
   // ---- a material's row: what was asked, and its room ----
   const api = (path, body) => fetch(`${base}/api/missions/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, json: await r.json() }));
-  const addMat = async (ref, title = '') => { const n = await p.locator('[data-material]').count(); // both fields and the submit in one step: a live refresh landing between the two fields empties the first (a known fault of the add forms)
-    await p.evaluate(([r, t]) => { const f = document.querySelector('[data-material-ref]'); f.value = r; document.querySelector('[data-material-title]').value = t; f.form.requestSubmit(); }, [ref, title]);
+  const addMat = async (ref, title = '') => { const n = await p.locator('[data-material]').count(); 
+    await p.locator('[data-material-ref]').fill(ref); await p.keyboard.press('Tab'); await p.keyboard.type(title); await p.keyboard.press('Enter');
     await p.waitForFunction((k) => document.querySelectorAll('[data-material]').length === k + 1, n); return p.locator('[data-material]').last().getAttribute('data-material'); };
   const row = (id) => p.locator(`[data-material="${id}"]`), state = (id) => row(id).getAttribute('data-material-state');
   const back = async () => { await p.goto(`${base}/#/mission/M-01`); await pageReady(p, 'M-01'); };
@@ -247,6 +247,49 @@ try {
     ok(cleared && /The file is no longer there/.test(await said(fresh).innerText({ timeout: 1000 }).catch(() => '')) && p.url().endsWith('#/mission/M-01'), 'two opens at once: the first row stops saying Opening when its answer comes, and says what came with it', await row(fresh).innerText());
     ok(await otherText.evaluate((e) => e === window.typedIn && e === document.activeElement && e.value === '# Notes'), "the field being typed in is left alone");
     await p.unroute(first); await p.keyboard.press('Escape'); await row(other).locator('.ms-x').click(); await row(other).waitFor({ state: 'detached' }); await p.reload(); await pageReady(p, 'M-01'); }
+
+  // ---- the add forms keep both fields while the page refreshes under the captain, and after a refused add ----
+  { const live = () => p.evaluate(() => LIVE.es.dispatchEvent(new MessageEvent('review-explain', { data: JSON.stringify({ card: 'DOC-000000000000', run: 1 }) })));
+    const keeps = async (name, one, two, a, b, then) => {
+      const F = p.locator(one), G = p.locator(two), both = async () => [await F.inputValue(), await G.inputValue()], drawn = () => p.evaluate((s) => { document.querySelector(s).form.dataset.before = '1'; }, one), gone = () => p.waitForFunction((s) => !document.querySelector(s).form.dataset.before, one, { timeout: 4000 }).then(() => true, () => false);
+      await F.click(); await p.keyboard.type(a); await drawn(); let read = p.waitForResponse((r) => r.url().endsWith('/api/missions/M-01')); await live(); await read; await p.waitForTimeout(1200);
+      await p.keyboard.press('Tab'); ok(await gone(), `fixture: ${name}: the refresh that waited for the first field draws when it is left`); await p.keyboard.type(b);
+      ok(JSON.stringify(await both()) === JSON.stringify([a, b]) && await G.evaluate((e) => e === document.activeElement), `${name}: what was typed first stays when the second field is reached, and the typing goes on there`, JSON.stringify(await both()));
+      await live(); await p.waitForTimeout(1200); await F.focus(); await p.waitForTimeout(200); ok(JSON.stringify(await both()) === JSON.stringify([a, b]), `${name}: and back again`, JSON.stringify(await both()));
+      await then(F, G, both); };
+    const refuse = new RegExp('/api/missions/M-01/(materials|asks)$'), no = (r) => r.fulfill({ status: 400, json: { error: 'Not now / 現在不行' } });
+    const n = await p.locator('[data-material]').count(), k = await p.locator('[data-ask]').count();
+    await keeps('Materials', '[data-material-ref]', '[data-material-title]', 'https://example.com/runbook', 'Runbook', async (F, G, both) => {
+      await p.route(refuse, no); await G.press('Enter'); await p.locator('[data-err="materials"]').waitFor(); ok(JSON.stringify(await both()) === '["https://example.com/runbook","Runbook"]', 'Materials: a refused add keeps both fields', JSON.stringify(await both()));
+      await p.unroute(refuse); await G.press('Enter'); await p.waitForFunction((x) => document.querySelectorAll('[data-material]').length === x, n + 1);
+      ok(/Runbook/.test(await p.locator('[data-material]').last().innerText()) && await p.waitForFunction(() => document.activeElement?.matches('[data-material-ref]') && !document.activeElement.value && !document.querySelector('[data-material-title]').value, null, { timeout: 3000 }).then(() => true, () => false), 'Materials: an add that went through empties them, ready for the next', JSON.stringify([await both(), await p.evaluate(() => document.activeElement.outerHTML.slice(0, 160)), await p.locator('[data-material]').last().innerText()])); });
+    await keeps('Asks', '[data-ask-who]', '[data-ask-what]', 'Data team', 'Which fields are derived?', async (F, G, both) => {
+      await p.route(refuse, no); await G.press('Enter'); await p.locator('[data-err="asks"]').waitFor(); ok(JSON.stringify(await both()) === '["Data team","Which fields are derived?"]', 'Asks: a refused add keeps both fields', JSON.stringify(await both()));
+      await p.unroute(refuse); await G.fill(''); await G.press('Enter'); await p.waitForTimeout(100); ok(await F.inputValue() === 'Data team', 'Asks: half an ask is said and stays', await F.inputValue());
+      await G.fill('Which fields are derived?'); await G.press('Enter'); await p.waitForFunction((x) => document.querySelectorAll('[data-ask]').length === x, k + 1);
+      ok(/Data team/.test(await p.locator('[data-ask]').last().innerText()) && await p.waitForFunction(() => !document.querySelector('[data-ask-who]').value && !document.querySelector('[data-ask-what]').value, null, { timeout: 3000 }).then(() => true, () => false), 'Asks: an add that went through empties them'); });
+    // saved slowly while the captain already types in another form: the focus stays where they are
+    { let go; const held = new Promise((r) => { go = r; }); await p.route(/\/api\/missions\/M-01\/link$/, async (r) => { await held; await r.continue(); });
+      await p.locator('[data-link-ref]').fill('acme/api#14'); await p.keyboard.press('Enter'); await p.locator('[data-ask-who]').click(); await p.keyboard.type('Da'); go(); await p.waitForSelector('[data-pr-row="acme/api#14"]', { timeout: 1500 }).catch(() => {}); await p.waitForTimeout(400); await p.keyboard.type('na');
+      ok(await p.locator('[data-ask-who]').inputValue() === 'Dana', 'an add saved slowly does not take the focus from the field being typed in', await p.locator('[data-ask-who]').inputValue());
+      await p.locator('[data-ask-who]').fill(''); await p.keyboard.press('Tab'); await p.waitForSelector('[data-pr-row="acme/api#14"]'); await p.unroute(/\/api\/missions\/M-01\/link$/); await api('M-01/link', { kind: 'pr', ref: 'acme/api#14', on: false }); await p.reload(); await pageReady(p, 'M-01'); }
+    // removed from the keyboard: the focus goes on to the next row's remove button, then to the add field; a live redraw keeps it on one
+    const last = p.locator('[data-material]').last(), lastId = await last.getAttribute('data-material'), second = p.locator('[data-material]').nth(n - 1), secondId = await second.getAttribute('data-material');
+    await p.locator(`[data-material-remove="${lastId}"]`).focus(); await drawnBy(); ok(await p.evaluate((x) => document.activeElement?.dataset.materialRemove === x, lastId), "a live redraw keeps the keyboard's place on a row's remove button");
+    async function drawnBy() { await p.evaluate(() => { document.querySelector('[data-material]').dataset.before = '1'; }); await live(); await p.waitForFunction(() => !document.querySelector('[data-material]').dataset.before, null, { timeout: 4000 }); }
+    await p.keyboard.press('Enter'); await last.and(p.locator(`[data-material="${lastId}"]`)).waitFor({ state: 'detached' });
+    ok(await p.waitForFunction((x) => document.activeElement?.dataset.materialRemove === x, secondId, { timeout: 2000 }).then(() => true, () => false), 'removing the last row moves the focus to the one before it', await p.evaluate(() => document.activeElement.outerHTML.slice(0, 120)));
+    // Cancel in the content box
+    const link = await addMat('https://example.com/cancel'); await row(link).locator('[data-material-open]').click(); await p.waitForFunction(() => document.activeElement?.matches('[data-material-text]')); await row(link).locator('[data-material-cancel]').focus(); await drawnBy();
+    ok(await p.evaluate((x) => document.activeElement?.dataset.materialCancel === x, link), "a live redraw keeps the keyboard's place on the content box's Cancel"); await p.keyboard.press('Enter'); await row(link).locator('form').waitFor({ state: 'detached' });
+    await row(link).locator('[data-material-remove]').click(); await row(link).waitFor({ state: 'detached' }); }
+  // ---- a file whose room has a page of baton's: opening it may start another, when the file changed ----
+  { const one = /\/api\/missions\/M-01$/, title = () => row(fresh).locator('[data-material-open]').getAttribute('title'), want = 'Opens its room; a changed file gets a new page';
+    const shown = async (facts, more = {}) => { await p.route(one, async (r) => { const j = await (await r.fetch()).json(); Object.assign(j.materials.find((x) => x.id === fresh).facts, facts); Object.assign(j.materials.find((x) => x.id === fresh), more); await r.fulfill({ json: j }); }); await p.reload(); await pageReady(p, 'M-01'); await p.waitForTimeout(400); const t = await title(); await p.unroute(one); return t; };
+    const baton = { n: 1, skill: 'baton (built in)', at: '2026-12-14T02:00:00.000Z' }, pages = [baton];
+    ok(await shown({ pages }) === want, 'a file row with a page says a changed file gets a new one', await title());
+    const others = []; for (const [f, m] of [[{ pages: [baton, { ...baton, n: 2, skill: 'slides' }] }], [{ pages, archived: true }], [{ pages, open: false }], [{ pages }, { kind: 'note' }]]) others.push(await shown(f, m));
+    ok(others.every((t) => t === 'Open its review room'), 'not when its last page is another skill\'s, its room is archived or closed, or it is no file', JSON.stringify(others)); await p.reload(); await pageReady(p, 'M-01'); }
 
   // a finding becomes a note; refusals
   const note = await addMat('F3 duplicate submit');
