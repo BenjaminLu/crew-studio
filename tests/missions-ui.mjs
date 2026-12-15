@@ -47,7 +47,7 @@ try {
   ok(await p.waitForFunction(() => document.activeElement?.closest('[data-mission-new]') != null, null, { timeout: 3000 }).then(() => true, () => false), 'the new-Mission field has the focus');
   await p.waitForFunction(() => /2 Tasks/.test(document.querySelector('[data-unfiled-notice]')?.textContent || ''));
   const before = await notice(p);
-  ok(/Unfiled: 2 Tasks, 0 PRs/.test(before) && (await p.locator('[data-unfiled-notice]').getAttribute('href')) === '#/unfiled', 'the Unfiled notice counts both Tasks and links to #/unfiled', before);
+  ok(/^2 Tasks and 1 card waiting on you are in no Mission$/.test(before.trim()) && (await p.locator('[data-unfiled-notice]').getAttribute('href')) === '#/unfiled', 'one line at the top: both Tasks and the card in no Mission (no PR part while none is waiting), linked to #/unfiled', before);
   await full(p); await p.screenshot({ path: join(shots, 'empty-1440-light.png'), fullPage: false });
   await p.locator('[data-mission-new] input').fill('Payments migration'); await p.keyboard.press('Enter');
   await p.waitForSelector('[data-mission-row="M-01"]');
@@ -81,7 +81,7 @@ try {
   await p.waitForSelector(`[data-unfiled-task="${T1}"]`, { state: 'detached' });
   ok(await p.locator('[data-unfiled-card]').count() === 0, 'the card of the filed Task leaves Unfiled with it');
   await p.goto(`${base}/#/missions`); await p.waitForFunction(() => /1 Task\b/.test(document.querySelector('[data-unfiled-notice]')?.textContent || ''));
-  ok(/Unfiled: 1 Task, 0 PRs/.test(await notice(p)), 'the Unfiled notice count drops by one', await notice(p));
+  ok(/^1 Task is in no Mission$/.test((await notice(p)).trim()), 'the line drops by one (1 Task is in no Mission)', await notice(p));
   ok((await p.locator('[data-mission-row="M-01"] [data-pending-count]').innerText()).includes('1 waiting on you'), 'the overview row: 1 waiting on you');
   await p.goto(`${base}/#/mission/M-01`); await pageReady(p, 'M-01');
   ok(await p.locator(`[data-sec="running"] [data-task-row="${T1}"]`).count() === 1 && (await p.locator(`[data-task-row="${T1}"] a`).first().getAttribute('href')) === `#/run/${T1}`, 'the Mission page lists the Task, linked to its page');

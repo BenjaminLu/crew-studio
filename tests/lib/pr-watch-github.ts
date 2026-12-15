@@ -335,14 +335,14 @@ export function addRealLayout(D: ReturnType<typeof fixtureData>, cfg = "northwin
  * config repository acme/deploy as apps/router/<service>/overlays/prod/deployment.yaml.
  *   writer    node dist/bin/writer.js: imports the model module and the constant list of excluded items, fills shared data
  *   reader    node + args dist/bin/reader.js: reads that data
- *   pricer-a  node dist/bin/pricer.js, PRICER_MODULE=a; pricer-b the same with PRICER_MODULE=b (bin/pricer.ts imports
- *             both pricer modules and picks one by the variable; only pricer-a uses the model module)
+ *   scheduler-a  node dist/bin/scheduler.js, SCHEDULER_MODULE=a; scheduler-b the same with SCHEDULER_MODULE=b (bin/scheduler.ts imports
+ *             both scheduler modules and picks one by the variable; only scheduler-a uses the model module)
  *   janitor   node dist/bin/janitor.js: imports only a logger (no changed code reachable)
  *   migrator  no command (the image's own entry point); exporter  python -m exporter (Python: not analysed)
- * #41 changed the constant list and the model module; release 1.5.0 (tag carrying #41) moved reader and pricer-a only.
- * #42 changed the list again; the open deploy pull request acme/deploy#12 moves reader and pricer-a to 1.6.0 (carrying
+ * #41 changed the constant list and the model module; release 1.5.0 (tag carrying #41) moved reader and scheduler-a only.
+ * #42 changed the list again; the open deploy pull request acme/deploy#12 moves reader and scheduler-a to 1.6.0 (carrying
  * #41 and #42) and leaves the others. The config history: writer moved 14 times, always with reader, 3 times with
- * pricer-a; pricer-b moved 5 times, always with pricer-a.
+ * scheduler-a; scheduler-b moved 5 times, always with scheduler-a.
  */
 export function addMissedLayout(D: ReturnType<typeof fixtureData>) {
   const app = "acme/router", cfg = "acme/deploy", img = "registry.example/acme/router";
@@ -362,10 +362,10 @@ export function addMissedLayout(D: ReturnType<typeof fixtureData>) {
     [`${app}/README.md`]: "# router\nItem i3 is retired.\n",
     [`${app}/bin/writer.ts`]: 'import { modelFor } from "../src/model";\nimport { EXCLUDED_ITEMS } from "../src/items";\nimport { writeStore } from "../src/store";\n\nconst items = ["i1", "i2", "i3", "i4"];\nasync function main() {\n  for (const id of items) {\n    if (EXCLUDED_ITEMS.includes(id)) continue;\n    await writeStore(id, modelFor(id).parts());\n  }\n}\nvoid main();\n',
     [`${app}/bin/reader.ts`]: 'import { readStore } from "../src/store";\n\nvoid readStore("i1");\n',
-    [`${app}/bin/pricer.ts`]: 'import { computeA } from "../src/pricer-a";\nimport { computeB } from "../src/pricer-b";\n\nconst compute = process.env.PRICER_MODULE === "b" ? computeB : computeA;\nconsole.log(compute("i1"));\n',
+    [`${app}/bin/scheduler.ts`]: 'import { computeA } from "../src/scheduler-a";\nimport { computeB } from "../src/scheduler-b";\n\nconst compute = process.env.SCHEDULER_MODULE === "b" ? computeB : computeA;\nconsole.log(compute("i1"));\n',
     [`${app}/bin/janitor.ts`]: 'import { log } from "../src/log";\n\nlog("sweep");\n',
-    [`${app}/src/pricer-a.ts`]: 'import { modelFor } from "./model";\n\nexport const computeA = (id: string) => modelFor(id).value();\n',
-    [`${app}/src/pricer-b.ts`]: 'import { flatValue } from "./flat";\n\nexport const computeB = (id: string) => flatValue(id);\n',
+    [`${app}/src/scheduler-a.ts`]: 'import { modelFor } from "./model";\n\nexport const computeA = (id: string) => modelFor(id).value();\n',
+    [`${app}/src/scheduler-b.ts`]: 'import { flatValue } from "./flat";\n\nexport const computeB = (id: string) => flatValue(id);\n',
     [`${app}/src/flat.ts`]: "export const flatValue = (id: string) => id.length;\n",
     [`${app}/src/model.ts`]: "export function modelFor(id: string) {\n  const k = id.length;\n  return { parts: () => [k, k * 2], value: () => k * 1.5 };\n}\n",
     [`${app}/src/items.ts`]: '// items the store never holds\nexport const EXCLUDED_ITEMS = [\n  "i2",\n  "i3",\n  "i4",\n];\n',
@@ -378,23 +378,23 @@ export function addMissedLayout(D: ReturnType<typeof fixtureData>) {
   const runs: Record<string, [string, [string, string][]]> = {
     writer: [node("writer"), [["LOG_LEVEL", "info"]]],
     reader: ['          command:\n            - node\n          args:\n            - dist/bin/reader.js\n', []],
-    "pricer-a": [node("pricer"), [["PRICER_MODULE", "a"]]],
-    "pricer-b": [node("pricer"), [["PRICER_MODULE", "b"]]],
+    "scheduler-a": [node("scheduler"), [["SCHEDULER_MODULE", "a"]]],
+    "scheduler-b": [node("scheduler"), [["SCHEDULER_MODULE", "b"]]],
     janitor: [node("janitor"), []],
     migrator: ["", []],
     exporter: ['          command: ["python", "-m", "exporter"]\n', []],
   };
-  const services = Object.keys(runs), released = ["reader", "pricer-a"];
+  const services = Object.keys(runs), released = ["reader", "scheduler-a"];
   for (const svc of services) D.files[`${cfg}/${path(svc)}`] = manifest(svc, released.includes(svc) ? tag(v15, "1.5.0") : tag(old, "1.4.0"), ...runs[svc]);
   const bump = (svc: string, from: string, to: string) => ({ filename: path(svc), patch: `@@ -10,1 +10,1 @@\n-          image: ${img}:${from}\n+          image: ${img}:${to}` });
-  // the config history, newest first: 14 releases of writer (all with reader, the first 3 also with pricer-a), and 5 of
-  // pricer-b (all with pricer-a)
+  // the config history, newest first: 14 releases of writer (all with reader, the first 3 also with scheduler-a), and 5 of
+  // scheduler-b (all with scheduler-a)
   D.cfgCommits.push({ repo: cfg, sha: sha("cfg-release-1.5.0"), files: released.map((s) => bump(s, tag(old, "1.4.0"), tag(v15, "1.5.0"))) });
-  for (let i = 0; i < 14; i++) D.cfgCommits.push({ repo: cfg, sha: sha(`cfg-w${i}`), files: ["writer", "reader", ...(i < 3 ? ["pricer-a"] : [])].map((s) => bump(s, `1.3.${i}-0000000`, `1.3.${i + 1}-0000000`)) });
-  for (let i = 0; i < 5; i++) D.cfgCommits.push({ repo: cfg, sha: sha(`cfg-pb${i}`), files: ["pricer-a", "pricer-b"].map((s) => bump(s, `1.2.${i}-0000000`, `1.2.${i + 1}-0000000`)) });
+  for (let i = 0; i < 14; i++) D.cfgCommits.push({ repo: cfg, sha: sha(`cfg-w${i}`), files: ["writer", "reader", ...(i < 3 ? ["scheduler-a"] : [])].map((s) => bump(s, `1.3.${i}-0000000`, `1.3.${i + 1}-0000000`)) });
+  for (let i = 0; i < 5; i++) D.cfgCommits.push({ repo: cfg, sha: sha(`cfg-pb${i}`), files: ["scheduler-a", "scheduler-b"].map((s) => bump(s, `1.2.${i}-0000000`, `1.2.${i + 1}-0000000`)) });
   // a manifest-only commit that moved no tag (a resource limit): not a release
   D.cfgCommits.push({ repo: cfg, sha: sha("cfg-limits"), files: [{ filename: path("writer"), patch: "@@ -12,1 +12,1 @@\n-          memory: 256Mi\n+          memory: 512Mi" }] });
-  // the deploy pull request in review: reader and pricer-a to 1.6.0, nothing else
+  // the deploy pull request in review: reader and scheduler-a to 1.6.0, nothing else
   const deployPr = D.more(cfg, 12, "Release router 1.6.0", "rel-ray");
   deployPr.files = released.map(path); deployPr.patches = Object.fromEntries(released.map((s) => [path(s), bump(s, tag(v15, "1.5.0"), tag(v16, "1.6.0")).patch]));
   const settings = { which: { mine: true, assigned: true, reviewRequested: false }, evidence: { accounts: [], checks: [], labels: [] }, requiredReviewers: [], groups: [], shortForm: false, messageLang: null,
