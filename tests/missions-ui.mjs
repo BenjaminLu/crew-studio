@@ -364,6 +364,24 @@ try {
     ok(fit.under && fit.add && fit.nav.sh <= fit.nav.ch + 1, 'the section sits right under the Missions item, + New Mission closes it, and the whole menu fits without scrolling', JSON.stringify(fit));
     await o.p.screenshot({ path: join(shots, 'sidebar-three-1440-light.png') }); await o.ctx.close(); }
 
+  // ---- an add saved slowly on one Mission, while the captain already types on another: only the saved Mission's form empties ----
+  { const { ctx: c2, p: q } = await open(1440, 'light'); await q.goto(`${base}/#/missions`); await q.waitForSelector('[data-missions-nav] [data-mission-nav]');
+    const other = await q.locator('[data-missions-nav] [data-mission-nav]:not([data-mission-nav="M-01"])').first().getAttribute('data-mission-nav');
+    for (const [name, sec, one, two] of [['Materials', 'materials', '[data-material-ref]', '[data-material-title]'], ['Asks', 'asks', '[data-ask-who]', '[data-ask-what]']]) {
+      let go; const held = new Promise((r) => { go = r; }), url = new RegExp(`/api/missions/M-01/${sec}$`), both = async () => JSON.stringify([await q.inputValue(one), await q.inputValue(two)]);
+      await q.goto(`${base}/#/mission/M-01`); await pageReady(q, 'M-01'); await q.route(url, async (r) => { await held; await r.continue(); });
+      await q.fill(one, 'Saved slowly'); await q.fill(two, 'On the first Mission'); const sent = q.waitForRequest(url), kept = q.waitForResponse(url); await q.keyboard.press('Enter'); await sent;
+      await q.click(`[data-missions-nav] [data-mission-nav="${other}"]`); await pageReady(q, other); ok(await both() === '["",""]', `${name}: the other Mission's form starts empty`, await both());
+      await q.fill(one, 'Typed here'); await q.fill(two, 'Not sent yet');
+      // held again between the save and the page's own read of M-01: a form emptied there loses what is typed next
+      let on; const reading = new Promise((r) => { on = r; }), one1 = /\/api\/missions\/M-01$/; await q.route(one1, async (r) => { await reading; await r.continue(); });
+      const asked = q.waitForRequest(one1); go(); await kept; await asked; await q.waitForTimeout(100); const between = await both();
+      await q.keyboard.type('!'); const read = q.waitForResponse(one1); on(); await read; await q.waitForTimeout(400); await pageReady(q, other); await q.unroute(one1);
+      ok(between === '["Typed here","Not sent yet"]' && await both() === '["Typed here","Not sent yet!"]', `${name}: a save that ends later on M-01 leaves what is typed on another Mission`, JSON.stringify([between, await both()]));
+      await q.unroute(url); await q.goto(`${base}/#/mission/M-01`); await pageReady(q, 'M-01'); ok(await both() === '["",""]', `${name}: and the saved Mission's own form is empty`, await both());
+      await q.evaluate(async (s) => { const m = await (await fetch('/api/missions/M-01')).json(), list = s === 'asks' ? m.mission.asks : m.materials; await fetch(`/api/missions/M-01/${s}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ remove: list.at(-1).id }) }); }, sec); }
+    await c2.close(); }
+
   // ---- widths, themes, languages ----
   for (const [width, theme, lang] of [[1440, 'dark', 'en'], [390, 'light', 'en'], [390, 'dark', 'en'], [1440, 'light', 'zh-TW'], [390, 'dark', 'zh-TW']]) {
     const o = await open(width, theme, lang);

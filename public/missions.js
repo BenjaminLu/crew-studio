@@ -200,7 +200,7 @@ async function act(id, sub, body, sec, focus, saved) {
 const formOf = (id, sec) => MS.forms.get(`${id}:${sec}`) || {};
 const typed = (id, sec, key) => ({ value: formOf(id, sec)[key] || "", oninput: (e) => MS.forms.set(`${id}:${sec}`, { ...formOf(id, sec), [key]: e.target.value }) });
 const addFrom = (id, sec, add, focus) => { const k = `${id}:${sec}`, sent = MS.forms.get(k); return act(id, sec, { add }, sec, focus, () => { if (MS.forms.get(k) !== sent) return; MS.forms.delete(k);
-  for (const el of document.querySelectorAll(`[data-sec="${sec}"] form.ms-inline input`)) el.value = ""; }); }; // the drawn ones too: a redraw carries a focused field's text over
+  for (const el of document.querySelectorAll(`[data-mission-page="${CSS.escape(id)}"] [data-sec="${sec}"] form.ms-inline input`)) el.value = ""; }); }; // the drawn ones too (a redraw carries a focused field's text over), on this Mission's page only: the captain may be typing on another
 function hero(m, id) {
   const save = (field) => (e) => { const v = e.target.value.trim(); if (field === "title" && !v) { e.target.value = m.title; return; } if (v !== (m[field] || "")) act(id, "", { [field]: v }, "head"); };
   const r = ro();
