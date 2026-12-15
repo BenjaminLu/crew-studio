@@ -471,7 +471,7 @@ export function installExplainer(d: ExplainerDeps) {
       materials: (([M, MZ]) => kind === "generate" ? { en: M, zh: MZ } : { en: ["the page you are looking at (its text and the context it embeds), read only", "your question and this room's earlier answers", ...M], zh: ["你正在看的這一版頁面（文字和內嵌的脈絡），唯讀", "你的問題和這間審查室之前的回答", ...MZ] })(k.kind === "doc" ? [DOC_MATERIALS, DOC_MATERIALS_ZH] : [MATERIALS, MATERIALS_ZH]),
       expected: expected(st, p.id, kind), cost: costs(st, p.id, kind), isolation: ISOLATION, scripts,
       // the version's decision: pending asks the captain to pick with this confirmation (bound to the hashes shown); decided, shown
-      decide: dec ? (dec.state === "pending" ? dec : { state: dec.state, via: dec.via, at: dec.at, ready: dec.ready }) : null, };
+      decide: dec ? (dec.state === "pending" ? dec : { state: dec.state, via: dec.via, at: dec.at, ready: dec.ready }) : null };
   };
   // ---------- the default skill: what a room is explained with when the captain never picked, started by itself on opening ----------
   /** the default skill at its current version (null: none) */

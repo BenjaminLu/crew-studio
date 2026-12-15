@@ -1,6 +1,6 @@
 // The review room (#/room/<merge card | Task | pull request | directory | document>; docs/units/review-room.md, src/domain/review-room.ts):
 // one change explained by a skill's page (baton by default, public/review-explain.js): its versions on one line, the page in an
-// isolated frame, and the room's own Q&A on the right, answered by the room's tutor. Every paid run is the captain's (a
+// isolated frame, and the room's own Q&A on the right, answered by the room's tutor. Every run is the captain's (a
 // generation by itself on opening, per the captain's decision; a question confirmed once). Model text only ever goes into text
 // nodes. A room from before keeps its whiteboard on disk: the page says so and offers it as a JSON file; Studio no longer draws it.
 (() => {

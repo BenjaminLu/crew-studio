@@ -390,5 +390,24 @@ ok(E.trusted(r.id).entries.filter((x: any) => x.record === "review-room-explain"
   ok(!bad.length, "hidden text is dropped (the hidden attribute, even written <div hidden/>; display:none or visibility:hidden in any style value, quoted or not; template, noscript), and nothing shown is: an attribute merely naming hidden, data-style, aria-hidden", JSON.stringify(bad));
   const big = "<script></script>".repeat(20000) + "x".repeat(2_000_000), t0 = Date.now(); shownHtml(big);
   ok(Date.now() - t0 < 2000, "one pass over the page: 20,000 scripts and 2 MB of text take well under two seconds", String(Date.now() - t0)); }
+// ---------- a standing consent outlives rewording: the unverified-model warning is hashed, and keeps the English it was agreed under ----------
+{ const U = (...m: [string, string, any?][]) => m.map(([provider, model, o]) => ({ provider, model, efforts: [], verified: true, runnable: true, ...o }));
+  (E as any).deps.usableModels = () => U(["claude", "claude-new", { verified: false }]);
+  const r0: any = room; r0.setTutor(id, { provider: "claude", model: "claude-new" }, "captain");
+  const off: any = r0.view(id).offer, view: any = r0.view(id), head = view.head ?? view.card?.head ?? view.pr?.head;
+  const OLD = " Not verified on this machine yet: Studio verifies it with one bounded request before the paid round, and the turn fails with the reason if it does not pass.";
+  const pinned = createHash("sha256").update(JSON.stringify({ card: id, head: off.head ?? head, provider: "claude", model: "claude-new", effort: off.effort ?? null, level: off.independence.level, outside: off.independence.outside, warning: OLD })).digest("hex").slice(0, 16);
+  ok(/Not verified on this machine yet/.test(off.warning?.en ?? "") && !/paid|付費/.test(JSON.stringify(off.warning)) && off.hash === pinned,
+    "the unverified-model warning shows the new words but the offer hash is the one the old English gives", JSON.stringify({ hash: off.hash, pinned, head, w: off.warning }));
+  // the question's tutor hash is the one a standing consent from before this wording was given under: agree it, then ask without confirming
+  const ao: any = X.offer(id, null, "ask", 1), plan = createHash("sha256").update(JSON.stringify({ room: id, tutor: pinned, kind: "ask", frame: createHash("sha256").update(QA_FRAME).digest("hex"), limitMin: ao.limitMin })).digest("hex").slice(0, 16);
+  ok(ao.hash === plan, "the question offer on the unverified pick hashes exactly what the old wording gave", JSON.stringify([ao.hash, plan]));
+  // the captain agreed under that hash; the next question, with no confirmation, still runs (a hash that moved would ask again)
+  const nr = X.view(id).runs.length; script.push([["explain_answer", { answer: "First.", cites: [] }]]);
+  await X.ask(id, { question: "First?", version: 1, confirm: ao.hash, consent: true } as any, "captain"); await waitRun(nr + 1);
+  script.push([["explain_answer", { answer: "Second.", cites: [] }]]);
+  const again: any = await refused(() => X.ask(id, { question: "Second?", version: 1 } as any, "captain")); await waitRun(nr + 2);
+  ok(again === null || again === undefined || again?.code !== "confirm_required", "a standing consent given under the old wording still lets a question run without asking", JSON.stringify(again?.code));
+}
 globalThis.fetch = realFetch; H.stop();
 end();

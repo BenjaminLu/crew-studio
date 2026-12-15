@@ -1,6 +1,6 @@
 // The review room's page and its questions (docs/units/review-room.md, src/domain/review-explain.ts): the room presented by a
-// skill, baton (built in) by default; the header's picker chooses another. A skill's run is paid and confirmed (the model, who
-// pays, the cost so far and an estimate, the materials, the expected time, the safety limit, the isolation); it runs in the
+// skill, baton (built in) by default; the header's picker chooses another. A skill's run is confirmed (the model,
+// the materials, the expected time, the safety limit, the isolation); it runs in the
 // background with live progress and a Stop, and Studio says when it ends; every generation is a version in the menu on the
 // output's one-line bar. The chat on the right asks the room's tutor about the page shown: the answer is in the chat only, never
 // a new version (a question asked while the first page is still being made waits for it).

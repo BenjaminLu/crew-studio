@@ -261,7 +261,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   const subjectRecord = (k: Key, s: { run: any; head: string; base: string }, room: Room | null): Subject & { head: string; base: string } =>
     k.kind === "pr" || k.kind === "dir" || k.kind === "doc" ? { ...(room?.subject ?? { kind: k.kind, room: k.id }), task: s.run?.id ?? null, head: s.head, base: s.base }
     : { kind: k.kind, room: k.id, task: s.run?.id ?? null, branch: s.run?.ctx.branch ?? null, url: s.run?.ctx.pr?.url ?? null, head: s.head, base: s.base };
-  type Tutor = { pick: AgentPick; level: Level; adaptive: boolean; outside: boolean; label: { en: string; zh: string }; warning?: { en: string; zh: string } | null;
+  type Tutor = { pick: AgentPick; level: Level; adaptive: boolean; outside: boolean; label: { en: string; zh: string }; warning?: { en: string; zh: string; hash?: string } | null;
     /** picked: the captain picked it (a room's, Studio's default, a regeneration); unlisted: not on this machine's model list */
     picked?: boolean; unlisted?: boolean };
   const tutorPick = (run: any, node?: any): Tutor => {
@@ -357,7 +357,9 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   const tutorFacts = (run: any | null, p: { provider: string; model: string }) => {
     const host = run && !isHostRun(run) && !isFreeHostRun(run) ? run : null, u = tutorsOf(host, null, [p]).find((x) => x.provider === p.provider && x.model === p.model)!;
     const warning = u.runnable ? null : !u.listed ? { en: ` Not reported by ${p.provider} on this machine (entered by hand); the vendor decides: Studio passes the id as given, and the turn fails with ${p.provider}'s error if it rejects it.`, zh: `${p.provider} 在這台機器上沒有回報這個模型（手動輸入），由供應商決定：Studio 原樣傳給它，不接受時這一回合會失敗並顯示 ${p.provider} 的錯誤。` }
-      : u.held === "not verified on this machine yet" ? { en: " Not verified on this machine yet: Studio verifies it with one bounded request before the round, and the turn fails with the reason if it does not pass.", zh: "這台機器還沒驗證：回合前 Studio 會先用一次有限請求驗證，沒通過時這一回合會失敗並說明原因。" }
+      : u.held === "not verified on this machine yet" ? { en: " Not verified on this machine yet: Studio verifies it with one bounded request before the round, and the turn fails with the reason if it does not pass.", zh: "這台機器還沒驗證：回合前 Studio 會先用一次有限請求驗證，沒通過時這一回合會失敗並說明原因。",
+        // the offer hash covers this warning: it keeps hashing the English the captain's standing consents were given under, so rewording what is shown never asks again
+        hash: " Not verified on this machine yet: Studio verifies it with one bounded request before the paid round, and the turn fails with the reason if it does not pass." }
       : { en: ` Held now (${u.held}): the turn may fail with ${p.provider}'s error.`, zh: `目前暫停（${u.held}）：這一回合可能失敗並顯示 ${p.provider} 的錯誤。` };
     return { effort: u.effort ?? null, level: (u.level ?? null) as Level | null, warning, unlisted: !u.listed };
   };
@@ -421,10 +423,10 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
       if (k.kind === "branch" && !reviewed(s.run, s.head)) throw refuse("Studio's review has not passed at this head yet / Studio 的審查還沒在這個 head 通過", "not_reviewed");
       // a pull request no Task made: the project's crew reviewer, until the first paid turn makes its host Task
       const t = tutorFor(k, s), p = t.pick, effort = p.effort ?? null, c = choiceOf(load(k));
-      return { provider: p.provider, model: p.model ?? null, effort, paid: true, picked: c?.source ?? "auto", independence: { level: t.level, adaptive: t.adaptive, outside: t.outside, ...t.label }, warning: t.warning ?? null,
+      return { provider: p.provider, model: p.model ?? null, effort, paid: true, picked: c?.source ?? "auto", independence: { level: t.level, adaptive: t.adaptive, outside: t.outside, ...t.label }, warning: t.warning ? { en: t.warning.en, zh: t.warning.zh } : null,
         hash: sha(JSON.stringify({ card: k.id, head: s.head, provider: p.provider, model: p.model ?? null, effort, level: t.level, outside: t.outside,
           // a picked model that turned held, unverified or unreported since the offer is confirmed again, its warning said
-          ...(t.warning ? { warning: t.warning.en } : {}) })).slice(0, 16) }; }
+          ...(t.warning ? { warning: t.warning.hash ?? t.warning.en } : {}) })).slice(0, 16) }; }
     catch (e: any) { return { error: String(e?.message ?? e), code: e?.code ?? null }; }
   };
   // ---------- reading the head through git objects (nothing touches the worktree's files, index or refs) ----------

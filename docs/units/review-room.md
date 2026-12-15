@@ -26,7 +26,7 @@ room's own questions about that page, answered by the room's tutor in a chat bes
   patches the chat in place by each message's key and never draws a message already read again. Scrolled up to read, the
   chat stays exactly where it is; a new answer then shows "↓ New messages" / 「↓ 新訊息」 at the list's foot instead of moving
   it; pressed, it goes to the end and the focus lands on the newest message, and a polite live region says a new message
-  came. The captain's own messages (the question being sent or waiting, its paid confirmation, a refusal) are brought into
+  came. The captain's own messages (the question being sent or waiting, its confirmation, a refusal) are brought into
   view instead, never announced as new. At (or within 48 px of) the end, it stays at the end as an answer comes in. A room opens at its newest message beside
   the output; a phone, where the whole room scrolls as one column, opens at the output and keeps its place the same way. The
   version menu's list, the progress card and the skill's live log keep their place across redraws too.
@@ -295,7 +295,7 @@ in place (a link whose own handler takes the click, or that is not http(s), is l
   confirmation in the chat, with "Ask the next questions here on this tutor without confirming each" (`consent`, kept per
   room, bound to that hash: a new tutor or limit asks again). Pressing Ask puts the question (and the version it is about) in
   the chat at once: "Sending…", then "Starting…" while `POST …/explain/ask` waits for the run's admission (a model verified
-  again can take a minute), "Waits for your confirmation" while the paid confirmation is open (Cancel puts it back in the ask
+  again can take a minute), "Waits for your confirmation" while the confirmation is open (Cancel puts it back in the ask
   box). The server's run takes its place, whether `/ask` answers first or a push or poll brings the run first: never twice.
   Refused, it stays with why (`[data-explain-error]`), Retry (the same text, about the version shown now; off while the skill
   works) and "Back to the ask box". An earlier question still waiting for the captain (refused, not confirmed, or waiting for
@@ -342,7 +342,7 @@ Quality first: a skill's run is not one model round.
   deep link and its row-to-map links work inside the frame.
 - **Opening a room starts it** (the captain's decision): when `autoRun` is on (default) and the room is explained with the
   default skill, opening it (`POST …/explain/auto`, sent once per room and head by the page; never from a paired phone)
-  starts that skill's generation for the room's head without a paid confirmation, on the room tutor's model and the skill's
+  starts that skill's generation for the room's head without a confirmation, on the room tutor's model and the skill's
   default instructions (a Mission's room with no version yet: with the Mission's skill in the default's place, and its
   instructions first; "How a Mission starts a room"). Only the built-in baton exactly as pinned starts by itself: another
   default skill, or a changed baton (the captain's own copy), shows Generate and its confirmation (`why: unpinned`). The pinned baton's scripts are approved in
@@ -350,7 +350,7 @@ Quality first: a skill's run is not one model round.
   picks baton or when a room starts it (never by a read). Once per head: a run Studio started or tried to start for this head
   (`autoTried`, `run.head`, `run.opened`), whatever its end, means a reload, a second tab or a revisit starts nothing more, and
   a failure is never retried by itself; the stage shows why and "Try again" (`{retry: true}`) starts it once more, still
-  without a paid confirmation (a start that never reached Studio is sent again the same way). It starts nothing in a room
+  without a confirmation (a start that never reached Studio is sent again the same way). It starts nothing in a room
   that is closed, archived, busy, or explained with a skill the captain picked. A new head starts a new version on the next
   opening; the older version stays on the stage while it is made, with one progress strip above it (model, head,
   Stop). The run is marked on its ledger entries as started on opening (`opened`). `POST /api/review-room/explain/settings

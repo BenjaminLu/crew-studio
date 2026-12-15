@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { NOCOST, seen } from "./lib/no-cost.mjs";
 import { freePort, waitUp, withSession } from "./boot.mjs";
 const here = dirname(fileURLToPath(import.meta.url)), root = join(here, "..");
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright").catch(() => {
@@ -97,7 +98,6 @@ async function open(width, lang, mic = "available") {
   p.on("request", (q) => { if (/\/api\/voice\/|\/api\/review-room\/[^/?]+\/(speech|voice|audio)\b/.test(q.url())) speech.push(q.url()); });
   return { ctx, p, posts, cites, speech, release: () => hold?.() };
 }
-const NOCOST = /\$\s?\d|US\$|\bcost\b|\bUSD\b|\bprice\b|\btokens?\b|\bpaid\b|\bpays?\b|\bbill(ed|ing)\b|成本|費用|花費|付費|計費/i;
 const noScroll = (p) => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 const XEMPTY = { selected: { id: "studio-baton", v: 1 }, tutor: false, skills: [{ id: "studio-baton", name: "baton (built in)", description: "", v: 1, source: "builtin", own: false }], versions: [], runs: [], running: null, consent: null, log: [], settings: { limitMin: 120, defaultSkill: "studio-baton", autoRun: true }, busy: false,
   auto: { on: true, skill: "studio-baton", head: "a".repeat(40), due: false, why: "done", tried: { head: "a".repeat(40), skill: "studio-baton", at: "t", run: 1 } } };
@@ -175,6 +175,7 @@ try {
     ok(JSON.stringify(list) === JSON.stringify([["SC-50", "#/room/SC-50"], ["PR-0123456789ab-7", "#/room/PR-0123456789ab-7"]]) && /open/.test(await p.textContent('[data-room-list]')), "the Review room's home lists the rooms on this machine, open ones first, each a link back into it", JSON.stringify(list));
     await p.click('[data-room-link="SC-50"]'); await p.waitForSelector("[data-explain-room]", { timeout: 15000 });
     ok(await p.$eval("[data-room-home]", (e) => e.getAttribute("href")).catch(() => null) === "#/room" && /Review room/.test(await p.$eval(".rr-crumb", (e) => e.textContent).catch(() => "")), "the room's header says where you are: Review room › the room, the first a link to the list");
+    { const t = await seen(p); ok(!NOCOST.test(t), "a room with versions and answers shows no money, in its text, titles or aria-labels", t.slice(Math.max(0, t.search(NOCOST) - 60), t.search(NOCOST) + 60)); }
     const inRoom = await p.evaluate(() => ({ focus: document.body.dataset.focus ?? null, crumb: !!document.querySelector("[data-room-home]")?.getClientRects().length }));
     ok(inRoom.focus === "room" && inRoom.crumb, "a loaded room is a focus page (body[data-focus=room]) and its way back to the list stays in view", JSON.stringify(inRoom));
     // restoring is not arriving: the view it returns would start an analysis the captain was never shown; nothing starts by itself
@@ -190,6 +191,7 @@ try {
     ok(fresh, "coming back to the room list reads it again: a room's new page versions show", await p.$eval("[data-room-list]", (e) => e.textContent).catch(() => ""));
     const rows = await p.$$eval("[data-room-counts]", (els) => els.map((e) => e.textContent));
     ok(rows.length === 2 && /0 versions · old whiteboard \(2 turns\)/.test(rows[1]) && !rows.some((t) => /undefined|NaN/.test(t)), "each row reads the list's own fields (versions, questions, an old whiteboard): never undefined", JSON.stringify(rows));
+    { const t = await seen(p); ok(!NOCOST.test(t) && /old whiteboard \(2 turns\)/.test(t), "the room list shows no money though its rooms carry usd and an old board", t.slice(Math.max(0, t.search(NOCOST) - 60), t.search(NOCOST) + 60)); }
     await p.goBack(); await p.waitForFunction(() => S.route?.name === "board"); const onBoard = await p.evaluate(() => document.body.dataset.focus ?? null);
     ok(onList === null && onBoard === null, "the browser's back walks Studio's own pages: room → the room list → the board, and focus ends with the room", JSON.stringify({ onList, onBoard }));
     await p.evaluate(() => { location.hash = "#/room/SC-50"; }); await p.waitForSelector("[data-explain-room]");

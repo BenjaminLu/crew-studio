@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { NOCOST, seen } from "./lib/no-cost.mjs";
 import { freePort, waitUp, withSession } from "./boot.mjs";
 import { pdf, png } from "./fixture/attachment-files.mjs";
 const here = dirname(fileURLToPath(import.meta.url)), root = join(here, "..");
@@ -60,10 +61,6 @@ let appLog = ""; app.stdout.on("data", (d) => (appLog += d)); app.stderr.on("dat
 const base = `http://127.0.0.1:${port}`;
 await waitUp(base, app);
 let pass = 0, fail = 0;
-// "token" alone stays allowed: the frame's isolation and the scripts' credentials rows say a GitHub token or session key is never exposed
-const NOCOST = /\$\s?\d|US\$|\bcost\b|\bUSD\b|\bprice\b|\d[\d,.]*k? (in |out )?tokens?\b|tokens? (used|spent)|the tokens the|\bpaid\b|\bpays?\b|\bbill(ed|ing)\b|成本|費用|花費|付費|計費|誰付/i;
-/** everything the captain can see or hear on the page: text, titles, aria-labels */
-const seen = (p) => p.evaluate(() => document.body.innerText + " " + [...document.querySelectorAll("[title],[aria-label]")].map((e) => (e.getAttribute("title") || "") + " " + (e.getAttribute("aria-label") || "")).join(" "));
 const ok = (c, name, extra = "") => { if (c) { pass++; console.log(`  ok    ${name}`); } else { fail++; console.log(`  FAIL  ${name} ${extra}`); } };
 const browser = withSession(await chromium.launch(), base);
 const errors = [];
@@ -76,7 +73,7 @@ const ROOM = { card: { id: ID, run: "R-050", node: "review", title: { en: "Pull 
 const OFFER = { kind: "generate", skill: { id: "walkthrough", v: 1, name: "walkthrough" }, provider: "claude", model: "claude-opus-5", effort: null, independence: { level: "vendor", en: "Different vendor from the author.", zh: "和作者不同供應商。" }, paid: true, hash: "c0ffee0000000001", limitMin: 120,
   rounds: { en: "No round cap: the skill keeps going until it is satisfied, you stop it, or the safety limit passes.", zh: "不限輪數" }, materials: { en: ["the diff", "the commits", "reviews and comments"], zh: ["diff", "commit", "review 與留言"] }, expected: null,
   isolation: { en: "The output is shown in an isolated frame: it cannot read Studio or see any token, and cannot fetch or navigate out.", zh: "產出放在隔離框裡顯示" },
-  cost: { spent: 0.42, runs: 1, estimate: null }, billing: { en: "Billed to the claude account Studio runs claude with on this Mac (your own sign-in or key).", zh: "由這台 Mac 上 Studio 使用的 claude 帳號付費" },
+  cost: { spent: 0.42, runs: 1, estimate: null },
   scripts: { run: true, count: 3, interpreters: ["python3 3.12.4"], network: true, browser: false, credentials: ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"], keys: ["ANTHROPIC_API_KEY"], endpoints: ["ANTHROPIC_BASE_URL"], missing: ["ffmpeg"], approved: false,
     limits: { cpuS: 300, fileMB: 60, wallS: 600, calls: 60 },
     rows: { network: { en: "Through Studio's proxy, public hosts only (never this Mac or its network); every host is logged", zh: "經過 Studio 的代理，只能連公開主機" }, access: { en: "Writes only the output folder and its temp folder", zh: "只寫產出資料夾" },
@@ -602,6 +599,7 @@ try {
     // the confirmation, Cancel, a refusal, Retry
     reply = CONFIRM; V = { ...V, running: null, versions: versions.slice(0, 1), runs: [made] }; await reload(); await w.waitForSelector("[data-explain-askok]", { timeout: 8000 });
     ok(asks.length === 1 && asks[0].question === "Why only five?" && asks[0].attachments?.join() === RED && (await shown('[data-explain-pending="confirm"]')) === RED && (lang === "en" ? /your picture/ : /你附的 1 張圖片/).test(await w.$eval("[data-explain-askconfirm]", (e) => e.textContent)), `${tag}: the page is made: asked with its picture, which stays through the confirmation`, JSON.stringify(asks));
+    { const t = await seen(w); ok(!NOCOST.test(t) && !/Billed|誰付/.test(t), `${tag}: the question's confirmation shows no cost, who pays, "paid" or "付費"`, t.slice(Math.max(0, t.search(NOCOST) - 60), t.search(NOCOST) + 60)); }
     if (shots) { await w.$eval("[data-explain-askconfirm]", (e) => e.scrollIntoView({ block: "nearest" })); await w.screenshot({ path: join(shots, `20-pictures-${width}.png`) }); }
     await press("[data-explain-askconfirm] button:not([data-explain-askok])");
     ok((await box()) === "Why only five?" && (await chips()) === "node.png:ready" && !(await w.$("[data-explain-pending]")), `${tag}: Cancel puts text and picture back`);
@@ -883,6 +881,7 @@ try {
       await q.click("[data-explain-made] > summary"); await q.waitForTimeout(150);
       const tag = `${width}-${scheme}-${lang}`;
       const m1 = await q.evaluate(() => ({ over: document.documentElement.scrollWidth > innerWidth + 1, full: (() => { const b = document.querySelector("[data-explain-full]"); b?.scrollIntoView({ block: "center" }); const r = b?.getBoundingClientRect(); return !!r && r.width > 0 && r.right <= innerWidth + 1; })(), head: document.querySelector("[data-explain-made] summary")?.textContent || "" }));
+      { const t = await seen(q); ok(!NOCOST.test(t), `${tag}: the open version menu and the shown version's facts show no cost`, t.slice(Math.max(0, t.search(NOCOST) - 60), t.search(NOCOST) + 60)); }
       await q.screenshot({ path: join(shots, `14-look-${tag}-version.png`) });
       await q.click('[data-explain-reuse="1"]'); await q.waitForSelector("[data-explain-start]:not([disabled])");
       await q.fill("[data-explain-prompt]", Array.from({ length: 30 }, (_, i) => `- section ${i + 1}: what it shows and why`).join("\n")); await q.waitForFunction(() => !document.querySelector("[data-explain-start]").disabled, null, { timeout: 5000 });
@@ -890,6 +889,7 @@ try {
         const b = document.querySelector("[data-explain-start]").getBoundingClientRect(), at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
         return { label: document.querySelector("[data-explain-promptfield] label").textContent, inModal: ta.left >= m.left && ta.right <= m.right + 0.5, over: document.documentElement.scrollWidth > innerWidth + 1,
           startInView: b.bottom <= Math.min(innerHeight, m.bottom) + 0.5 && b.top >= m.top && !!at?.closest?.("[data-explain-start]") }; });
+      { const t = await seen(q); ok(!NOCOST.test(t) && !(await q.$("[data-explain-billing], [data-explain-costrow]")), `${tag}: the generate confirmation shows no cost or who pays, and keeps its model, materials, time, limit and frame rows`, t.slice(Math.max(0, t.search(NOCOST) - 60), t.search(NOCOST) + 60)); }
       await q.screenshot({ path: join(shots, `14-look-${tag}-confirm.png`) });
       await q.click(".rx-modal .rx-foot .btn:not(.primary)");
       await q.evaluate(() => { Element.prototype.requestFullscreen = function () { return Promise.reject(new TypeError("no")); }; }); await q.click("[data-explain-full]"); await q.waitForFunction(() => window.crewRoomExplain.full() === "fallback", null, { timeout: 5000 }); await q.waitForTimeout(150);
