@@ -1,4 +1,3 @@
-import { NOCOST } from "./lib/no-cost.mjs";
 import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // Download on the room's page (public/review-explain.js, public/review-room.js; docs/units/review-room.md "Downloading a page"),
 // in real Chromium against a real isolated Studio serving a room seeded on disk (tests/lib/review-room-download-fixture.mjs):
@@ -7,6 +6,7 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // saved; the frame keeps sandbox="allow-scripts" only; a paired phone gets no Download and a note; a Library save's versions
 // download from its read-only route. 1440 and 390 wide, light and dark. Nothing paid runs.
 //        node tests/review-room-download-ui.mjs
+import { NOCOST } from "./lib/no-cost.mjs";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
