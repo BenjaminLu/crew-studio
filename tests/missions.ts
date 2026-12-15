@@ -137,7 +137,7 @@ g = await call("GET", "/api/missions/M-01");
 ok(g.j.prs[0].stage === "live" && g.j.prs[0].found === true, "pr stage live", JSON.stringify(g.j.prs));
 prs = null;
 g = await call("GET", "/api/missions/M-01");
-ok(g.j.prs[0].stage === "unknown" && g.j.prs[0].found === false, "prRows null is unknown", JSON.stringify(g.j.prs));
+ok(g.j.prs[0].stage === "live" && g.j.prs[0].gone === true && g.j.prs[0].found === false, "prRows null: a PR seen live before stays live (recorded), no longer followed", JSON.stringify(g.j.prs));
 prs = [{ id: "acme/api#12", open: false, merged: true, next: null, title: "Ledger", url: "u", repo: "acme/api", number: 12, envs: [{ name: "prod", on: true, production: true }] }];
 ok((await call("POST", "/api/missions/M-01/done", { evidence: { id: "d1", pr: "acme/api#12" } })).status === 200, "set evidence");
 g = await call("GET", "/api/missions/M-01");
@@ -197,7 +197,7 @@ prRows_throws: { const T = createMissionRoutes({ dataDir: rdir, session: SESSION
   const rq2 = new Request("http://127.0.0.1/api/missions/M-01", { headers: { "x-crew-session": SESSION } });
   const rs2 = await T.handle(rq2, new URL(rq2.url), { kind: "desktop" }, false);
   const j2: any = await rs2!.json();
-  ok(rs!.status === 200 && rs2!.status === 200 && j2.prs[0].stage === "unknown", "a throwing prRows never 500s", String(rs2!.status)); }
+  ok(rs!.status === 200 && rs2!.status === 200 && ["unknown", "live"].includes(j2.prs[0].stage) && j2.prs.every((p: any) => p.watch === null), "a throwing prRows never 500s (stage from the record or unknown)", String(rs2!.status)); }
 ok((await call("POST", "/api/missions/M-01/delete", {})).j.ok === true && (await call("GET", "/api/missions/M-01")).status === 404, "delete");
 
 // ---- PR tracking: PR watch's own row, read defensively ----
@@ -209,12 +209,12 @@ ok((await call("POST", "/api/missions/M-01/delete", {})).j.ok === true && (await
   const mergedView = { id: "acme/api#6", repo: "acme/api", tab: "live", mergedAt: "2026-12-01T00:00:00Z", lags: true,
     envs: [{ name: "production", on: true, production: true, pods: [{ service: "api", path: "p/api.yaml", tag: "v2-abc", on: true }, { service: "worker", path: "p/worker.yaml", tag: "v1-def", on: false }] }],
     ship: { live: true, waits: null, noProduction: false, liveAt: "t", dropAt: "t2", manual: { at: "t3" } },
-    missed: { envs: [{ env: "production", candidates: [c("worker", "needs_update"), c("pricer", "not_needed"), c("janitor", "needs_update", { at: "t" }), c("indexer", null)], unanalysed: [] }],
-      deploys: [{ pr: "acme/deploy#3", env: "production", url: "u", sets: [], candidates: [c("worker", "cannot_tell"), c("exporter", "cannot_tell")], unanalysed: [] }], diff: [] } };
+    missed: { envs: [{ env: "production", candidates: [c("worker", "needs_update"), c("scheduler", "not_needed"), c("janitor", "needs_update", { at: "t" }), c("indexer", null)], unanalysed: [] }],
+      deploys: [{ pr: "acme/deploy#3", env: "production", url: "u", sets: [], candidates: [c("worker", "cannot_tell"), c("exporter", "cannot_tell"), c("archiver", "needs_update")], unanalysed: [] }], diff: [] } };
   const mw = prWatchOf({ id: "acme/api#6", open: false, merged: true, live: true, next: null, envs: [], view: mergedView });
   ok(mw?.kind === "merged" && mw.ship?.manual?.at === "t3" && mw.envs[0].pods?.length === 2 && mw.tab === "live" && mw.lags === true, "prWatchOf: a merged row keeps the ship state, the hand mark, the pods", JSON.stringify(mw));
   ok(!JSON.stringify(mw).includes("big"), "prWatchOf: a candidate's evidence (chains, reach) is not copied to the Mission page");
-  ok(prMissed(mw).join() === "worker,indexer,exporter", "prMissed: candidates not judged not needed and not marked not needed, each service once", prMissed(mw).join());
+  ok(prMissed(mw).join() === "worker,archiver", "prMissed is PR watch's own rule (asksCaptain: needs_update and not marked not needed), partial releases and deploy PRs, each service once", prMissed(mw).join());
   ok(prMissed(w).length === 0 && prMissed(null).length === 0, "prMissed: an open row or no row has none");
   // odd shapes from PR watch never throw
   let threw = "";
@@ -240,7 +240,7 @@ ok((await call("POST", "/api/missions/M-01/delete", {})).j.ok === true && (await
   const v = (id: string, o: any) => ({ id, title: `T ${id}`, url: "u", repo: "acme/api", number: 1, envs: [], next: null, ...o });
   let rows: any = [v("acme/api#1", { open: true, merged: false, next: "approve", view: { repo: "acme/api", envs: [], next: { rule: "approvals", kind: "approve", who: ["1 more approval"] }, approvals: { readable: true, missing: [{ kind: "count", n: 1 }] } } }),
     v("acme/api#2", { open: true, merged: false, next: "fix" }), v("acme/api#3", { open: false, merged: true, live: true }),
-    v("acme/api#4", { open: false, merged: true, live: false, view: { repo: "acme/api", tab: "merged", envs: [], ship: { live: false, waits: "production" }, missed: { envs: [{ env: "production", candidates: [{ env: "production", service: "worker", verdict: null, ok: null }] }], deploys: [] } } }),
+    v("acme/api#4", { open: false, merged: true, live: false, view: { repo: "acme/api", tab: "merged", envs: [], ship: { live: false, waits: "production" }, missed: { envs: [{ env: "production", candidates: [{ env: "production", service: "worker", verdict: { verdict: "needs_update" }, ok: null }] }], deploys: [] } } }),
     v("acme/api#5", { open: true, merged: false, next: "merge" }), v("acme/api#8", { open: false, merged: true, live: true }), v("acme/api#9", { open: true, merged: false, next: "approve" })];
   const PR = createMissionRoutes({ dataDir: pdir, session: SESSION, runs: () => [], openCards: () => [], prRows: () => rows });
   const go = async (method: string, path: string, body?: unknown) => { const req = new Request("http://127.0.0.1" + path, { method, headers: { "x-crew-session": SESSION, origin: "http://127.0.0.1", ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -271,9 +271,48 @@ ok((await call("POST", "/api/missions/M-01/delete", {})).j.ok === true && (await
     ok(a.status === 200 && b.status === 200 && c.status === 200 && Array.isArray(b.j.prs), `odd PR watch rows (${JSON.stringify(bad).slice(0, 40)}) never 500`, `${a.status} ${b.status} ${c.status}`);
   }
   rows = null;
-  ok((await go("GET", "/api/missions/M-01")).j.prs.every((p: any) => p.stage === "unknown" && p.watch === null && p.missed.length === 0), "PR watch unavailable: every PR unknown, no watch data");
+  { const ps = (await go("GET", "/api/missions/M-01")).j.prs;
+    ok(ps.every((p: any) => p.watch === null && p.missed.length === 0 && (p.stage === "unknown" || (p.stage === "live" && p.gone))) && ps.filter((p: any) => p.stage === "live").map((p: any) => p.id).join() === "acme/api#3",
+      "PR watch unavailable: every PR unknown but the one seen live (recorded), no watch data", JSON.stringify(ps.map((p: any) => [p.id, p.stage]))); }
   const phone = new Request("http://127.0.0.1/api/missions/M-01", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: "done" }) });
   ok((await PR.handle(phone, new URL(phone.url), { kind: "phone" }, true))!.status === 403, "a phone cannot finish a Mission");
+}
+
+{ // a live PR PR watch no longer lists (dropped 14 days after it went live) stays live on its Mission
+  const ldir = mkdtempSync(join(tmpdir(), "crew-mlive-"));
+  const liveRow = (live: boolean, manual = false) => ({ id: "acme/api#20", title: "Ledger", url: "u", repo: "acme/api", number: 20, open: false, merged: true, live, next: null, envs: [],
+    view: { repo: "acme/api", tab: live ? "live" : "merged", envs: [], ship: { live, waits: live ? null : "production", liveAt: live ? "2026-12-01T00:00:00.000Z" : null, manual: manual ? { at: "2026-12-01T00:00:00.000Z" } : null } } });
+  let rows: any[] | null = [liveRow(true)];
+  const LR = createMissionRoutes({ dataDir: ldir, session: SESSION, runs: () => [], openCards: () => [], prRows: () => rows });
+  const go = async (method: string, path: string, body?: unknown) => { const req = new Request("http://127.0.0.1" + path, { method, headers: { "x-crew-session": SESSION, origin: "http://127.0.0.1", ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const res = (await LR.handle(req, new URL(req.url), { kind: "desktop" }, method !== "GET"))!; const t = await res.text(); bodies.push(t); return { status: res.status, j: JSON.parse(t) }; };
+  await go("POST", "/api/missions", { title: "Ledger", done: ["Ledger live"] });
+  await go("POST", "/api/missions/M-01/link", { kind: "pr", ref: "acme/api#20", on: true });
+  await go("POST", "/api/missions/M-01/done", { evidence: { id: "d1", pr: "acme/api#20" } });
+  const LS = new MissionStore(ldir);
+  await go("GET", "/api/missions"); // the overview alone, never the page
+  ok(LS.get("M-01")!.prLive?.["acme/api#20"] === "2026-12-01T00:00:00.000Z", "a read of the overview records when a linked PR went live", JSON.stringify(LS.get("M-01")!.prLive));
+  ok(LS.get("M-01")!.done[0].checked === true, "a read of the overview persists the pr-live tick too");
+  rows = []; // PR watch dropped the row
+  let o = await go("GET", "/api/missions");
+  ok(o.j.missions[0].prs.live === 1 && o.j.missions[0].prs.unknown === 0, "after the row is dropped, the overview still counts it live", JSON.stringify(o.j.missions[0].prs));
+  let pg = await go("GET", "/api/missions/M-01");
+  ok(pg.j.prs[0].stage === "live" && pg.j.prs[0].gone === true && pg.j.prs[0].found === false && pg.j.prs[0].liveAt === "2026-12-01T00:00:00.000Z" && pg.j.mission.done[0].checked === true, "the page reads it live, no longer followed by Pull requests", JSON.stringify(pg.j.prs[0]));
+  ok((await go("POST", "/api/missions/M-01", { status: "done" })).j.notLive.length === 0, "finishing: a recorded live PR is not in notLive");
+  await go("POST", "/api/missions/M-01", { status: "active" });
+  rows = null; // PR watch off: the record still says live
+  ok((await go("GET", "/api/missions/M-01")).j.prs[0].stage === "live", "PR watch off: the recorded live PR still reads live");
+  // the hand mark undone (from a Mission page, or the Pull requests page): the row is back, not live, and the record goes
+  rows = [liveRow(true, true)]; await go("GET", "/api/missions/M-01");
+  rows = [liveRow(false)];
+  pg = await go("GET", "/api/missions/M-01");
+  ok(pg.j.prs[0].stage === "rolling" && !LS.get("M-01")!.prLive?.["acme/api#20"], "a row that is no longer live clears the record (an undone hand mark)", JSON.stringify(LS.get("M-01")!.prLive));
+  rows = [];
+  ok((await go("GET", "/api/missions/M-01")).j.prs[0].stage === "unknown", "with the record cleared, a dropped row reads unknown again");
+  await go("POST", "/api/missions/M-01/link", { kind: "pr", ref: "acme/api#20", on: false });
+  ok(!LS.get("M-01")!.prLive?.["acme/api#20"], "unlinking a PR drops its record");
+  const unc = new MissionStore(ldir).update("M-01", (m) => { (m as any).prLive = { "acme/api#99": "t", bad: 5 }; });
+  ok(JSON.stringify(unc.prLive) === "{}", "a record of a PR the Mission does not link, or of another shape, is not kept", JSON.stringify(unc.prLive));
 }
 ok(!bodies.some((b) => /\bcost\b|\busd\b|price|token_?count/i.test(b)), "no cost fields in any payload");
 end();

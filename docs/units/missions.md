@@ -13,6 +13,7 @@ One file per Mission: `data/missions/<id>.json` (ids `M-01`, `M-02`, ...). It st
 - `tasks`: Task ids. `prs`: `owner/repo#N`. Both are strings of at most 200 characters, matched case-insensitively everywhere (link, page, waiting count, Unfiled).
 - `materials`: `{id, kind (link|pr|file|artifact|room), title, ref, source, addedAt}`.
 - `asks`: `{id, who, what, status (open|asked|answered|confirmed), answer, at}`.
+- `prLive`: linked PR → when it was first seen live (PR watch's live time). Kept only for a linked PR; unlinking drops it.
 
 Caps: 100 done items, 200 Tasks, 200 PRs, 500 materials, 500 asks. Writes are atomic (temp file, rename) and run under a per-Mission lock that re-reads the file inside the lock. A file of the wrong shape is skipped as corrupt, so no route trips over it.
 
@@ -24,7 +25,7 @@ Auth: a desktop read needs Studio's session, otherwise 401 `session`. Every writ
 
 | Route | Does | Answers |
 | --- | --- | --- |
-| `GET /api/missions` | summaries: title, goal, status, done count, number waiting on the captain, running Tasks, `prs` (its PRs by stage: `{total, fix, merge, review, rolling, live, closed, unknown, missed}`); plus counts of unfiled work, `prsOpen` the unfiled PRs not live | `{missions, unfiled}` |
+| `GET /api/missions` | records PRs seen live and ticks their done items (as the page does); summaries: title, goal, status, done count, number waiting on the captain, running Tasks, `prs` (its PRs by stage: `{total, fix, merge, review, rolling, live, closed, unknown, missed}`); plus counts of unfiled work, `prsOpen` the unfiled PRs not live | `{missions, unfiled}` |
 | `POST /api/missions` | create; body `{title, goal?, done?: string[], emoji?}` | 201 with the Mission |
 | `GET /api/missions/unfiled` | work no active or paused Mission claims; each PR as a Mission page shows it, the ones not live first | `{tasks, prs, cards}` |
 | `GET /api/missions/<id>` | one Mission with its Tasks, PRs (stage, PR watch's row, missed services; the captain's first), what waits on the captain, materials | the page object |
@@ -46,7 +47,11 @@ A PR's stage comes from PR watch (`prRows` in `src/server.ts`), matched by `owne
   it, as on the Pull requests page. Only a row with no verdict (an older adapter) falls back to every production env on.
 - no row (PR watch off, or Studio does not know the PR) gives `unknown`. PR watch lists only open and merged pull requests, so the adapter passes only those: a PR closed without merge has no row and reads `unknown`. (`prStage` would answer `closed` for a closed row, but no route reaches it in phase 1.)
 
-A done item with `pr-live` evidence is persisted as checked the first time its PR reads `live` (on a read of the Mission page). PR watch drops merged rows after a while, so the tick must not depend on the row still being there.
+Every read that sees a linked PR live (the overview `GET /api/missions` or the Mission page) records it in `prLive`
+and ticks a done item with `pr-live` evidence for it, under the Mission's lock. PR watch drops a live row 14 days after it
+went live, so neither may depend on the row still being there: a PR with no row and a recorded live time reads `live`
+(`gone`, "No longer followed by Pull requests"), counts as live on the overview and is not in the finish warning. A row
+that reads not live again (a hand mark undone, from a Mission page or the Pull requests page) clears the record.
 
 ## PR tracking
 
@@ -61,16 +66,17 @@ wait or a verdict.
 - **Environments**: the row's chips, drawn by `envChips`, so names, on/off/unknown and their titles (the services of a
   several-manifest environment and the "may be missed" lines) are the Pull requests page's.
 - **Marked in production by hand**: "Marked by hand" with Undo (`POST /api/prs/ship/undo`, PR watch's route; not on a phone).
-- **A service a release may have missed**: every "may be missed" candidate of the row (a partial release, or an open
-  deploy PR that leaves it behind) that the judge did not find not needed and the captain did not mark not needed
-  (`prMissed`). The row shows "A release may have missed <services>", in the warning colour, linked to `#/prs?pr=<id>`
+- **A service a release may have missed**: PR watch's own rule, `asksCaptain` in `src/pr-watch-missed.ts` (judged
+  needs_update, not marked not needed; the same rule as the row's "a service still lags" and the release brief), over
+  both kinds of candidate: a partial release and an open deploy PR that leaves the service behind (`prMissed`). The row shows "A release may have missed <services>", in the warning colour, linked to `#/prs?pr=<id>`
   where the evidence and Not needed are.
 - **Order**: on a Mission page the PRs that wait on the captain come first (a fix, a merge, a missed service; the row
   carries a bar), the rest in the order they were linked. On Unfiled the PRs not live come first.
 - **Overview**: each Mission's row lists its PRs by stage, non-zero only, the captain's first and coloured: "1 needs a
   fix · 1 ready to merge · 2 may be missed by a release · 2 in review · 1 rolling out · 1 stage unknown · 3 live". Every
-  PR live and none missed: "All PRs live". No PR: no line. At the top, "3 open PRs are in no Mission" (`prsOpen`: Unfiled
-  PRs not live) links to Unfiled.
+  PR live and none missed: "All PRs live". No PR: no line. At the top one line links to Unfiled: "3 PRs not live yet are
+  in no Mission" (`prsOpen`: Unfiled PRs not live, open or merged), with Tasks and cards waiting on the captain added only
+  when there are any ("2 Tasks and 1 card waiting on you are in no Mission").
 - **Finishing**: choosing Done while a PR is not live (any stage but live or closed; unknown counts) shows "2 PRs are not
   live yet: …" on the page with Finish anyway and Keep it going. Nothing is saved until Finish anyway; no browser dialog.
   The route stays permissive: the captain decides.
@@ -83,7 +89,7 @@ A Task, PR or open card is Unfiled when no active or paused Mission references i
 
 ## UI
 
-- Overview (`#/missions`, the home): the PRs in no Mission line, then one row per Mission with done count, its PR line, waiting count and running count; done Missions folded; an Unfiled notice when there is any; the new-Mission form.
+- Overview (`#/missions`, the home): one line for what no Mission follows (PRs not live yet, Tasks, cards), then one row per Mission with done count, its PR line, waiting count and running count; done Missions folded; the new-Mission form.
 - Mission page (`#/mission/<id>`): title, status and the "Done when" chips (each with a × that removes it); then Waiting on you (open cards of the Mission's Tasks and answered asks) first; Running (Tasks, and PRs with their stage, what they wait on, environments and missed services, and a link to Unfiled); Materials; Asks (each with a × that removes it).
 - A PR row and a PR material link to `#/prs?pr=<id>`: the Pull requests page opens the tab that holds it (open, Merged, Live), marks the row, scrolls it into view and focuses it. The tab is chosen again when the page's fresh read has the row on another tab (marked or undone from a Mission page meanwhile).
 - On a paired phone the pages read only: no new-Mission form, no add, remove, link or picker, and the chips, status and fields are locked, with a note to make changes on the Mac.
@@ -115,5 +121,6 @@ Files: `src/missions.ts`, `src/mission-routes.ts`, `public/missions.js`, `public
 ## Known limits
 
 - A PR Studio no longer knows, a PR closed without merge and a PR with watch off all read "unknown"; they are not told apart yet.
-- A live PR leaves PR watch 14 days after it went live; its Mission then reads it "unknown" (a `pr-live` done item keeps its tick).
+- A PR is recorded live only when Studio reads the Mission (overview or page) while PR watch still lists it live: one that
+  went live and was dropped within a time no one opened Studio reads "unknown".
 - Until phase 5 the sidebar may scroll at about 900 px window height.

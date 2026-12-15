@@ -890,7 +890,7 @@ export function createPrWatch(d: PrWatchDeps) {
       const st = mk ? { ...auto, live: true, waits: null } : auto, liveAt = mk ? mk.at : st.live ? s.shipped[k]?.liveAt ?? sn.at : null;
       const key = Object.keys(s.deps).find((k) => eq(k, r.id)), on = key ? s.deps[key].on : r.deps;
       const { body: _b, missed: _m, ...rest } = r, missed = missedView(r, s);
-      return { ...rest, project: projectOf(r.repo), missed, lags: !!missed?.envs.some((e) => e.candidates.some((c) => c.verdict?.verdict === "needs_update" && !c.ok)), tab: (st.live ? "live" : "merged") as "live" | "merged", unit: r.repo.split("/")[1],
+      return { ...rest, project: projectOf(r.repo), missed, lags: !!missed?.envs.some((e) => e.candidates.some(M.asksCaptain)), tab: (st.live ? "live" : "merged") as "live" | "merged", unit: r.repo.split("/")[1],
         ship: { ...st, liveAt, dropAt: liveAt ? new Date(Date.parse(liveAt) + R.LIVE_KEEP_MS).toISOString() : null, manual: mk ? { at: mk.at } : null },
         deps: on.map((id) => { const m = (sn.merged ?? []).find((x) => eq(x.id, id)); return { id, state: m ? (liveOf(m) ? "live" : "merged") : rowIdsNow().some((x) => eq(x, id)) ? "open" : "other" }; }) };
     }).filter((r) => !r.ship.dropAt || Date.parse(r.ship.dropAt) > now());
@@ -1727,8 +1727,8 @@ export function createPrWatch(d: PrWatchDeps) {
    *  the changed declaration it reaches (pinned to the merge commit) as its address */
   const missedOps = (r: ReturnType<typeof mergedRows>[number]): Rel.Op[] => { const seen = new Set<string>(), out: Rel.Op[] = [];
     for (const c of [...(r.missed?.envs ?? []).flatMap((e) => e.candidates), ...(r.missed?.deploys ?? []).flatMap((x) => x.candidates)]) {
-      const k = `${c.env}|${c.service}`.toLowerCase(); if (c.verdict?.verdict !== "needs_update" || c.ok || seen.has(k)) continue; seen.add(k);
-      const at = c.reach[0]; out.push({ kind: "missed", pr: r.id, path: at?.path ?? c.path, line: at?.line ?? null, url: at?.url ?? c.manifest, names: [c.service], quote: c.verdict.reason, heading: c.env }); }
+      const k = `${c.env}|${c.service}`.toLowerCase(); if (!M.asksCaptain(c) || seen.has(k)) continue; seen.add(k);
+      const at = c.reach[0]; out.push({ kind: "missed", pr: r.id, path: at?.path ?? c.path, line: at?.line ?? null, url: at?.url ?? c.manifest, names: [c.service], quote: c.verdict!.reason, heading: c.env }); }
     return out; };
   async function buildBrief(ids: string[]) {
     const token = tokenNow(); if (!token) throw new Error("GitHub is not connected: Studio has no token");

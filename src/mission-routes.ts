@@ -8,7 +8,7 @@
 //   POST /api/missions/<id>[/done|/link|/materials|/asks|/delete]
 // A linked task or PR that Studio no longer knows is kept and shown with found:false. There are no cost fields.
 import { hasSession } from "./csrf";
-import { MissionStore, byYouFirst, missionPending, missionSummary, notLive, prEntry, prStage, unfiled, type CardRef, type Mission, type MissionStatus, type PrRow } from "./missions";
+import { MissionStore, applyLive, byYouFirst, liveChanges, missionPending, missionSummary, notLive, prEntry, recordedLive, unfiled, type CardRef, type Mission, type MissionStatus, type PrRow } from "./missions";
 
 export type MissionDeps = { dataDir: string; session: string;
   runs: () => { id: string; title: string; status: string; workflow: string }[];
@@ -35,23 +35,25 @@ export function createMissionRoutes(d: MissionDeps) {
   const key = (s: string) => s.toLowerCase();
   const finder = (rows: ReturnType<typeof rowsNow>) => (id: string) => rows?.find((r) => key(r.id) === key(id)) ?? null;
 
+  /** what a read learns for good, written under the Mission's lock: PR watch drops a live row 14 days later, so the live
+   *  time and a pr-live tick must not depend on the row still being there. A write that fails still answers the read. */
+  const remember = (m: Mission, rowOf: (id: string) => PrRow | null): Mission => {
+    const ch = liveChanges(m, rowOf); if (!ch) return m;
+    try { return store.update(m.id, (x) => applyLive(x, liveChanges(x, rowOf) ?? ch)); }
+    catch { const copy = structuredClone(m); applyLive(copy, ch); return copy; }
+  };
   const page = (m: Mission) => {
     const runs = d.runs(), rows = rowsNow(), cards = d.openCards();
     const rowOf = finder(rows);
-    // a PR that is live ticks its done item for good: PR watch drops merged rows after a while, the tick must stay
-    const liveIds = m.done.filter((x) => !x.checked && x.evidence?.kind === "pr-live" && prStage(rowOf(x.evidence.pr)) === "live").map((x) => x.id);
-    if (liveIds.length) {
-      try { m = store.update(m.id, (x) => { for (const it of x.done) if (liveIds.includes(it.id)) it.checked = true; }); }
-      catch { m = { ...m, done: m.done.map((x) => liveIds.includes(x.id) ? { ...x, checked: true } : x) }; }
-    }
+    m = remember(m, rowOf);
     return { mission: m, pending: missionPending(m, cards),
       tasks: m.tasks.map((id) => { const r = runs.find((x) => key(x.id) === key(id)); return { id, title: r?.title ?? id, status: r?.status ?? null, found: !!r }; }),
       // the PRs that wait on the captain (a fix, a merge, a service a release may have missed) come first
-      prs: byYouFirst(m.prs.map((id) => prEntry(id, rowOf(id)))),
+      prs: byYouFirst(m.prs.map((id) => prEntry(id, rowOf(id), recordedLive(m, id)))),
       materials: m.materials };
   };
-  const unfiledNow = () => {
-    const runs = d.runs(), rows = rowsNow() ?? [], cards = d.openCards();
+  const unfiledNow = (all = rowsNow()) => {
+    const runs = d.runs(), rows = all ?? [], cards = d.openCards();
     const u = unfiled(store.list(), runs, rows.map((r) => r.id), cards);
     // each PR with its stage as a Mission page shows it; the ones not in production yet first
     const prs = rows.filter((r) => u.prs.includes(r.id)).map((r) => prEntry(r.id, r));
@@ -121,7 +123,9 @@ export function createMissionRoutes(d: MissionDeps) {
     try {
       if (!id) {
         if (!write) {
-          const missions = store.list(), runs = d.runs(), cards = d.openCards(), u = unfiledNow(), rowOf = finder(rowsNow());
+          // PR watch read once for the whole answer
+          const rows = rowsNow(), rowOf = finder(rows), runs = d.runs(), cards = d.openCards(), u = unfiledNow(rows);
+          const missions = store.list().map((m) => remember(m, rowOf));
           // prsOpen: PRs no active Mission follows that are not in production yet
           return json({ missions: missions.map((m) => missionSummary(m, cards, runs, rowOf)),
             unfiled: { tasks: u.tasks.length, prs: u.prs.length, cards: u.cards.length, prsOpen: u.prs.filter((p) => notLive(p.stage)).length } });
@@ -144,7 +148,7 @@ export function createMissionRoutes(d: MissionDeps) {
         const saved = store.update(id, (x) => edit(x, sub, b));
         // finishing is the captain's call: the write goes through, and the answer names the PRs not in production yet
         if (sub === "" && b.status === "done") { const rowOf = finder(rowsNow());
-          return json({ ...saved, notLive: saved.prs.map((p) => prEntry(p, rowOf(p))).filter((p) => notLive(p.stage)).map((p) => ({ id: p.id, title: p.title, stage: p.stage })) }); }
+          return json({ ...saved, notLive: saved.prs.map((p) => prEntry(p, rowOf(p), recordedLive(saved, p))).filter((p) => notLive(p.stage)).map((p) => ({ id: p.id, title: p.title, stage: p.stage })) }); }
         return json(saved);
       }
       catch (e: any) { if (e instanceof Bad) throw e; if (/^no such mission/.test(e.message)) return json({ error: e.message, code: "notFound" }, 404); throw new Bad(e.message); }

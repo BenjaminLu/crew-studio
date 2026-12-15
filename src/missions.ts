@@ -3,6 +3,7 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { allocate, withLock } from "./ids";
+import { asksCaptain } from "./pr-watch-missed";
 
 export type MissionStatus = "active" | "paused" | "done";
 export type DoneItem = { id: string; text: string; checked: boolean; evidence: { kind: "pr-live"; pr: string } | { kind: "link"; url: string } | null };
@@ -11,7 +12,9 @@ export type Material = { id: string; kind: MaterialKind; title: string; ref: str
 export type AskStatus = "open" | "asked" | "answered" | "confirmed";
 export type Ask = { id: string; who: string; what: string; status: AskStatus; answer: string | null; at: string };
 export type Mission = { schema: 1; id: string; title: string; goal: string; status: MissionStatus; emoji: string | null;
-  done: DoneItem[]; materials: Material[]; tasks: string[]; prs: string[]; asks: Ask[]; createdAt: string; updatedAt: string };
+  done: DoneItem[]; materials: Material[]; tasks: string[]; prs: string[]; asks: Ask[]; createdAt: string; updatedAt: string;
+  /** when each linked PR was first seen live (PR watch's live time), kept after PR watch drops the row 14 days later */
+  prLive?: Record<string, string> };
 
 const STATUSES: MissionStatus[] = ["active", "paused", "done"];
 const ID = /^[A-Za-z0-9_-]+$/;
@@ -32,6 +35,9 @@ function validate(m: Mission): Mission {
   for (const d of m.done) d.text = cap(d.text, 200);
   for (const a of m.asks) { a.who = cap(a.who, 80); a.what = cap(a.what, 400); a.answer = a.answer == null ? null : cap(a.answer, 2000); }
   for (const x of m.materials) { x.title = cap(x.title, 200); x.ref = cap(x.ref, 2000); }
+  // a live record is kept only for a PR the Mission links, as a time
+  const linked = new Set(m.prs.map((r) => r.toLowerCase())), rec = m.prLive && typeof m.prLive === "object" && !Array.isArray(m.prLive) ? m.prLive : {};
+  m.prLive = Object.fromEntries(Object.entries(rec).filter(([k, v]) => linked.has(k.toLowerCase()) && typeof v === "string" && v.length <= 40));
   return m;
 }
 
@@ -151,29 +157,56 @@ export function prWatchOf(row: PrRow | null) {
 }
 export type PrWatchView = NonNullable<ReturnType<typeof prWatchOf>>;
 
-/** The services PR watch says a release may have missed for this PR, that still ask for the captain: every "may be
- *  missed" candidate (a partial release, or an open deploy PR that leaves it behind) the judge did not find not needed
- *  and the captain did not mark not needed. */
+/** The services PR watch says a release may have missed for this PR and that still ask for the captain: PR watch's own
+ *  rule (asksCaptain: judged to need the update, not marked not needed, as its "a service still lags" and the release
+ *  brief), over a partial release and an open deploy PR that leaves a service behind. */
 export function prMissed(w: PrWatchView | null): string[] {
   if (!w || w.kind !== "merged" || !w.missed) return [];
   const all = [...w.missed.envs.flatMap((e) => e.candidates), ...w.missed.deploys.flatMap((x) => x.candidates)];
-  return [...new Set(all.filter((c) => !c.ok && c.verdict?.verdict !== "not_needed").map((c) => c.service))];
+  return [...new Set(all.filter(asksCaptain).map((c) => c.service))];
 }
 
 /** One linked PR as the Mission page and Unfiled show it. `you`: it waits on the captain (a fix, a merge, a service a
  *  release may have missed). */
-export function prEntry(id: string, row: (PrRow & { title?: string; url?: string }) | null) {
-  const stage = prStage(row), watch = prWatchOf(row), missed = prMissed(watch);
-  return { id, title: row?.title ?? id, url: row?.url ?? null, stage, found: !!row, watch, missed, you: forYou(stage) || missed.length > 0 };
+export function prEntry(id: string, row: (PrRow & { title?: string; url?: string }) | null, liveAt: string | null = null) {
+  // a PR seen live that PR watch no longer lists (it drops a live row 14 days later): still live, no longer followed
+  const gone = !row && !!liveAt, stage: PrStage = gone ? "live" : prStage(row), watch = prWatchOf(row), missed = prMissed(watch);
+  const at = gone ? liveAt : stage === "live" ? watch?.kind === "merged" ? watch.ship?.liveAt ?? null : null : null;
+  return { id, title: row?.title ?? id, url: row?.url ?? null, stage, found: !!row, gone, liveAt: at, watch, missed, you: forYou(stage) || missed.length > 0 };
+}
+/** the recorded live time of a linked PR, whatever the case of its id */
+export const recordedLive = (m: Pick<Mission, "prLive">, id: string) => { const k = Object.keys(m.prLive ?? {}).find((x) => x.toLowerCase() === id.toLowerCase()); return k ? m.prLive![k] : null; };
+
+/** What a read learns for good: each linked PR PR watch shows live gets its live time recorded; one PR watch shows not
+ *  live any more (a hand mark undone) loses its record; a pr-live done item whose PR is live is ticked. null: nothing. */
+export function liveChanges(m: Mission, rowOf: (id: string) => PrRow | null) {
+  const record: Record<string, string> = {}, clear: string[] = [];
+  for (const id of m.prs) {
+    const r = rowOf(id), had = recordedLive(m, id); if (!r) continue;
+    const e = prEntry(id, r);
+    if (e.stage === "live" && !had) record[id] = e.liveAt ?? new Date().toISOString();
+    else if (e.stage !== "live" && had) clear.push(id);
+  }
+  const liveNow = (id: string) => { const r = rowOf(id); return r ? prStage(r) === "live" : !!recordedLive(m, id) && !clear.some((c) => c.toLowerCase() === id.toLowerCase()); };
+  const tick = m.done.filter((x) => !x.checked && x.evidence?.kind === "pr-live" && liveNow(x.evidence.pr)).map((x) => x.id);
+  return Object.keys(record).length || clear.length || tick.length ? { record, clear, tick } : null;
+}
+/** apply liveChanges to a Mission (inside the store's lock: re-read, so another writer's change is kept) */
+export function applyLive(m: Mission, ch: NonNullable<ReturnType<typeof liveChanges>>) {
+  const rec = { ...(m.prLive ?? {}) };
+  for (const id of ch.clear) for (const k of Object.keys(rec)) if (k.toLowerCase() === id.toLowerCase()) delete rec[k];
+  for (const [id, at] of Object.entries(ch.record)) if (!Object.keys(rec).some((k) => k.toLowerCase() === id.toLowerCase())) rec[id] = at;
+  m.prLive = rec;
+  for (const it of m.done) if (ch.tick.includes(it.id)) it.checked = true;
 }
 /** the captain's PRs first (stable otherwise), then the rest in the order given */
 export const byYouFirst = <T extends { you: boolean }>(xs: T[]) => [...xs.filter((x) => x.you), ...xs.filter((x) => !x.you)];
 
 export type PrCounts = { total: number; fix: number; merge: number; review: number; rolling: number; live: number; closed: number; unknown: number; missed: number };
 /** A Mission's PRs by stage, and how many carry a service a release may have missed (the overview's PR line). */
-export function prCounts(refs: string[], rowOf: (id: string) => PrRow | null): PrCounts {
+export function prCounts(refs: string[], rowOf: (id: string) => PrRow | null, live: Pick<Mission, "prLive"> = {}): PrCounts {
   const c: PrCounts = { total: refs.length, fix: 0, merge: 0, review: 0, rolling: 0, live: 0, closed: 0, unknown: 0, missed: 0 };
-  for (const id of refs) { const r = rowOf(id); c[prStage(r)]++; if (prMissed(prWatchOf(r)).length) c.missed++; }
+  for (const id of refs) { const e = prEntry(id, rowOf(id), recordedLive(live, id)); c[e.stage]++; if (e.missed.length) c.missed++; }
   return c;
 }
 
@@ -194,7 +227,7 @@ export function missionSummary(m: Mission, openCards: CardRef[], runs: { id: str
     done: { checked: m.done.filter((d) => d.checked).length, total: m.done.length },
     pending: p.cards.length + p.answers.length,
     running: runs.filter((r) => has(ids(m.tasks), r.id) && r.status === "running").length,
-    prs: prCounts(m.prs, rowOf) };
+    prs: prCounts(m.prs, rowOf, m) };
 }
 
 /** Work that belongs to no active or paused Mission (a done Mission no longer claims its work). */

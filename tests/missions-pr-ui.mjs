@@ -67,9 +67,13 @@ async function prPage(p, base, id) {
       waits: (await openRow.locator('.pw-next small').first().innerText()).trim(), chips: await chips(openRow), manual: false, missed: [] };
   }
   const row = p.locator(`[data-prs-merged="${id}"]`), live = (await row.getAttribute('data-ship')) === 'live';
-  const missed = await row.locator('[data-prs-missed]').evaluateAll((es) => es.filter((e) => !e.querySelector('[data-prs-verdict="not_needed"]') && !e.querySelector('[data-prs-missed-ok]')).map((e) => e.dataset.prsMissed));
+  // what the page says on each "may be missed" line: its verdict badge reads "needs update" and it is not "marked not needed"
+  const missed = await row.locator('[data-prs-missed]').evaluateAll((es) => es.filter((e) => (e.querySelector('[data-prs-verdict]')?.textContent || '').trim() === 'needs update' && !/marked not needed/.test(e.textContent)).map((e) => e.dataset.prsMissed));
+  const envLines = await row.locator('[data-prs-missed]:not([data-prs-missed-deploy])').evaluateAll((es) => es.filter((e) => (e.querySelector('[data-prs-verdict]')?.textContent || '').trim() === 'needs update' && !/marked not needed/.test(e.textContent)).length);
+  // the row's own "a service still lags" badge agrees with the partial-release lines read above
+  const lagsAgree = (await row.locator(`[data-prs-lags="${id}"]`).count() === 1) === envLines > 0;
   return { open: false, stage: live ? 'live' : 'rolling', next: (await row.locator('[data-prs-ship-next]').innerText()).trim(), waits: (await row.locator('.pw-next small').first().innerText()).trim(),
-    chips: await chips(row), manual: await row.locator(`[data-prs-manual="${id}"]`).count() === 1, missed: [...new Set(missed)] };
+    chips: await chips(row), manual: await row.locator(`[data-prs-manual="${id}"]`).count() === 1, missed: [...new Set(missed)], lagsAgree };
 }
 /** The same PR on its Mission page. */
 async function missionRow(p, base, mid, id) {
@@ -94,6 +98,7 @@ async function same(p, base, mid, id, label) {
   ok(J(got.chips) === J(want.chips), `${label}: the environment chips match (names, on, titles)`, J({ want: want.chips, got: got.chips }));
   ok(got.manual === want.manual, `${label}: the hand mark ${want.manual ? 'shows' : 'is absent'} on both`, J({ want: want.manual, got: got.manual }));
   ok(J([...got.missed].sort()) === J([...want.missed].sort()) && (!want.missed.length || got.missedHref === `#/prs?pr=${encodeURIComponent(id)}`), `${label}: the "may be missed" services match (${want.missed.join(', ') || 'none'})`, J({ want: want.missed, got: got.missed, href: got.missedHref }));
+  if (!want.open) ok(want.lagsAgree, `${label}: on the Pull requests page, "a service still lags" agrees with the needs-update lines read`);
   ok(got.you === (want.stage === 'fix' || want.stage === 'merge' || want.missed.length > 0), `${label}: marked as waiting on the captain only for a fix, a merge or a missed service`);
   return want;
 }
@@ -139,9 +144,9 @@ try {
     // PRs in no Mission: the open rows and the merged not live ones the Mission does not hold
     const all = (await api('/api/prs')).body, linked = [12, 13, 19, 21, 22, 23].map(ID);
     const orphans = [...all.rows.map((r) => r.id), ...all.merged.filter((r) => r.tab !== 'live').map((r) => r.id)].filter((x) => !linked.includes(x)).length;
-    const orphanLine = p.locator('[data-prs-orphan]');
-    ok(orphans > 0 && (await orphanLine.getAttribute('data-prs-orphan')) === String(orphans) && (await orphanLine.innerText()).includes(`${orphans} open PRs are in no Mission`) && (await orphanLine.getAttribute('href')) === '#/unfiled',
-      `A: the overview's top line counts the ${orphans} PRs not live in no Mission, linked to Unfiled`, J({ orphans, text: await orphanLine.innerText().catch(() => '') }));
+    const orphanLine = p.locator('[data-unfiled-notice]');
+    ok(orphans > 0 && (await orphanLine.getAttribute('data-unfiled-prs')) === String(orphans) && flat(await orphanLine.innerText()) === `${orphans} PRs not live yet are in no Mission` && (await orphanLine.getAttribute('href')) === '#/unfiled' && await p.locator('[data-unfiled-notice]').count() === 1,
+      `A: one line at the top: "${orphans} PRs not live yet are in no Mission" (merged ones not live counted), linked to Unfiled`, J({ orphans, text: await orphanLine.innerText().catch(() => '') }));
     ok(!COST.test(await ownText(p)), 'A: no cost words on the overview', (await ownText(p)).match(COST)?.[0]);
     await snap(p, 'pr-overview-1440-light.png');
     // Unfiled: each PR with its stage track, the ones not live first
@@ -152,6 +157,18 @@ try {
     { const u0 = (await api('/api/missions/unfiled')).body.prs[0]; const w = await prPage(p, base, u0.id), g = await (async () => { await p.goto(`${base}/#/unfiled`); await p.waitForSelector(`[data-unfiled-pr="${u0.id}"]`); return (await p.locator(`[data-unfiled-pr="${u0.id}"] .ms-stage-w`).innerText()).trim(); })();
       ok(g === STAGE_EN[w.stage], `A: an Unfiled PR reads the stage the Pull requests page shows (${u0.id}: ${g})`, J({ g, w: w.stage })); }
     await snap(p, 'pr-unfiled-1440-light.png');
+
+    // a deep link, then the captain moves to another tab: the next read (the poll, a refresh) never pulls them back
+    { await p.goto(`${base}/#/prs?pr=${encodeURIComponent(ID(21))}`); await p.waitForSelector(`[data-prs-merged="${ID(21)}"][data-prs-target]`);
+      await p.waitForFunction(() => !document.querySelector('[data-prs-page][data-loading]') && window.crewPrs?.state && !window.crewPrs.state.busy);
+      await p.click('[data-prs-tab="all"]'); await p.waitForSelector('[data-prs-tab="all"][aria-pressed="true"]');
+      await p.locator(`[data-prs-row="${ID(12)}"]`).focus();
+      const where = () => p.evaluate(() => ({ tab: document.querySelector('[data-prs-tab][aria-pressed="true"]')?.dataset.prsTab, y: Math.round((document.querySelector('#main')?.scrollTop ?? 0) + scrollY), focus: document.activeElement?.dataset?.prsRow ?? document.activeElement?.tagName }));
+      const before = await where();
+      await p.evaluate(() => window.crewPrs.reload()); await p.waitForTimeout(300);
+      await p.evaluate(() => fetch('/api/prs/refresh', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(() => window.crewPrs.reload())); await p.waitForTimeout(500);
+      const after = await where();
+      ok(before.tab === 'all' && J(after) === J(before), 'Pull requests: after a deep link the captain\'s own tab, scroll and focus survive the next reads', J({ before, after })); }
 
     // the hand mark's Undo from the Mission page: back to Merged, not live, on both pages
     await p.goto(`${base}/#/mission/${mid}`); await p.waitForSelector(`[data-pr-undo-live="${ID(22)}"]`);
@@ -176,8 +193,8 @@ try {
     await p.click('[data-finish-anyway]'); const res = await (await sent).json();
     ok(res.status === 'done' && J(res.notLive.map((x) => x.id).sort()) === J([...notLive].sort()), 'A: Finish anyway saves done; the answer names the PRs not live', J(res.notLive));
     ok(dialogs.length === 0, 'A: no confirm or alert dialog', J(dialogs));
-    await p.goto(`${base}/#/missions`); await p.waitForSelector('[data-prs-orphan]');
-    ok((await p.locator('[data-prs-orphan]').getAttribute('data-prs-orphan')) === String(orphans + notLive.length), 'A: a done Mission\'s PRs not live count as in no Mission again', await p.locator('[data-prs-orphan]').innerText());
+    await p.goto(`${base}/#/missions`); await p.waitForSelector('[data-unfiled-notice]');
+    ok((await p.locator('[data-unfiled-notice]').getAttribute('data-unfiled-prs')) === String(orphans + notLive.length), 'A: a done Mission\'s PRs not live count as in no Mission again', await p.locator('[data-unfiled-notice]').innerText());
     await ctx.close();
 
     // Chinese and a phone width: the PR words convert, nothing spills sideways
@@ -185,9 +202,9 @@ try {
       const o = await A.open(width, theme, lang); const m2 = (await api('/api/missions', { title: `Look ${lang} ${width}` })).body;
       for (const n of [12, 19, 21, 23]) await api(`/api/missions/${m2.id}/link`, { kind: 'pr', ref: ID(n), on: true });
       await o.p.goto(`${base}/#/missions`); await o.p.waitForSelector(`[data-mission-row="${m2.id}"] [data-pr-line]`); await o.p.waitForTimeout(300);
-      const line = flat(await o.p.locator(`[data-mission-row="${m2.id}"] [data-pr-line]`).innerText()), top = flat(await o.p.locator('[data-prs-orphan]').innerText());
-      if (lang === 'zh-TW') ok(/1 待修正/.test(line) && /1 可合併/.test(line) && /1 部署中/.test(line) && /個未上線的 PR 沒有歸到任何任務目標/.test(top), 'zh-TW: the PR line and the top line read in Traditional Chinese', `${line} | ${top}`);
-      if (lang === 'zh-CN') ok(/1 待修正/.test(line) && /1 可合并/.test(line) && /1 部署中/.test(line) && /个未上线的 PR 没有归到任何任务目标/.test(top) && !/[個線歸務標併]/.test(`${line}${top}`), 'zh-CN: the PR line and the top line convert to Simplified Chinese', `${line} | ${top}`);
+      const line = flat(await o.p.locator(`[data-mission-row="${m2.id}"] [data-pr-line]`).innerText()), top = flat(await o.p.locator('[data-unfiled-notice]').innerText());
+      if (lang === 'zh-TW') ok(/1 待修正/.test(line) && /1 可合併/.test(line) && /1 部署中/.test(line) && /^\d+ 個還沒上線的 PR 沒有歸到任何任務目標$/.test(top), 'zh-TW: the PR line and the top line read in Traditional Chinese', `${line} | ${top}`);
+      if (lang === 'zh-CN') ok(/1 待修正/.test(line) && /1 可合并/.test(line) && /1 部署中/.test(line) && /^\d+ 个还没上线的 PR 没有归到任何任务目标$/.test(top) && !/[個線歸務標併]/.test(`${line}${top}`), 'zh-CN: the PR line and the top line convert to Simplified Chinese', `${line} | ${top}`);
       ok(await o.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll on the overview at ${width} ${theme} ${lang}`);
       ok(!COST.test(await ownText(o.p)), `no cost words on the overview at ${width} ${theme} ${lang}`);
       await o.p.goto(`${base}/#/mission/${m2.id}`); await o.p.waitForSelector(`[data-mission-page="${m2.id}"]:not([data-loading]) [data-pr-row]`); await o.p.waitForTimeout(300);
@@ -207,6 +224,20 @@ try {
       const o = await A.open(390, 'light'); await o.ctx.route(/\/api\/remote\/me$/, (r) => r.fulfill({ json: { kind: 'phone', device: { name: 'test phone' }, allowDrive: false } }));
       await o.p.goto(`${base}/#/mission/${m3.id}`); await o.p.waitForSelector(`[data-pr-manual="${ID(22)}"]`); await o.p.waitForSelector('[data-mission-readonly]');
       ok(await o.p.locator('[data-pr-undo-live]').count() === 0, 'phone: the hand mark shows without its Undo'); await o.ctx.close(); }
+    // a live PR PR watch stops listing (it drops a live row 14 days later; here: taken off the list) stays live on its Mission
+    { const m4 = (await api('/api/missions', { title: 'Kept live', done: ['Quote fix live'] })).body; await api(`/api/missions/${m4.id}/link`, { kind: 'pr', ref: ID(23), on: true });
+      await api(`/api/missions/${m4.id}/done`, { evidence: { id: 'd1', pr: ID(23) } });
+      const o = await A.open(); await o.p.goto(`${base}/#/missions`); await o.p.waitForSelector(`[data-mission-row="${m4.id}"] [data-pr-count="all-live"]`);
+      ok((await api('/api/prs/unwatch', { pr: ID(23) })).status === 200, 'A: #23 taken off PR watch\'s list');
+      await o.p.goto(`${base}/#/missions`); await o.p.evaluate(() => window.crewMissions.reload()); await o.p.waitForTimeout(800);
+      ok(await o.p.locator(`[data-mission-row="${m4.id}"] [data-pr-count="all-live"]`).count() === 1, 'A: the overview still says All PRs live after PR watch drops the row');
+      await o.p.goto(`${base}/#/mission/${m4.id}`); await o.p.waitForSelector(`[data-pr-row="${ID(23)}"] [data-pr-gone]`);
+      ok((await o.p.locator(`[data-pr-row="${ID(23)}"]`).getAttribute('data-stage')) === 'live' && /No longer followed by Pull requests/.test(await o.p.locator(`[data-pr-row="${ID(23)}"] [data-pr-gone]`).innerText())
+        && await o.p.locator('[data-done-chip="d1"].on').count() === 1, 'A: the Mission page reads it Live, no longer followed by Pull requests, its done item ticked');
+      await snap(o.p, 'pr-mission-gone-1440-light.png', { fullPage: true });
+      await o.p.selectOption('[data-mission-status]', 'done'); await o.p.waitForTimeout(400);
+      ok(await o.p.locator('[data-finish-warn]').count() === 0 && (await api(`/api/missions/${m4.id}`)).body.mission.status === 'done', 'A: finishing asks nothing: the dropped PR is live');
+      await o.ctx.close(); }
     await A.browser.close();
   }
 

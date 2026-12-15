@@ -97,17 +97,17 @@ function sideRow(m) {
 function openNew() { MS.focusNew = true; if (S.route?.name === "missions") { release(); own(); refocus("[data-mission-new] input"); } else location.hash = "#/missions"; }
 
 // ---------- the overview ----------
-/** PRs no active Mission follows that are not in production yet: one line at the top, to Unfiled */
-function orphanPrs() {
-  const n = MS.list?.unfiled?.prsOpen || 0; if (!n) return null;
-  return h("a", { class: "ms-unfiled ms-orphan", href: "#/unfiled", "data-prs-orphan": String(n) }, icon("pr", "ic sm"),
-    h("span", {}, T(n === 1 ? "1 open PR is in no Mission" : `${n} open PRs are in no Mission`, `${n} 個未上線的 PR 沒有歸到任何任務目標`)), icon("chev", "ic sm"));
-}
+/** what no active Mission follows, in one line at the top, to Unfiled: the PRs not live yet first, then Tasks and cards
+ *  waiting on the captain, each only when there is any (a PR already live needs no following) */
 function unfiledNotice() {
-  const u = MS.list?.unfiled; if (!u || !(u.tasks + u.prs + u.cards)) return null;
-  const en = `Unfiled: ${u.tasks} ${u.tasks === 1 ? "Task" : "Tasks"}, ${u.prs} ${u.prs === 1 ? "PR" : "PRs"} — add them to a Mission`;
-  return h("a", { class: "ms-unfiled", href: "#/unfiled", "data-unfiled-notice": "1", "data-unfiled-tasks": String(u.tasks), "data-unfiled-prs": String(u.prs) },
-    icon("inbox", "ic sm"), h("span", {}, T(en, `未歸檔：${u.tasks} 個任務、${u.prs} 個 PR — 把它們加到任務目標`)), icon("chev", "ic sm"));
+  const u = MS.list?.unfiled; if (!u) return null;
+  const prs = u.prsOpen || 0, tasks = u.tasks || 0, cards = u.cards || 0; if (!(prs + tasks + cards)) return null;
+  const en = [prs ? (prs === 1 ? "1 PR not live yet" : `${prs} PRs not live yet`) : null, tasks ? (tasks === 1 ? "1 Task" : `${tasks} Tasks`) : null, cards ? (cards === 1 ? "1 card waiting on you" : `${cards} cards waiting on you`) : null].filter(Boolean);
+  const tw = [prs ? `${prs} 個還沒上線的 PR` : null, tasks ? `${tasks} 個任務` : null, cards ? `${cards} 張等你處理的卡片` : null].filter(Boolean);
+  const one = en.length === 1 && (prs === 1 || tasks === 1 || cards === 1);
+  const enLine = `${en.length > 1 ? `${en.slice(0, -1).join(", ")} and ${en.at(-1)}` : en[0]} ${one ? "is" : "are"} in no Mission`;
+  return h("a", { class: "ms-unfiled", href: "#/unfiled", "data-unfiled-notice": "1", "data-unfiled-prs": String(prs), "data-unfiled-tasks": String(tasks), "data-unfiled-cards": String(cards) },
+    icon(prs ? "pr" : "inbox", "ic sm"), h("span", {}, T(enLine, `${tw.join("、")}${/[A-Za-z0-9]$/.test(tw.at(-1)) ? " " : ""}沒有歸到任何任務目標`)), icon("chev", "ic sm"));
 }
 function newForm(first) {
   if (ro()) return first ? h("div", { class: "card ms-first" }, h("span", { class: "ms-first-ic" }, icon("flag")), h("h2", {}, T("No Mission yet", "還沒有任務目標")), roNote()) : null;
@@ -165,7 +165,7 @@ function viewOverview() {
   // Studio opens here, so the first-run Firstmate welcome (public/takeover.js) greets the captain above the Missions too;
   // it is null once Firstmate is attached. takeover.js redraws only the Board when its state moves: welcomeWatch follows it here
   MS.welcomeSig = welcomeSig();
-  return h("div", { class: "page ms-page", "data-missions": "1" }, window.crewFirstmateWelcome?.() || null, head, orphanPrs(), unfiledNotice(),
+  return h("div", { class: "page ms-page", "data-missions": "1" }, window.crewFirstmateWelcome?.() || null, head, unfiledNotice(),
     !all.length ? newForm(true) : h("div", { class: "ms-grid" }, live.map((m) => missionCard(m, anim)), newForm(false)),
     done.length ? h("details", { class: "ms-done", "data-missions-done": "1" }, h("summary", {}, T(`Done (${done.length})`, `已完成（${done.length}）`)), h("div", { class: "ms-grid" }, done.map((m) => missionCard(m, () => null)))) : null);
 }
@@ -269,7 +269,9 @@ function prRowView(p, tail, missionId, attrs = {}) {
       onclick: async () => { release(); try { await postJ("/api/prs/ship/undo", { pr: p.id }); } catch (e) { MS.errs.set(missionId ? `${missionId}:running` : "unfiled", e.message); } await after(missionId); } }, T("Undo", "撤銷"))) : null;
   const missed = p.missed?.length ? h("a", { class: "ms-missed", href, "data-pr-missed": p.missed.join(",") }, icon("alert", "ic sm"),
     T(`A release may have missed ${p.missed.join(", ")} — see it on Pull requests`, `release 可能漏掉 ${p.missed.join("、")} — 到 Pull requests 看`)) : null;
-  const sub = prWaits(p), extra = sub || chips || manual || missed;
+  // seen live, then dropped by PR watch (14 days after it went live): still live, no longer followed there
+  const gone = p.gone ? h("span", { class: "ms-gone faint", "data-pr-gone": p.id, title: p.liveAt ? new Date(p.liveAt).toLocaleString() : "" }, T("No longer followed by Pull requests", "Pull requests 已不再追蹤")) : null;
+  const sub = prWaits(p) || gone, extra = sub || chips || manual || missed;
   return h("div", { class: `ms-row ms-pr${p.you ? " you" : ""}`, "data-pr-row": p.id, "data-stage": p.stage, ...attrs }, icon("pr", "ic sm"),
     h("a", { class: "ms-row-main", href }, h("span", { class: "ms-row-t" }, p.title), p.title !== p.id ? h("code", { class: "ms-id" }, p.id) : null),
     h("span", { class: "ms-stage" }, track(p.stage), h("span", { class: `ms-stage-w s-${p.stage}` }, W(STAGE_WORD[p.stage]))), tail,

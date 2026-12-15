@@ -128,7 +128,7 @@ a.ms-row-main:hover .ms-row-t{text-decoration:underline}
 .ms-page .d.pulse{animation-iteration-count:3}
 .ms-track i.done.at{background:var(--ok);color:var(--ok)}
 .ms-stage-w{font-size:12px;color:var(--text-2);min-width:96px;white-space:nowrap}
-.ms-stage-w.s-fix{color:var(--warn)}.ms-stage-w.s-live{color:var(--ok);font-weight:600}.ms-stage-w.s-unknown,.ms-stage-w.s-closed{color:var(--text-3)}
+.ms-stage-w.s-fix{color:var(--bad)}.ms-stage-w.s-live{color:var(--ok);font-weight:600}.ms-stage-w.s-unknown,.ms-stage-w.s-closed{color:var(--text-3)}
 .ms-stage-w.s-merge{color:var(--ok)}
 /* a PR row: what it waits on, its environments (the Pull requests page's chips) and the hand mark on a second line; a
    service a release may have missed in the warning colour; one that waits on the captain carries a bar */
@@ -154,7 +154,6 @@ a.ms-missed:hover{box-shadow:inset 0 0 0 1px var(--warn)}
 .ms-finish-l{margin:0;padding-left:22px;display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
 .ms-finish-l a{color:inherit}
 .ms-finish-a{display:flex;gap:8px;flex-wrap:wrap}
-.ms-orphan{margin-bottom:-4px}
 .ms-empty-row{padding:12px 8px;font-size:13px;color:var(--text-2)}
 .ms-foot{display:grid;gap:8px;padding:10px 8px 8px}
 .ms-inline{display:flex;gap:8px;min-width:0}

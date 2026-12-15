@@ -98,14 +98,16 @@ function deepLink() {
   PW.deep = location.hash; PW.target = k;
   if (open && PW.tab !== "all" && PW.tab !== open.next.kind) PW.tab = "all";
   if (ship) PW.tab = ship.tab;
+  PW.deepTab = PW.tab;
   render();
   const el = document.querySelector(open ? `[data-prs-row="${CSS.escape(open.id)}"]` : `[data-prs-merged="${CSS.escape(ship.id)}"]`);
   if (el) { el.scrollIntoView({ block: "center" }); el.focus({ preventScroll: true }); }
 }
 // a deep link first resolves against the list kept from an earlier visit; a fresh read that has the row on another tab
-// (marked or undone elsewhere, such as from a Mission page) resolves it again, so the row is shown, not a tab without it
+// (marked or undone elsewhere, such as from a Mission page) resolves it again, so the row is shown, not a tab without it.
+// Only while the captain is still on the tab the link chose: a tab they picked themselves is never taken from them.
 function retarget() {
-  if (!PW.target || !PW.data) return;
+  if (!PW.target || !PW.data || PW.tab !== PW.deepTab) return;
   const same = (r) => String(r.id).toLowerCase() === PW.target, open = (PW.data.rows || []).some(same), ship = (PW.data.merged || []).find((r) => same(r) && isShip(r.tab));
   if ((ship && PW.tab !== ship.tab) || (open && isShip(PW.tab))) PW.deep = null;
 }
@@ -122,7 +124,9 @@ async function act(u, b, done) {
   try { PW.data = await postJ(u, b); setCount(PW.data.count); if (done) flash(done); } catch (e) { flash(e.message); }
   redraw();
 }
-const enter = () => { const on = S.route?.name === "prs"; if (on && !PW.onPage) { PW.onPage = true; load().then(refresh); } else if (!on) { PW.onPage = false; PW.deep = PW.target = null; closeMenu?.(); } else if (on && PW.deep !== location.hash) { PW.target = null; deepLink(); } }; // leaving the page closes an open actions menu (it would float over the next page and hold redraws back)
+// a tab the captain picks ends a deep link's hold on the page: its row is no longer marked or followed to its tab
+const pickTab = (k) => { PW.tab = k; PW.target = PW.deepTab = null; render(); };
+const enter = () => { const on = S.route?.name === "prs"; if (on && !PW.onPage) { PW.onPage = true; load().then(refresh); } else if (!on) { PW.onPage = false; PW.deep = PW.target = PW.deepTab = null; closeMenu?.(); } else if (on && PW.deep !== location.hash) { PW.target = null; deepLink(); } }; // leaving the page closes an open actions menu (it would float over the next page and hold redraws back)
 addEventListener("hashchange", () => setTimeout(enter, 0)); setTimeout(enter, 0);
 fetch("/api/prs/count").then((r) => (r.ok ? r.json() : null)).then((j) => j && setCount(j.count)).catch(() => {});
 window.liveListen?.("prs", (m) => { let d = {}; try { d = JSON.parse(m.data); } catch {} if (typeof d.count === "number") setCount(d.count); if (S.route?.name === "prs" && !d.refreshing) load(); });
@@ -149,9 +153,9 @@ function view() {
       watchCard(d),
       proposalCard(d),
       h("div", { class: "tb-tabs pw-tabs", role: "group", "aria-label": T("Filter by next step", "依下一步篩選") }, TABS.map(([k, en, tw]) =>
-        h("button", { class: "tb-tab", "aria-pressed": String(PW.tab === k), "data-prs-tab": k, onclick: () => { PW.tab = k; render(); } }, T(en, tw), h("span", { class: "tb-count num" }, String(k === "all" ? rows.length : counts[k] || 0)))),
+        h("button", { class: "tb-tab", "aria-pressed": String(PW.tab === k), "data-prs-tab": k, onclick: () => pickTab(k) }, T(en, tw), h("span", { class: "tb-count num" }, String(k === "all" ? rows.length : counts[k] || 0)))),
         h("span", { class: "pw-sep", "aria-hidden": "true" }),
-        SHIP_TABS.map(([k, en, tw]) => h("button", { class: "tb-tab", "aria-pressed": String(PW.tab === k), "data-prs-tab": k, onclick: () => { PW.tab = k; render(); } }, T(en, tw),
+        SHIP_TABS.map(([k, en, tw]) => h("button", { class: "tb-tab", "aria-pressed": String(PW.tab === k), "data-prs-tab": k, onclick: () => pickTab(k) }, T(en, tw),
           h("span", { class: "tb-count num" }, String((d.merged || []).filter((r) => r.tab === k).length)), h("span", { class: "pw-new" }, T("new", "新"))))),
       isShip(PW.tab) ? shipTable(d) : h("div", { class: "card pw-tbl", role: "table", "aria-label": T("Pull requests", "Pull requests"), "data-prs-table": "" },
         h("div", { class: "pw-row h", role: "row" }, ...["", "#", T("Pull request", "Pull request"), T("Next step · waits on", "下一步 · 等誰"), T("Missing", "還缺"), T("CI", "CI"), T("Depends on", "依賴"), T("Test evidence", "測試證據"), T("Environments", "環境"), T("Reviews", "Reviews"), T("Issues", "Issue"), T("Group", "組")].map((t) => h("span", { role: "columnheader" }, t))),
