@@ -196,6 +196,15 @@ try {
   const R2 = install(), h = R2.facts(A.id)!;
   ok(JSON.stringify(h) === JSON.stringify(RR.facts(A.id)) && R2.qa(A.id, 10).length === 2 && R2.explain.view(r2).first?.skill === "slides" && JSON.stringify(record("doc", A.id).start) === JSON.stringify(S1), "after a restart the facts, the questions and the start are the same", JSON.stringify(h));
 
+  // ---------- a room's file Studio cannot read is never written over: an open says so ----------
+  { const kinds: [string, string, (r: any) => Promise<any>][] = [["doc", A.id, (r) => r.openDoc({ name: "README.md", base64: b64("# A, a third time") }, "captain", { identity: idA })], ["dir", D.id, (r) => r.openDir(dirUrl)], ["pr", P.id, (r) => r.openPr(PULL.html_url)]];
+    for (const [kind, id, open] of kinds) { const f = join(H.data, "review-room", kind, `${id}.json`), good = readFileSync(f);
+      for (const bad of ['{"schema":1,"turns":[', "null", "[]", ""]) { writeFileSync(f, bad); const R = install(), tries: any[] = [];
+        for (const go of [() => open(R), async () => R.view(id, true), async () => R.archive(id, true), async () => R.setTutor(id, null, "captain")]) tries.push(await refused(go));
+        const heads = kind === "doc" ? readdirSync(join(docs, `${id}-heads`)).length : 2;
+        ok(tries.every((e) => e?.code === "damaged" && / \/ .*[\u4e00-\u9fff]/.test(e.message) && !e.message.includes(tmp)) && readFileSync(f, "utf8") === bad && heads === 2, `${kind}: a room file that reads ${JSON.stringify(bad).slice(0, 14)}: refused with its reason, and left byte for byte`, JSON.stringify([tries.map((e) => [e?.code, e?.message]), readFileSync(f, "utf8").slice(0, 80), heads])); }
+      writeFileSync(f, good); } }
+
   // ---------- integrity holds for a room by identity ----------
   writeFileSync(join(docs, `${B.id}-heads`, sha("# B, revised"), "text.md"), "# changed on disk\n"); script.push(baton("never")); const rt = await pageIn(B.id);
   ok(rt?.status === "failed" && /changed on disk since it was uploaded/.test(String(rt.error ?? "")), "a file changed on disk since it was opened fails the run", JSON.stringify(rt && [rt.status, rt.error]));
@@ -229,6 +238,11 @@ try {
       const other = await mat("file", fileA, "same file", two); ok((await open(other, {}, two)).json.room === x.json.room, "the same file in another Mission is the same room");
       { const bytes = readFileSync(missionFile, "utf8"); await open(m1); ok(readFileSync(missionFile, "utf8") === bytes, "a later click does not write the Mission again"); }
       ok((await row(m1)).facts.id === x.json.room && (await row(m1)).newer === false && (await row(m3)).facts === null, "a row carries its room's facts; none without a room");
+
+      { // its room's file damaged: the row says so, and the file stays
+        const f2 = join(docs, `${(await open(m2)).json.room}.json`), good = readFileSync(f2); writeFileSync(f2, "{broken"); const R3: any = createMissionRoutes({ ...deps, rooms: () => fresh3 } as any), fresh3 = install();
+        const u = `/api/missions/${mid}/materials/${m2}/room`, req = new Request(`http://127.0.0.1${u}`, { method: "POST", headers: { "content-type": "application/json", "x-crew-session": SESSION }, body: "{}" }), r = await R3.handle(req, new URL(req.url), { kind: "desktop" }, true), j: any = await r.json();
+        ok(r.status === 400 && j.code === "damaged" && /cannot be read/.test(j.error) && readFileSync(f2, "utf8") === "{broken", "a material whose room's file is damaged: why, and nothing is written over it", JSON.stringify([r.status, j])); writeFileSync(f2, good); }
 
       // ---- Got it ----
       const un = `/api/missions/rooms/${x.json.room}/understood`;

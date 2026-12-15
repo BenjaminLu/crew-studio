@@ -207,8 +207,11 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   // one object per room in memory: a turn's tools and a background illustration change the same room, never two copies
   const cache = new Map<string, Room>();
   // read from disk only once per process: an illustration still pending there had its job in a Studio that stopped
-  const load = (k: Key): Room | null => { const had = cache.get(k.file); if (had) return had; try { const r: Room = JSON.parse(readFileSync(k.file, "utf8"));
+  const load = (k: Key): Room | null => { const had = cache.get(k.file); if (had) return had; try { const r: Room = JSON.parse(readFileSync(k.file, "utf8")); if (!r || typeof r !== "object" || Array.isArray(r)) return null;
     cache.set(k.file, r); return r; } catch { return null; } };
+  /** the room as kept, for what may save it anew: a file that is there but cannot be read is no missing room. It is refused and
+   *  stays byte for byte as it was, never written over by an empty one */
+  const keptRoom = (k: Key): Room | null => { const r = load(k); if (!r && existsSync(k.file)) throw refuse(`This room's file cannot be read (${k.id}.json in Studio's review-room data), so Studio leaves it as it is. Restore it from a backup, or move it away to start the room anew / 這間審查室的檔案讀不出來（Studio 資料夾裡 review-room 的 ${k.id}.json），Studio 沒有動它。請從備份還原，或把它移走再重新開啟`, "damaged"); return r; };
   /** the review room's own settings (Studio-wide): its default tutor (tutor: {provider, model}, picked by the captain; null:
    *  Automatic, Studio picks the most independent model it can run). An older file's autoTeach is no longer read. */
   const settingsFile = () => join(o.dataDir, "review-room-settings.json");
@@ -440,7 +443,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   const fresh = (k: Key, s: { run: any; head: string; base: string }): Room => ({ schema: 1, run: s.run?.id ?? "", card: k.id, node: k.node ?? "", head: s.head, base: s.base, turns: [], board: [], sources: [], check: { questions: [] },
     ...(k.kind === "merge" ? {} : { subject: subjectRecord(k, s, null), seen: { head: s.head, at: new Date().toISOString() }, heads: [{ head: s.head, base: s.base, at: new Date().toISOString() }] }) });
   async function ensureHost(k: Key, by: string) {
-    const room0 = load(k)!, free = k.kind === "dir" || k.kind === "doc", project = free ? null : room0.subject?.project ?? null;
+    const room0 = keptRoom(k)!, free = k.kind === "dir" || k.kind === "doc", project = free ? null : room0.subject?.project ?? null;
     if (engine.grants.open("sandbox-off", project)) throw refuse(free ? "The tutor runs only in the round sandbox: an open sandbox-off grant is in effect; end it first" : "The tutor runs only in the round sandbox: this project has an open sandbox-off grant; end it first", "sandbox");
     if (localUnrestricted()) throw refuse("The tutor runs only in the round sandbox: Studio is in local unrestricted mode (CREW_LOCAL_UNRESTRICTED)", "sandbox");
     if (live.has(k.id)) throw refuse("The room's host is being made: try again in a moment / 審查室的主機正在建立，請稍候再試", "busy");
@@ -529,7 +532,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
         ].sort((x, y) => String(x.at ?? "").localeCompare(String(y.at ?? "")));
         const k: Key = { id, kind: "pr", run: null, node: null, file: prFile(id), dir: join(prDir, `${id}-images`), stat: `pr:${id}`, open: () => load(k)?.pr?.state === "open" };
         k.runs = prRuns(k);
-        const prior = load(k), wasOpen = !!prior?.pr && prior.pr.state === "open" && !prior.pr.merged, host = hostInto(k, prior ?? { subject: { url: canonical } } as any); if (prior && prior.subject?.repository?.toLowerCase() !== repository.toLowerCase()) throw refuse("Another pull request's room has this id", "conflict");
+        const prior = keptRoom(k), wasOpen = !!prior?.pr && prior.pr.state === "open" && !prior.pr.merged, host = hostInto(k, prior ?? { subject: { url: canonical } } as any); if (prior && prior.subject?.repository?.toLowerCase() !== repository.toLowerCase()) throw refuse("Another pull request's room has this id", "conflict");
         const wt = cacheDir(repository); let fetched: { head: string; base: string } | null = null, failed: string | null = null;
         try { fetched = await a!.fetchPull(n, pull.base.ref, wt, { signal: ac.signal, timeoutMs: PR_FETCH_MS, maxBytes: PR_CACHE_BYTES() }); }
         catch (e: any) { failed = e?.overCap ? String(e.message) : "Studio could not fetch the pull request's commits from GitHub (authentication, the network or the time limit)";
@@ -590,7 +593,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
         if (!ref) throw refuse(`github.com/${p.repository} has no branch or tag named in that address (${glyph(p.rest.join("/")).slice(0, 120)}); a commit is its full 40-character id / 這個網址裡沒有這個儲存庫的分支或標籤`, "bad_ref"); }
       if (path) { const n = normPath(path); if (!n || n !== path) throw refuse("That directory's path is not a path inside the repository", "bad_url"); }
       const id = dirRoomId(p.repository, ref, path), k: Key = { id, kind: "dir", run: null, node: null, file: dirFile(id), dir: join(dirDir, `${id}-images`), stat: `dir:${id}`, open: () => !!load(k)?.dir?.sha };
-      const prior = load(k), pin = prior?.dir?.sha ?? tip;
+      const prior = keptRoom(k), pin = prior?.dir?.sha ?? tip;
       // pinned: a room already read stays at its commit (its citations stay stable); only its objects are fetched again when missing
       if (prior?.dir?.sha && git(wt, ["cat-file", "-e", `${pin}^{commit}`]).ok) return id;
       const target = refKind === "commit" || prior ? pin : `refs/${refKind === "tag" ? "tags" : "heads"}/${ref}`;
@@ -627,7 +630,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
     const d = readDocument(input), id = from.identity ? materialRoomId(from.identity) : docRoomId(d.name), k = docKeyOf(id);
     // one upload of a document at a time: a second waits for the first, then reads what it kept
     const job = (docOpening.get(id) ?? Promise.resolve(null)).catch(() => null).then(async (): Promise<{ id: string; added: Added }> => {
-      const prior = load(k), now = new Date().toISOString();
+      const prior = keptRoom(k), now = new Date().toISOString();
       const ext = (/\.[A-Za-z0-9]{1,10}$/.exec(d.name)?.[0] ?? "").toLowerCase(), dir = docHeadDir(id, d.sha256), tmp = `${dir}.tmp-${process.pid}-${Date.now()}`;
       // the version's files: the original byte for byte, the text a run reads, and a baton page's packet and context
       const files: { path: string; data: Buffer }[] = [{ path: `original${ext}`, data: d.original }, { path: "text.md", data: Buffer.from(d.text, "utf8") }, ...d.extra];
@@ -747,6 +750,9 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   // a page being made: the save waits for it to end (Studio saves what is there once nothing runs), never half a version
   // a page made after the room finished (a merged pull request still takes them) is saved too, as the Library's next version
   const autoSave = (api: any, k: Key) => { try { const room = load(k), n = explainer.pages(k.id).length; if (!room?.finished || explainer.running(k.id) || !n) return;
+    // finished by a Studio that did not count: what its last save to the Library (else its end) came after is saved already
+    if (room.finished.tried && room.finished.pages == null) { const till = room.library?.versions?.at(-1)?.at ?? room.finished.at;
+      room.finished.pages = explainer.pages(k.id).filter((v: any) => String(v.at) <= till).length; save(k, room); }
     if (room.finished.tried && (room.finished.pages ?? 0) >= n) return;
     room.finished.tried = true; room.finished.pages = n; save(k, room);
     void queueSave(k.id, () => snapshot(api, k, room.finished!.reason, true)).catch((e: any) => { const r2 = load(k); if (r2?.finished) { r2.finished.error = String(e?.message ?? e).slice(0, 300); save(k, r2); } }); } catch {} };
@@ -820,7 +826,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
     },
     /** the room as its page reads it; opened: the captain opened the page (recorded once per subject; a pull request is read again) */
     view(id: string, opened = false) {
-      const k = keyOf(id);
+      const k = keyOf(id); if (opened) keptRoom(k);
       if (k.kind === "merge") { const c = k.card!;
         if (opened) { if (!stats()[c.run]?.openedAt) stat(k, { openedAt: new Date().toISOString() }); markRead(k); }
         const run = engine.get(c.run), r = load(k);
@@ -874,7 +880,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
     /** Archive a room or restore it (the captain, on this Mac): it moves between 封存 and its own zone, and nothing else about it
      *  changes. A room with no file yet (a merge card's, before any page) gets one, or the list could not show it. */
     archive(id: string, on: unknown, by: string) { if (typeof on !== "boolean") throw refuse("archived is true or false", "bad_request");
-      const k = keyOf(id); let room = load(k); if (!room) { const v = this.view(id); if (!on) return { archived: false, zone: null, view: v }; room = fresh(k, subjectOf(k)); }
+      const k = keyOf(id); let room = keptRoom(k); if (!room) { const v = this.view(id); if (!on) return { archived: false, zone: null, view: v }; room = fresh(k, subjectOf(k)); }
       if (on) room.archived = { by: String(by ?? "captain").slice(0, 80), at: new Date().toISOString() }; else delete room.archived;
       save(k, room); notify(k); return { archived: on, zone: roomZone(zoneFacts(k, room)), view: this.view(id) }; },
     /** Paste a pull request's URL: Studio reads it (GET) and its head's commits (into its own cache), and opens its room. */
@@ -903,7 +909,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
     tutorProviders() { return tutorProviders(); },
     /** this room's tutor, picked by the captain: any model of a provider Studio runs; null goes back to Studio's default. Its
      *  independence from the author is shown, never enforced. */
-    setTutor(id: string, pick: unknown, by: string) { const k = keyOf(id); let s: S | null = null; try { s = subjectOf(k); } catch {}
+    setTutor(id: string, pick: unknown, by: string) { const k = keyOf(id); keptRoom(k); let s: S | null = null; try { s = subjectOf(k); } catch {}
       if (!takesRuns(k)) throw refuse("This room takes no run now: its tutor stays as it was / 這間審查室現在不能執行：導師維持原樣", "closed");
       let room = load(k); if (!room) { if (!s) throw refuse("No such review room", "not_found"); room = fresh(k, s); }
       if (pick === null) delete room.tutor; else { const p = pickable(pick); room.tutor = { ...p, by: String(by ?? "captain").slice(0, 80), at: new Date().toISOString() }; }

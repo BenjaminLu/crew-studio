@@ -715,7 +715,8 @@ no page has nothing to save, `empty`), and Studio saves a room on its own only o
 card's answer (the engine tells the room, `cardAnswered`) or a read that finds an open pull request merged or closed records
 `finished` on the room. Listing rooms or opening one never saves, a room that finished earlier is never saved by itself, and a
 failed save is recorded (`finished.error`) and not retried (the captain's button still saves). A room that finishes while a run
-is going is saved when that run ends, never with half a version. Every save runs after the one before it, whatever its room, so
+is going is saved when that run ends, never with half a version. A page made after the room finished is saved too, as the next
+version (`finished.pages` counts what was saved; a room finished before that count existed is counted from its last save). Every save runs after the one before it, whatever its room, so
 two saves never share a version number.
 
 A version (`snapshot`, `kind: "review-room-pages"`, schema 2) is `room.json` and the room's pages byte for byte
@@ -763,7 +764,8 @@ document's name), the head and the base (merge cards too). A merge card's room i
 `data/runs/<task>/review-room/R-n.json`; a pull request's `data/review-room/pr/<id>.json`, its objects in
 `data/review-room/cache/<hash>.git`; a directory's `data/review-room/dir/<id>.json`, its objects in
 `data/review-room/cache/dir-<hash>.git`; a document's `data/review-room/doc/<id>.json`, its versions in
-`data/review-room/doc/<id>-heads/<sha256>/`. A room's file holds its subject, the heads it saw, `seen`, a pull request's last read,
+`data/review-room/doc/<id>-heads/<sha256>/`. A room's file that is there but cannot be read is never taken for a missing room:
+opening, archiving and a tutor pick are refused (`damaged`, saying which file) and it stays byte for byte as it was. A room's file holds its subject, the heads it saw, `seen`, a pull request's last read,
 a directory's pinned snapshot or a document's versions, its host Task, its Library link, `start` (made by a Mission), `finished`, the captain's tutor pick, the archive mark and
 the read mark; its explainer's state is beside it (`<room>-explain/`, above). A merge card's room has no file until its first
 page (or an archive, or a tutor pick) gives it one. The Studio-wide settings are `data/review-room-settings.json` (the default tutor) and
