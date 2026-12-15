@@ -136,7 +136,8 @@ export function checkBytes(bytes: Uint8Array): { ok: true; mime: AttachmentMime 
 
 export class AttachmentStore {
   readonly dir: string;
-  constructor(dataDir: string) { this.dir = join(dataDir, "chat-attachments"); }
+  /** `folder`: a store of its own under dataDir (a review room's pictures, beside its pages); the chat's files by default */
+  constructor(dataDir: string, folder = "chat-attachments") { this.dir = join(dataDir, folder); }
 
   /** The folder, created 0700; refused when it is (or became) a symlink or not a directory. */
   private folder(): string {

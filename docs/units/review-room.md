@@ -297,10 +297,24 @@ in place (a link whose own handler takes the click, or that is not http(s), is l
   again can take a minute), "Waits for your confirmation" while the paid confirmation is open (Cancel puts it back in the ask
   box). The server's run takes its place, whether `/ask` answers first or a push or poll brings the run first: never twice.
   Refused, it stays with why (`[data-explain-error]`), Retry (the same text, about the version shown now; off while the skill
-  works) and "Back to the ask box". The pending question lives in the page only: a reload before the server answers does not
+  works) and "Back to the ask box". An earlier question still waiting for the captain (refused, not confirmed, or waiting for
+  the output) goes back into the ask box when another is asked. The pending question lives in the page only: a reload before the server answers does not
   show it. A question asked while the first output is being made waits for it, and is asked (and confirmed) once the output is
   there; one waiting for a run that stopped goes back into the ask box. While a page is being made the tutor takes no question
   in that room (one run at a time).
+- **A question can carry pictures**: pasted into the ask box or picked with "Attach pictures", at most 5, PNG, JPEG, WebP or
+  GIF, each at most 3.75 MB and 8000 px on a side, so every tutor can take them. The page shows the Firstmate chat's chips
+  (`attChip`, `attView` in `public/m25.js`) and Studio keeps them in the same kind of store (`AttachmentStore`,
+  docs/units/chat-attachments.md) in a folder of the room's own, `<room>-explain/attachments/`: named by their sha256, typed
+  by their bytes (the file's name is only a label), as long as the room. `POST …/explain/attach {name, base64}` (the desktop
+  captain, the body capped) keeps one and answers its record; `ask` names them (`attachments: [<sha256>]`) and is refused
+  before anything runs when one is not this room's (`attachmentMissing`). An upload no question took goes after 24 hours,
+  checked at the next upload. `GET …/explain/attachment/<sha256>` serves only that room's own, hash-checked, under a CSP that
+  runs nothing. A question is its text and its pictures everywhere in the page (the ask box, waiting for the output, the
+  confirmation, a refusal and Retry, Cancel), and its run keeps them (`run.attachments`) however it ends. The tutor gets each
+  as `materials/attachments/<n>.<ext>` and looks with `mat_image {path}`, which reads this question's pictures and nothing
+  else. That instruction is in the round's prompt, never in `QA_FRAME`, whose hash is part of the captain's standing consent;
+  the offer is the same with pictures. This is also the way in for a dictation app: text into the box, a picture as a paste.
 - **A room from before** keeps its whiteboard on disk: see Old rooms below.
 
 The room is explained by one of the skills in Studio's skill library (`src/domain/review-explain.ts`, `public/review-explain.js`).
@@ -881,7 +895,9 @@ Done when (each line proved by the named suite; `bun run test:review-room` runs 
     is unchanged and no version was made …", "an agreed question runs unconfirmed …", "while the skill works, the tutor takes no
     question …", "hidden text is dropped …"; review-room-explain-scripts "a question's plan is the tutor's, not the skill's …";
     review-room-explain-ui "the question goes with the version shown, and nothing else (no region)", "switching to v2 keeps the
-    conversation …", "pressing Ask puts the question … in the chat at once …", "the push brings the real run …".
+    conversation …", "pressing Ask puts the question … in the chat at once …", "the push brings the real run …". A question's pictures
+    are the room's own files, handed to the tutor, kept with the question, never lost on the way. — review-room-attach (each
+    rule); review-room-explain-ui "pictures, …".
 20. The output frame: sandbox allow-scripts only, the output CSP, Studio's storage shim its only script, served only by its
     capability; Studio's page frames only its own addresses; the new tab the same. — review-room-explain "a version's page
     carries the output CSP …", "the storage shim comes before anything of the page's own, and it is Studio's only script there
@@ -936,7 +952,7 @@ vendors and one model, a member that is not usable, verification before the run,
 `tests/review-room-anywhere.ts` (two real code-firstmate Tasks, one tainted; the GitHub simulator with a bare repository, a
 host Task, a scripted skill); `tests/review-room-directory.ts` (a local bare repository standing in for GitHub);
 `tests/review-room-document.ts` (neutral sample proposals: Markdown, pasted text, HTML, a baton page, a PDF);
-`tests/mission-rooms.ts` (in `bun run test:missions`); `tests/review-room-zones.ts`; `tests/review-room-explain.ts`; `tests/review-room-explain-scripts.ts` (a made-up skill package's
+`tests/mission-rooms.ts` (in `bun run test:missions`); `tests/review-room-zones.ts`; `tests/review-room-explain.ts`; `tests/review-room-attach.ts`; `tests/review-room-explain-scripts.ts` (a made-up skill package's
 real scripts in the real sandbox); `tests/review-room-download.ts` (a room seeded on disk, `tests/lib/review-room-download-fixture.mjs`,
 in a real isolated Studio); and on the page, in a real isolated Studio and Chromium, `tests/review-room-ui.mjs`,
 `tests/review-room-zones-ui.mjs`, `tests/review-room-explain-ui.mjs` (1440, 900 and 390 wide, light and dark, English and

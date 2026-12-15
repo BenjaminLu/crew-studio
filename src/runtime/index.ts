@@ -8,6 +8,7 @@ import {taintRefusal} from '../lan/taint';
 import {installOwnClaudeGrants,ownClaudePlan} from '../providers/own-workflow-claude-refresh';
 import {installHelloWeb} from "../domain/hello-web";
 import { readDocumentBody } from "../domain/review-doc";
+import { CLAUDE_MAX_IMAGE_BYTES, readCapped } from "../attachments";
 import { refusesRulesPatch } from "../operating-rules";
 import { taskTitle } from "../task-title";
 import { taskRow } from "./task-row";
@@ -427,6 +428,9 @@ export function createRuntime(d: RuntimeDeps) {
         try{b=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return json({error:'Invalid package request JSON'},400);}
       }else if(p==='/api/review-room/open-doc'){
         const r=await readDocumentBody(req);if('refused' in r)return json(r.refused,r.status);b=r.body;
+      }else if(/^\/api\/review-room\/[^/]+\/explain\/attach$/.test(p)){
+        const r=await readCapped(req,Math.ceil(CLAUDE_MAX_IMAGE_BYTES/3)*4+4096);if(!r.ok)return json({error:"A picture may be at most 3.75 MB / 圖片最大 3.75 MB",code:"attachmentTooLarge"},413);
+        try{b=JSON.parse(r.text);}catch{}
       }else{try { b = await req.json(); } catch {}}
     }
     const by = who.kind === "phone" ? "captain (phone)" : "captain";
@@ -861,7 +865,11 @@ export function createRuntime(d: RuntimeDeps) {
         if (!writing) return json(rr.explain.prompts());
         if (who.kind !== "desktop") return json({ error: "Only the captain on this Mac sets a skill's default instructions", code: "desktopOnly" }, 403);
         try { return json(rr.explain.setDefaultPrompt(b ?? {})); } catch (e: any) { return json({ error: String(e?.message ?? e), code: e?.code ?? null }, 400); } }
-      const xr = /^\/api\/review-room\/(SC-\d+|R-\d+|PR-[0-9a-f]{12}-[1-9]\d{0,8}|DIR-[0-9a-f]{12}-[0-9a-f]{12}|DOC-[0-9a-f]{12})\/explain(?:\/(offer|cap|select|generate|ask|stop|media|auto))?(?:\/(\d{1,6})\/(.{1,400}))?$/.exec(p);
+      const xr = /^\/api\/review-room\/(SC-\d+|R-\d+|PR-[0-9a-f]{12}-[1-9]\d{0,8}|DIR-[0-9a-f]{12}-[0-9a-f]{12}|DOC-[0-9a-f]{12})\/explain(?:\/(offer|cap|select|generate|ask|attach|stop|media|auto))?(?:\/(\d{1,6})\/(.{1,400}))?$/.exec(p);
+      // a question's picture as the chat shows it: the room's own file by its sha256 (POST …/explain/attach keeps one)
+      const pic = /^\/api\/review-room\/(SC-\d+|R-\d+|PR-[0-9a-f]{12}-[1-9]\d{0,8}|DIR-[0-9a-f]{12}-[0-9a-f]{12}|DOC-[0-9a-f]{12})\/explain\/attachment\/([0-9a-f]{64})$/.exec(p);
+      if (pic) { const rr = engine.reviewRoom; if (!rr) return json({ error: "The review room is not installed" }, 404); if (writing) return json({ error: "GET /api/review-room/<room>/explain/attachment/<sha256>" }, 405);
+        try { return rr.explain.attachment(pic[1], pic[2]); } catch (e: any) { return json({ error: String(e?.message ?? e), code: e?.code ?? null }, e?.code === "not_found" ? 404 : 400); } }
       if (xr) { const rr = engine.reviewRoom; if (!rr) return json({ error: "The review room is not installed" }, 404); const X = rr.explain, id = xr[1], op = xr[2] ?? "";
         const fail = (e: any) => json({ error: String(e?.message ?? e), code: e?.code ?? null, ...(e?.offer ? { offer: e.offer } : {}) }, e?.code === "not_found" ? 404 : e?.code === "confirm_required" || e?.code === "busy" ? 409 : 400);
         try {
@@ -872,16 +880,17 @@ export function createRuntime(d: RuntimeDeps) {
             if (op === "media" && xr[3]) return X.media(id, xr[3], decodeURIComponent(xr[4]), req.headers.get("range"));
             return json({ error: "not found" }, 404);
           }
-          if (req.method !== "POST" || xr[3] || !["select", "generate", "ask", "stop", "offer", "auto"].includes(op)) return json({ error: "POST /api/review-room/<room>/explain/(select|generate|ask|stop|offer|auto)" }, 405);
+          if (req.method !== "POST" || xr[3] || !["select", "generate", "ask", "attach", "stop", "offer", "auto"].includes(op)) return json({ error: "POST /api/review-room/<room>/explain/(select|generate|ask|attach|stop|offer|auto)" }, 405);
           if (who.kind !== "desktop") return json({ error: "Only the captain on this Mac runs the room's skill / 只有這台 Mac 上的船長能執行審查室的 skill", code: "desktopOnly" }, 403);
           // a generation's offer for the captain's instructions: only ever in a body (never a URL, so never in a log); the GET is the prefill's
           if (op === "offer") return json(X.offer(id, b?.skill ?? null, b?.kind ?? null, b?.v ?? null, typeof b?.prompt === "string" ? b.prompt : null));
           if (op === "select") return json(X.select(id, b?.skill ?? null));
+          if (op === "attach") return json(X.attach(id, b ?? {}));
           if (op === "stop") return json(X.stop(id));
           // the captain opened the room: the default skill's generation for this head starts by itself when it is due (retry: "Try again")
           if (op === "auto") return json(await X.auto(id, by, b?.retry === true));
           if (op === "generate") return json(await X.generate(id, { skill: b?.skill, confirm: b?.confirm, prompt: b?.prompt, skillDecision: b?.skillDecision }, by));
-          return json(await X.ask(id, { question: b?.question, version: b?.version, confirm: b?.confirm, consent: b?.consent, skillDecision: b?.skillDecision }, by));
+          return json(await X.ask(id, { question: b?.question, version: b?.version, confirm: b?.confirm, consent: b?.consent, skillDecision: b?.skillDecision, attachments: b?.attachments }, by));
         } catch (e: any) { return fail(e); } }
       // a room: its view (GET), Check for new commits, Save to Library, its tutor, archive (POST, the desktop captain), its record
       // as a file (GET export). A room's old whiteboard routes (turn, cite, image, check-answer, translate, images, reset, auto,
