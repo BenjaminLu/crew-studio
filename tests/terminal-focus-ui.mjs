@@ -53,13 +53,13 @@ try {
   // ---------- desktop: an open sidebar and an open chat ----------
   const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 } }); await prep(ctx, { "crew.side": "open", "crew.chatOpen": "1" });
   const p = await ctx.newPage(); p.on("pageerror", (e) => errors.push(`desktop: ${e}`));
-  await p.goto(base + "/#/board"); await seen(p.locator(".nav-item[data-view=board]")); await p.waitForTimeout(400);
+  await p.goto(base + "/#/board"); await seen(p.locator(".nav-item[data-view=missions]")); await p.waitForTimeout(400);
   let L = await layout(p);
   ok(!L.focus && !L.collapsed && !L.chatClosed && L.chat?.shown && L.side.w > 200, "the board: the full sidebar and the chat panel, as the captain left them", JSON.stringify(L));
   const navT = p.locator('.nav > .nav-item[data-view="terminals"]');
   ok(await navT.isVisible() && await navT.locator("svg.ic path").count() > 0 && /Terminals/.test(await navT.innerText()), "the sidebar has a Terminals item with its icon");
   const views = await p.$$eval(".nav > .nav-item", (bs) => bs.filter((b) => !b.hidden && getComputedStyle(b).display !== "none").map((b) => b.dataset.view));
-  ok(views.indexOf("terminals") === views.indexOf("firstmate") + 1, "it sits right after Firstmate", JSON.stringify(views));
+  ok(views.indexOf("terminals") === views.indexOf("room") + 1, "it sits right after Review room", JSON.stringify(views));
   await shot(p, "focus-board-before.png");
   await navT.click();
   ok(await until(async () => p.url().endsWith("#/terminals") && await navT.getAttribute("aria-current") === "page"), "clicking it opens the Terminals page and marks it current", p.url());
@@ -116,8 +116,8 @@ try {
   await menu(p); await p.locator("[data-term-menu-pop] [data-term-new]").click();
   ok(await until(async () => !(await p.locator(".wt-new").count())), "Launch again closes it");
 
-  // leaving gives back what the captain had
-  await p.locator('.nav > .nav-item[data-view="board"]').click(); await p.waitForTimeout(300);
+  // leaving (a sidebar click: Missions, since the Board left the sidebar) gives back what the captain had
+  await p.locator('.nav > .nav-item[data-view="missions"]').click(); await p.waitForTimeout(300);
   L = await layout(p);
   ok(!L.focus && !L.collapsed && !L.chatClosed && L.chat?.shown && L.side.w > 200 && L.store.side === "open" && L.store.chat === "1", "leaving: the full sidebar and the chat panel are back, the stored prefs untouched", JSON.stringify(L));
   await p.goBack(); await p.waitForTimeout(300);
@@ -127,7 +127,7 @@ try {
   await p.locator("#sideTog").click(); await p.waitForTimeout(250);
   ok(!(await layout(p)).collapsed, "the rail's toggle still expands the sidebar on the page");
   await p.locator("#sideTog").click(); await p.waitForTimeout(250);
-  await p.locator('.nav > .nav-item[data-view="board"]').click(); await p.waitForTimeout(300);
+  await p.locator('.nav > .nav-item[data-view="missions"]').click(); await p.waitForTimeout(300);
   L = await layout(p);
   ok(!L.focus && L.collapsed && L.store.side === "collapsed" && !L.chatClosed, "a toggle made during focus is kept on leaving (collapsed, as clicked), the chat comes back", JSON.stringify(L));
   await ctx.close();
@@ -138,7 +138,7 @@ try {
   await p2.goto(`${base}/#/terminals/${encodeURIComponent(id)}`); await seen(p2.locator(".wt-xterm .xterm-rows"), 10000);
   L = await layout(p2);
   ok(L.focus === "terminal" && L.xterm?.w >= 0.9 * (L.vw - L.side.w), "a cold load of a terminal's link opens in focus", JSON.stringify(L));
-  await p2.locator('.nav > .nav-item[data-view="board"]').click(); await p2.waitForTimeout(300);
+  await p2.locator('.nav > .nav-item[data-view="missions"]').click(); await p2.waitForTimeout(300);
   L = await layout(p2);
   ok(!L.focus && L.collapsed && L.chatClosed && L.store.side === "collapsed" && L.store.chat === "0", "leaving: still collapsed and closed, as the captain had it", JSON.stringify(L));
   await ctx2.close();

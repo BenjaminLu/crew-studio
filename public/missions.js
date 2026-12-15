@@ -4,7 +4,7 @@
 //                      stage, what each waits on, its environments, a service a release may have missed); Materials; Asks
 //   #/unfiled          the work no active or paused Mission claims, each with an "Add to Mission" picker
 // A PR's words and chips are the Pull requests page's own (public/prs.js window.crewPrView), from the same PR watch row.
-// and the sidebar's Missions section (before Projects). Data: GET /api/missions, /api/missions/<id>, /api/missions/unfiled
+// Also the sidebar's Missions section (under the Missions item) and the Unfiled count. Data: GET /api/missions, /api/missions/<id>, /api/missions/unfiled
 // (src/mission-routes.ts); writes POST there over the page's session. Every user value is a text child of h(), never markup.
 // Freshness: the page's one stream (wrun, scard, prs), the stream's (re)connect and the tab becoming visible refetch what is
 // open, at most once a second. Loaded after projects.js, before backbone.js.
@@ -68,10 +68,13 @@ async function after(id) { MS.at = Date.now(); for (const k of [...MS.pages.keys
 // ---------- the sidebar section ----------
 function drawSide() {
   const side = $(".side"), nav = $(".nav"); if (!side || !nav) return;
+  // the section sits right under the Missions item (public/backbone.js keeps it there; before the item exists, first in the menu)
   let sec = side.querySelector("[data-missions-nav]");
-  if (!sec) { sec = h("section", { class: "nav-proj nav-mis", "data-missions-nav": "1", "aria-labelledby": "misH" }); nav.after(sec); }
-  const head = h("div", { class: "nav-proj-h" }, h("a", { id: "misH", href: "#/missions" }, T("Missions", "任務目標")), h("span", { class: "x-grow" }),
-    ro() ? null : h("button", { class: "nav-proj-add", type: "button", "data-mission-add": "1", title: T("New Mission", "新任務目標"), "aria-label": T("New Mission", "新任務目標"), onclick: openNew }, icon("plus", "ic sm")));
+  if (!sec) { sec = h("section", { class: "nav-proj nav-mis", "data-missions-nav": "1" }); const mi = nav.querySelector('.nav-item[data-view="missions"]'); if (mi) mi.after(sec); else nav.prepend(sec); }
+  sec.setAttribute("aria-label", T("Missions", "任務目標"));
+  // + New Mission closes the list, as in the approved design; never a .nav-item, so the sidebar never re-arranges for it
+  const add = ro() ? null : h("button", { class: "nav-mis-add", type: "button", "data-mission-add": "1", "data-tip": T("New Mission", "新任務目標"), title: T("New Mission", "新任務目標"), onclick: openNew },
+    icon("plus", "ic sm"), h("span", { class: "nl" }, T("New Mission", "新任務目標")));
   let body;
   if (MS.list === null && !MS.listErr) body = [h("div", { class: "skel pj-side-skel" })];
   else if (!MS.list) body = [h("div", { class: "pj-side-msg bad", role: "status" }, T("Missions unreadable", "無法讀取任務目標"))];
@@ -80,11 +83,14 @@ function drawSide() {
     body = live.map(sideRow);
   }
   sec.hidden = !!MS.list && !MS.list.missions.some((m) => m.status !== "done");
-  sec.replaceChildren(head, h("div", { class: "nav-proj-list" }, ...body));
+  sec.replaceChildren(h("div", { class: "nav-proj-list" }, ...body), add);
   // the backbone item carries how much waits on the captain across Missions
   const n = (MS.list?.missions || []).filter((m) => m.status !== "done").reduce((a, m) => a + (m.pending || 0), 0);
   const item = document.querySelector('.nav-item[data-view="missions"]');
   if (item) { let c = item.querySelector(".count"); if (!c) { c = h("span", { class: "count attn", "data-missions-count": "1" }); item.append(c); } c.hidden = !n; c.textContent = n ? String(n) : ""; }
+  // Unfiled counts what the overview's one line counts: PRs not live yet, Tasks and cards in no Mission
+  const u = MS.list?.unfiled, un = u ? (u.prsOpen || 0) + (u.tasks || 0) + (u.cards || 0) : 0, uc = document.getElementById("navUnfiled");
+  if (uc) { uc.hidden = !un; uc.textContent = un ? String(un) : ""; }
 }
 function sideRow(m) {
   const cur = curId() === m.id;

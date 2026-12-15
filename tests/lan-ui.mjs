@@ -34,7 +34,8 @@ const A = info.A, B = info.B;
 try {
   const pa = await open(A), pb = await open(B);
   await pa.locator("[data-lan-me]").waitFor({ timeout: 15000 }); await pb.locator("[data-lan-me]").waitFor();
-  ok(await pa.locator('.nav-item[data-view="lan"]').count() === 1, "the sidebar has a Peers entry");
+  // Peers left the sidebar (docs/units/backbone-nav.md); its page still opens by its link, #/lan
+  ok(await pa.locator('.nav > .nav-item[data-view="lan"]:visible').count() === 0 && await pa.locator("[data-lan-me]").isVisible(), "Peers opens by its link, #/lan, and is no longer a sidebar entry");
   const meA = await pa.locator("[data-lan-me]").innerText();
   ok(/Studio A/.test(meA) && /\d{5} \d{5} \d{5} \d{5} \d{5} \d{5}/.test(meA) && /127\.0\.0\.1:\d+/.test(meA), "我的地址 shows the device name, the full fingerprint and the address", meA.slice(0, 200));
   ok(await pa.locator("[data-lan-copy]").count() === 1, "my address has a copy button");

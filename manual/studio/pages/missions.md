@@ -20,8 +20,8 @@ it. Describe it from this page, never from memory. Firstmate cannot read a Missi
 - **What the captain does there.** Create, edit and delete a Mission, change its status, add, tick and remove "Done when"
   items, link or unlink a Task or pull request, add or remove materials and asks, answer an ask. A pull request row opens
   that pull request on the Pull requests page (`#/prs`).
-- **Home.** Studio opens on Missions; the sidebar lists its Missions item with the number waiting on the captain, and each
-  active or paused Mission below it.
+- **Home.** Studio opens on Missions; the sidebar lists its Missions item with the number waiting on the captain, each
+  active or paused Mission below it, and Unfiled with the number of pieces no Mission claims.
 - **Not yet.** No review room on a material, no Firstmate thread per Mission, no automatic filing of work: linking is the
   captain's. Firstmate does not link, file or edit anything there.
 
