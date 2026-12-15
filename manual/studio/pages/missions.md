@@ -6,13 +6,15 @@ it. Describe the pages from here, never from memory; read what a Mission holds w
 ## Briefing
 
 - **Overview (`#/missions`).** One row per Mission with its title, status, done count (checked "Done when" items of all),
-  how many things wait on the captain and how many Tasks run. Done Missions are folded. An Unfiled notice shows when work
-  belongs to no Mission. The captain starts a Mission with the new-Mission form (title, goal, "Done when" items).
+  its pull requests by stage ("All PRs live" once every one is), how many things wait on the captain and how many Tasks run.
+  Done Missions are folded. One line at the top counts what belongs to no Mission, pull requests not live yet first, and
+  links to Unfiled. The captain starts a Mission with the new-Mission form (title, goal, "Done when" items).
 - **A Mission page (`#/mission/<id>`, ids `M-01`, `M-02`, …).** The title, the status (active, paused, done), the goal and
   the "Done when" chips (a chip is ticked by the captain, or by itself when its evidence is a pull request that is live).
   Below, in order: Waiting on you (open cards of the Mission's Tasks and answered asks), Running (its Tasks and pull
   requests; a pull request shows its stage: In review, Needs a fix, Ready to merge, Rolling out, Live, or Stage unknown
-  when pull request watch does not know it), Materials (below) and Asks (who the captain has to ask, what, and whether it
+  when pull request watch does not know it; below that, what it waits on, its environments and a service a release may have
+  missed, in the Pull requests page's own words; the ones that need the captain come first), Materials (below) and Asks (who the captain has to ask, what, and whether it
   is to ask, asked, answered or confirmed).
 - **Materials.** Links, pull requests, files, artifacts, rooms and notes (any other text typed there). Clicking a row
   opens that material's review room, always the same one: a file is read again at each open, and a link other than a
@@ -21,6 +23,8 @@ it. Describe the pages from here, never from memory; read what a Mission holds w
   their place once the captain pressed "Got it" in the room (only ever their click), with "newer version since" when the
   material changed after that. Chips name the room's page versions. "Room default", folded above the list, sets the skill
   and instructions that rooms opened from this Mission start with; rooms already there stay as they are.
+- **Followed until live.** A linked pull request stays Live on its Mission after Pull requests stops listing it, 14 days
+  after it went live. Choosing Done while one is not live lists those first and asks again; the captain may finish anyway.
 - **Unfiled (`#/unfiled`).** The Tasks, pull requests and open cards that no active or paused Mission claims. Each has an
   "Add to Mission" picker. A done Mission no longer claims its work, so that work returns here.
 - **What the captain does there.** Create, edit and delete a Mission, change its status, add, tick and remove "Done when"
@@ -54,6 +58,8 @@ it. Describe the pages from here, never from memory; read what a Mission holds w
 - `withheld` on a material, Task or card: its Task's text is kept from Firstmate, so only its counts come. Say that; never
   guess the rest. `problem`: its room is gone or a file is damaged. Say that too.
 - Reading changes nothing: Firstmate never asks in a room, makes a page or marks "Got it". No read tool reads Unfiled.
+- A Mission read gives each pull request's stage only. What it waits on and its environments: `studio_get {ref:
+  "pr:<owner/repo#N>"}`. A service a release may have missed is on the page only: no read tool gives it.
 - Point the captain to the page by name and link: `#/missions`, `#/mission/<id>`, `#/unfiled`.
 
 ## Tests
@@ -66,7 +72,7 @@ it. Describe the pages from here, never from memory; read what a Mission holds w
 ## Dependencies
 
 - None: the pages ship with Studio. A pull request's stage needs pull request watch (the captain's GitHub connection);
-  without it every pull request on a Mission reads "Stage unknown".
+  without it a pull request on a Mission reads "Stage unknown", unless Studio had already seen it live.
 
 ## Deliverable
 
