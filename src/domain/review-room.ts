@@ -30,7 +30,7 @@ import type { SCard } from "../runtime/cards";
 import { PROVIDERS as CREW_PROVIDERS } from "./crew";
 import { bestOf, defaultEffort, degradedWhy, levelAgainst, required, LEVEL_TEXT, type Level, type Usable } from "./independence";
 import { installExplainer } from "./review-explain";
-import { docRoomId, readDocument } from "./review-doc";
+import { docRoomId, materialRoomId, readDocument } from "./review-doc";
 import { libraryPageDownload, roomPageDownload } from "./review-download";
 import { OperatingRules, jobInstructions } from "../operating-rules";
 /** Why an old tutor turn did not end done, as the short code its room_round_failed event carries (the retro still reads old
@@ -64,10 +64,18 @@ type PrSnap = { title: string; body: string; state: "open" | "closed"; merged: b
   stale?: { head: string; error: string; at: string } | null;
   /** the last read attempt, successful or not (re-entry reads again at most once a minute from it) */
   attemptedAt?: string };
+/** how the Mission that first opened a room wants its first page: a skill and the instructions for it */
+export type RoomStart = { mission: string; skill: string; prompt: string };
+/** What a Mission's row reads of a room, from Studio's own files: head (as the zones read it), open (the room's key says), the
+ *  questions answered, the last one asked whatever became of it (at most 200 characters), its page versions (skill: its name) */
+export type RoomFacts = { id: string; kind: Subject["kind"]; head: string | null; open: boolean; running: boolean; archived: boolean;
+  answered: number; last: { question: string; at: string; status: string } | null; pages: { n: number; skill: string; at: string }[] };
 /** A room as kept. turns, board, sources and check are a room's old whiteboard, kept as they were and never read by Studio any
  *  more (exportRoom offers them as a file); a room made now has them empty. */
 export type Room = { schema: 1; run: string; card: string; node: string; head: string; base: string; turns: any[]; board: any[]; sources: any[]; check: { questions: any[] };
   subject?: Subject;
+  /** set once, when the room is made by a Mission; a room already there never gains or changes it */
+  start?: RoomStart;
   /** the head the captain last looked at: when the subject's head moved past it, the next turn opens with what changed */
   seen?: { head: string; at: string };
   /** every head this room has seen, in order */
@@ -177,20 +185,21 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   const hostInto = (k: Key, room: Room | null) => { const url = room?.subject?.url, made = room?.host ? engine.get(room.host) : null;
     const host = (url ? hostOf(url) : null) ?? (made && isHostRun(made) && made.params?.pr === url ? made : null);
     k.run = host?.id ?? null; k.node = host ? (isHostRun(host) ? HOST_NODE : reviewNode(host).id) : null; return host; };
-  const keyOf = (id: string): Key => {
+  /** host false: the Task that hosts a pull request's, a directory's or a document's runs is not looked for (run and node stay null) */
+  const keyOf = (id: string, host = true): Key => {
     if (!ROOM_ID.test(id)) throw refuse("No such review room", "not_found");
     if (id.startsWith("SC-")) { const c = cardOf(id); if (c.kind !== "merge") throw refuse("A review room belongs to a merge card / 審查室只屬於合併卡", "not_merge");
       return { id, kind: "merge", run: c.run, node: c.node, ...inRun(c.run, id), stat: c.run, open: () => engine.cards.get(id)?.status === "open", card: c }; }
     if (id.startsWith("R-")) { const run = engine.get(id); if (!run) throw refuse("No such Task", "not_found"); const n = reviewNode(run); if (!n) throw refuse("This Task has no reviewed code branch / 這個任務沒有經過審查的程式分支", "no_change");
       return { id, kind: "branch", run: id, node: n.id, ...inRun(id, id), stat: `branch:${id}`, open: () => !!engine.get(id) }; }
     if (id.startsWith("DOC-")) { if (!existsSync(docFile(id))) throw refuse("Upload or paste the document to open its room / 請上傳或貼上文件來開啟審查室", "not_found");
-      const k = docKeyOf(id); docHostInto(k, load(k)); return k; }
+      const k = docKeyOf(id); if (host) docHostInto(k, load(k)); return k; }
     if (id.startsWith("DIR-")) { const f = dirFile(id); if (!existsSync(f)) throw refuse("Paste the directory's GitHub address to open its room / 請貼上目錄的 GitHub 網址來開啟審查室", "not_found");
       const k: Key = { id, kind: "dir", run: null, node: null, file: f, dir: join(dirDir, `${id}-images`), stat: `dir:${id}`, open: () => !!load(k)?.dir?.sha };
-      dirHostInto(k, load(k)); return k; }
+      if (host) dirHostInto(k, load(k)); return k; }
     const f = prFile(id); if (!existsSync(f)) throw refuse("Paste the pull request's URL to open its room / 請貼上 pull request 的網址來開啟審查室", "not_found");
     const k: Key = { id, kind: "pr", run: null, node: null, file: f, dir: join(prDir, `${id}-images`), stat: `pr:${id}`, open: () => load(k)?.pr?.state === "open" };
-    k.runs = prRuns(k); hostInto(k, load(k)); return k;
+    k.runs = prRuns(k); if (host) hostInto(k, load(k)); return k;
   };
   // one object per room in memory: a turn's tools and a background illustration change the same room, never two copies
   const cache = new Map<string, Room>();
@@ -484,9 +493,11 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   // ---------- a pull request by its URL: read on GitHub (GET only), its head's objects fetched into Studio's own cache ----------
   const connected = (repository: string) => { for (const p of o.projects?.list() ?? []) { const gr: any = (p as any).github; if (gr?.repository && String(gr.repository).toLowerCase() === repository.toLowerCase() && (p as any).enabled !== false) return p; } return null; };
   const refreshing = new Map<string, Promise<any>>();
+  /** what a room being made keeps of its Mission's start (nothing when it was opened without one) */
+  const startOf = (s?: RoomStart | null): { start?: RoomStart } => s ? { start: { mission: s.mission, skill: s.skill, prompt: s.prompt } } : {};
   /** Read the pull request again and keep what GitHub shows now: its text, state, files, reviews and comments, and its head's
    *  commits. Bounded (a few pages a list, a fetch with a time limit and a size cap); only on the captain's action. */
-  async function readPr(url: string): Promise<string> {
+  async function readPr(url: string, start?: RoomStart | null): Promise<string> {
     const p = parsePrUrl(url); if (!p) throw refuse("Paste a pull request's address: https://github.com/<owner>/<repo>/pull/<number> / 請貼上 pull request 的網址：https://github.com/<owner>/<repo>/pull/<number>", "bad_url");
     const project: any = connected(p.repository); if (!project) throw refuse(`github.com/${p.repository} is not the GitHub repository of a registered project connected to GitHub; Studio reads only those / github.com/${p.repository} 不是已註冊且連到 GitHub 的專案的儲存庫；Studio 只讀這些`, "not_connected");
     let a: GitHubPrAdapter | null = null; try { a = o.github?.(project) ?? null; } catch (e: any) { throw refuse(`The project's GitHub connection does not verify: ${String(e?.message ?? e).slice(0, 200)}`, "not_connected"); }
@@ -524,7 +535,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
           draft: pull.draft === true, author: login(pull.user), headRef: untrusted(pull.head?.ref ?? "", 200), headRepo: untrusted(pull.head?.repo?.full_name ?? "", 200), baseRef: String(pull.base.ref), head: fetched?.head ?? prior?.pr?.head ?? pull.head.sha, base,
           files: files.out.slice(0, 300).map((f: any) => ({ path: normPath(String(f?.filename ?? "")) ?? "?", status: /^[a-z]{1,12}$/.test(String(f?.status)) ? f.status : "?", added: Number(f?.additions) || 0, removed: Number(f?.deletions) || 0 })),
           notes, checkedAt: now, attemptedAt: now, truncated: [reviews, inline, comments, files].some((x) => x.more), stale: failed ? { head: pull.head.sha, error: failed, at: now } : null };
-        const room: Room = prior ?? { ...fresh(k, { run: host, head: snap.head, base }), subject: { kind: "pr", room: id, url: canonical, repository, number: p.n, project: project.id, task: host?.id ?? null } };
+        const room: Room = prior ?? { ...fresh(k, { run: host, head: snap.head, base }), subject: { kind: "pr", room: id, url: canonical, repository, number: p.n, project: project.id, task: host?.id ?? null }, ...startOf(start) };
         room.pr = snap; room.run = host?.id ?? ""; room.node = k.node ?? ""; room.subject = { ...room.subject!, task: host?.id ?? null };
         if (fetched && !(room.heads ?? []).some((h) => h.head === snap.head)) room.heads = [...(room.heads ?? []), { head: snap.head, base, at: snap.checkedAt }];
         save(k, room); notify(k); if (wasOpen && (snap.merged || snap.state === "closed")) finish(self, k, snap.merged ? "The pull request was merged" : "The pull request was closed"); return id;
@@ -550,7 +561,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
    *  the ref the address names resolved and pinned (a branch, a tag, a commit, or the default branch), its objects fetched
    *  (bounded: a time limit, the cache's size cap, history to depth 200), the directory listed. A room already read stays
    *  pinned at its commit: pasting it again opens it as it was. */
-  async function readDir(url: string): Promise<string> {
+  async function readDir(url: string, start?: RoomStart | null): Promise<string> {
     const p = parseDirUrl(String(url ?? "").slice(0, 800)); if (!p) throw refuse("Paste a GitHub directory's address: https://github.com/<owner>/<repo>/tree/<branch, tag or commit>/<path>, or https://github.com/<owner>/<repo> / 請貼上 GitHub 目錄的網址", "bad_url");
     const remote = o.dirRemote?.(p.repository) ?? `https://github.com/${p.repository}.git`, wt = dirCache(p.repository);
     const key = `${p.repository.toLowerCase()}\0${p.rest.join("/")}`, running = reading.get(key); if (running) return running;
@@ -592,7 +603,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
       const snap: DirSnap = { repository: p.repository, ref, refKind, sha: at, path, private: !!token, files: ls.length, bytes: ls.reduce((n, f) => n + f.bytes, 0), parts: [...parts.values()].sort((a, b) => b.files - a.files).slice(0, 40), readme: readme && !readme.includes("\0") ? readme : null, fetchedAt: now, truncated: parts.size > 40 };
       const canonical = `https://github.com/${p.repository}/tree/${ref.split("/").map(encodeURIComponent).join("/")}${path ? `/${path.split("/").map(encodeURIComponent).join("/")}` : ""}`;
       const room: Room = prior ?? { schema: 1, run: "", card: id, node: "", head: at, base: at, turns: [], board: [], sources: [], check: { questions: [] },
-        subject: { kind: "dir", room: id, url: canonical, repository: p.repository, ref, path, project: null, task: null }, seen: { head: at, at: now }, heads: [{ head: at, base: at, at: now }] };
+        subject: { kind: "dir", room: id, url: canonical, repository: p.repository, ref, path, project: null, task: null }, seen: { head: at, at: now }, heads: [{ head: at, base: at, at: now }], ...startOf(start) };
       room.dir = snap; room.head = at; room.base = at; save(k, room); notify(k); return id;
     })();
     reading.set(key, job); try { return await job; } finally { reading.delete(key); }
@@ -600,12 +611,13 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   /** A document the captain uploaded or pasted (src/domain/review-doc.ts reads and checks it): kept byte for byte by its sha256,
    *  the version's head, with the text a run reads and a baton page's packet and context beside it. The same document (its name
    *  without its extension) sent again with other bytes is a new version of the same room, its head that version's sha256; the
-   *  same bytes again open the room as it is. Nothing is fetched and nothing is rendered. */
+   *  same bytes again open the room as it is. With an identity (a Mission's material) the room is that identity's, whatever the
+   *  document is called; everything else is the same. Nothing is fetched and nothing is rendered. */
   const docOpening = new Map<string, Promise<string>>();
   /** returns the room and what this upload did: the version it is, of how many, whether the room (and the version) was there before */
   type Added = { n: number; of: number; existing: boolean; again: boolean } | null;
-  async function readDoc(input: any, by: string): Promise<{ id: string; added: Added }> {
-    const d = readDocument(input), id = docRoomId(d.name), k = docKeyOf(id);
+  async function readDoc(input: any, by: string, from: { identity?: string; start?: RoomStart | null } = {}): Promise<{ id: string; added: Added }> {
+    const d = readDocument(input), id = from.identity ? materialRoomId(from.identity) : docRoomId(d.name), k = docKeyOf(id);
     // one upload of a document at a time: a second waits for the first, then reads what it kept
     const job = (docOpening.get(id) ?? Promise.resolve(null)).catch(() => null).then(async (): Promise<{ id: string; added: Added }> => {
       const prior = load(k), now = new Date().toISOString();
@@ -621,7 +633,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
       const snap: DocSnap = { name: glyph(d.name), title: d.title, type: d.type, sha256: d.sha256, bytes: d.original.length, at: now, by: String(by ?? "captain").slice(0, 80),
         files: files.map((f) => ({ path: f.path, sha256: sha(f.data as any), bytes: f.data.length })), chars: d.text.length, pages: d.pages, truncated: d.truncated };
       const room: Room = prior ?? { schema: 1, run: "", card: id, node: "", head: d.sha256, base: d.sha256, turns: [], board: [], sources: [], check: { questions: [] },
-        subject: { kind: "doc", room: id, url: null, name: snap.name, project: null, task: null }, seen: { head: d.sha256, at: now }, heads: [] };
+        subject: { kind: "doc", room: id, url: null, name: snap.name, project: null, task: null }, seen: { head: d.sha256, at: now }, heads: [], ...startOf(from.start) };
       // a version sent before comes back as the current one (its files written again), never as a second entry
       // a version sent before keeps its number (its place in the list); a new one is added last; past 50, the oldest go with their files
       const had = (room.docs ?? []).findIndex((x) => x.sha256 === d.sha256);
@@ -742,15 +754,20 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   // ---------- the room list, the zones and the merge card's summary: from the explainer (its versions, its runs) ----------
   /** the room's latest page, while the captain has not opened the room since it came */
   const unread = (k: Key, r: Room | null) => { const at = explainer.brief(k.id)?.latest?.at ?? null; return at && !(r?.read && r.read >= at) ? at : null; };
+  /** the room's head from what Studio holds: the newest one it knows of (a pull request's, also before its commits are fetched) */
+  const headOf = (k: Key, r: Room): string => { const ctx = k.run ? engine.get(k.run)?.ctx : null;
+    return k.kind === "pr" ? r.pr?.stale?.head ?? r.pr?.head ?? r.head : k.kind === "dir" ? r.dir?.sha ?? r.head : k.kind === "doc" ? r.doc?.sha256 ?? r.head : ctx?.taintedReady?.head ?? ctx?.head ?? r.head; };
   /** what the room list knows of a room, from what Studio holds (no read of GitHub or git). A pull request's end is its state. A
    *  room waits for the captain while its head has no page yet, or a page came since they last looked. */
   const zoneFacts = (k: Key, r: Room): ZoneFacts => {
     const run = k.run ? engine.get(k.run) : null, b = explainer.brief(k.id);
-    const head = k.kind === "pr" ? r.pr?.stale?.head ?? r.pr?.head ?? r.head : k.kind === "dir" ? r.dir?.sha ?? r.head : k.kind === "doc" ? r.doc?.sha256 ?? r.head : run?.ctx.taintedReady?.head ?? run?.ctx.head ?? r.head;
+    const head = headOf(k, r);
     const waiting = k.kind === "merge" ? k.open() : !(b?.heads ?? []).includes(head) || !!unread(k, r);
     const concluded = k.kind === "merge" ? !k.open() : k.kind === "pr" ? !!r.pr && r.pr.state !== "open" : k.kind === "dir" || k.kind === "doc" ? !waiting : !run || ["succeeded", "failed", "cancelled"].includes(run.status);
     return { archived: !!r.archived, running: !!b?.running, concluded, waiting };
   };
+  /** a question the tutor answered (one that failed or was stopped is not) */
+  const answered = (r: { status: string; answer?: string }) => r.status === "done" && !!r.answer;
   const markRead = (k: Key) => { const r = load(k); if (r && unread(k, r)) { r.read = new Date().toISOString(); save(k, r); notify(k); } };
   let self: any = null;
   // "Explain with": the room presented by a skill (src/domain/review-explain.ts), on the room tutor's seat; questions are the tutor's
@@ -833,6 +850,15 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
       try { for (const f of readdirSync(docDir)) if (/^DOC-[0-9a-f]{12}\.json$/.test(f)) push(f.slice(0, -5), join(docDir, f)); } catch {}
       for (const run of engine.list()) { const d = join(engine.rdir(run.id), "review-room"); if (!existsSync(d)) continue; try { for (const f of readdirSync(d)) if (/^(SC-\d+|R-\d+)\.json$/.test(f)) push(f.slice(0, -5), join(d, f)); } catch {} }
       return out.sort((a, b) => Number(b.open) - Number(a.open) || String(b.updatedAt).localeCompare(String(a.updatedAt))); },
+    /** What a Mission's row shows of a room (RoomFacts); null: no such room. Read for every material each time a Mission is read,
+     *  so it stays cheap: no git, no GitHub, no search for the host Task, nothing marked read, no cost in it. */
+    facts(id: string): RoomFacts | null { try {
+      const k = keyOf(id, false), r = load(k); if (!r) return null; const { pages, asks } = explainer.record(k), last = asks.at(-1);
+      return { id: k.id, kind: k.kind, head: headOf(k, r) || null, open: k.open(), running: explainer.running(k.id), archived: !!r.archived, answered: asks.filter(answered).length,
+        last: last ? { question: String(last.question ?? "").slice(0, 200), at: last.at, status: last.status } : null, pages: pages.map((v) => ({ n: v.n, skill: v.skill.name, at: v.at })) }; } catch { return null; } },
+    /** The room's latest answered questions, at most limit, newest last, each answer whole (the version it was about); none for no such room */
+    qa(id: string, limit: number): { n: number; version: number | null; at: string; question: string; answer: string }[] { if (!(limit >= 1)) return []; try {
+      const k = keyOf(id, false); return load(k) ? explainer.record(k).asks.filter(answered).slice(-Math.floor(limit)).map((r) => ({ n: r.n, version: r.from, at: r.at, question: r.question ?? "", answer: r.answer! })) : []; } catch { return []; } },
     /** Archive a room or restore it (the captain, on this Mac): it moves between 封存 and its own zone, and nothing else about it
      *  changes. A room with no file yet (a merge card's, before any page) gets one, or the list could not show it. */
     archive(id: string, on: unknown, by: string) { if (typeof on !== "boolean") throw refuse("archived is true or false", "bad_request");
@@ -840,13 +866,14 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
       if (on) room.archived = { by: String(by ?? "captain").slice(0, 80), at: new Date().toISOString() }; else delete room.archived;
       save(k, room); notify(k); return { archived: on, zone: roomZone(zoneFacts(k, room)), view: this.view(id) }; },
     /** Paste a pull request's URL: Studio reads it (GET) and its head's commits (into its own cache), and opens its room. */
-    async openPr(url: unknown) { const id = await readPr(String(url ?? "").slice(0, 400)); return { id, href: `#/room/${id}`, room: this.view(id) }; },
+    async openPr(url: unknown, start?: RoomStart | null) { const id = await readPr(String(url ?? "").slice(0, 400), start); return { id, href: `#/room/${id}`, room: this.view(id) }; },
     /** Paste a GitHub directory's address (any repository: a public one, or a private one the captain's gh login reads): Studio
      *  reads it, pins its commit and opens its room */
-    async openDir(url: unknown) { const id = await readDir(String(url ?? "").slice(0, 800)); return { id, href: `#/room/${id}`, room: this.view(id) }; },
+    async openDir(url: unknown, start?: RoomStart | null) { const id = await readDir(String(url ?? "").slice(0, 800), start); return { id, href: `#/room/${id}`, room: this.view(id) }; },
     /** Upload or paste a document (a proposal: Markdown, text, HTML, a baton page, a PDF with text): Studio keeps it byte for byte
-     *  by its sha256 and opens its room; the same document with other bytes is the room's next version */
-    async openDoc(input: unknown, by: string) { const { id, added } = await readDoc(input, by); return { id, href: `#/room/${id}`, added, room: this.view(id) }; },
+     *  by its sha256 and opens its room; the same document with other bytes is the room's next version. identity: a Mission's
+     *  material, whose room is its own whatever it is called; start: how its Mission wants a room made now to begin */
+    async openDoc(input: unknown, by: string, o: { identity?: string; start?: RoomStart | null } = {}) { const { id, added } = await readDoc(input, by, o); return { id, href: `#/room/${id}`, added, room: this.view(id) }; },
     /** A room's record exactly as kept (an old room's whiteboard: its turns, scenes and drawings), for the captain to download.
      *  Read only; nothing in the file is changed or removed. */
     exportRoom(id: string) { const k = keyOf(id), r = load(k); if (!r) throw refuse("No such review room", "not_found");

@@ -62,7 +62,7 @@ A Task, PR or open card is Unfiled when no active or paused Mission references i
 - Missions is home: an empty hash opens `#/missions`. The first-run Firstmate welcome is shown above the Missions overview, and redraws in place when the account or Firstmate state changes.
 - Every user value is a text child, never markup, and never passes through `T()`: in 简体中文 only Studio's own words convert, what the captain typed (who, what) stays as typed. Freshness: the page's stream, its reconnect and the tab becoming visible refetch what is open, at most once a second.
 
-Files: `src/missions.ts`, `src/mission-routes.ts`, `public/missions.js`, `public/missions.css`; tests `tests/missions.ts`, `tests/missions-ui.mjs`, `tests/missions-fixture.ts` (`bun run test:missions`).
+Files: `src/missions.ts`, `src/mission-routes.ts`, `public/missions.js`, `public/missions.css`; tests `tests/missions.ts`, `tests/mission-rooms.ts`, `tests/missions-ui.mjs`, `tests/missions-fixture.ts` (`bun run test:missions`).
 
 ## What phase 1 does not do
 

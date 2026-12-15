@@ -66,7 +66,7 @@ A room has one subject and keeps one identity across that subject's heads (`ROOM
   else is refused with the reason (`bad_url`, `not_connected`) before GitHub is read.
 - **A directory of any GitHub repository** (`#/room/DIR-<12 hex of the repository>-<12 hex of its ref and path>`), opened by
   pasting its address on the Review Room's home (`POST /api/review-room/open-dir {url}`, the desktop captain only). Below.
-- **A document** (`#/room/DOC-<12 hex of its name>`): a proposal (a design doc, a PRD, a spec) the captain uploads or pastes on
+- **A document** (`#/room/DOC-<12 hex of its name, or of a Mission material's identity>`): a proposal (a design doc, a PRD, a spec) the captain uploads or pastes on
   the Review Room's home (`POST /api/review-room/open-doc {name, base64} | {title, text}`, the desktop captain only). Below.
 
 The paste box says, before anything is pasted, what opening the room starts: baton, by itself, one paid run on the room's
@@ -166,6 +166,17 @@ since the version before), and the tutor grounds on the document as it would on 
 page, "Version n is newer than the last page" (`[data-doc-newer]`, the two hashes in its title); its subtitle is the
 document's name and sha256. What only a change has is not there.
 
+**A document by identity.** A Mission's material opens its document with an identity (`openDoc(input, by, {identity})`:
+`file:<path>`, `link:<url>`, `note:<mission>/<material>`, `artifact:<id>`), and the room is that identity's
+(`materialRoomId`, the sha256 of the identity) whatever the document is called: two files named README.md are two rooms, the
+same file with new text is its room's next version, and an upload with no identity keeps its name's room (`docRoomId`). Only
+the id differs: the checks, the versions, the one-upload-at-a-time queue and the hashes are the same. The identity is never
+taken from a request: `POST /api/review-room/open-doc` has none.
+
+**How a Mission starts a room.** `openPr`, `openDir` and `openDoc` take an optional `start` (`RoomStart`: the Mission, a skill,
+its instructions). It is written to the room's file (`room.start`) only when the room is made; a room already there never gains
+or changes it, so a room two Missions share starts the way the first one wanted.
+
 **Who hosts a room's paid runs.** A merge card's runs belong to the merge card's live node. A branch's or a pull request's
 run on the reviewer seat of the Task that made it (a pull request: the newest Task whose recorded pull request is that URL):
 the Task's review node, held through an **auxiliary owner** (`engine.auxOwner`): `owns()` accepts it while the Task is kept
@@ -235,6 +246,14 @@ search box covers every zone (the repository too, and a Simplified query finds a
 otherwise folded; no match says so. The zones redraw on the live stream (`review-room` events), the search box left alone;
 coming back from a room reads the list again. A run that ends while the captain is on the room is read as an arrival, so it
 does not wait for them on the list; one that ends while the window is hidden is read when the captain comes back.
+
+**What a room tells a Mission.** A Mission's row reads its room live, nothing copied: `facts(id)` gives the kind, the head (the
+one the zones read, `headOf`), open (the room's key says: a merged pull request's is not, though it still takes runs),
+running, archived, how many questions were answered, the last question asked (cut at 200 characters, with its status: one
+still running or failed is the last but is not counted as answered) and each page version's number, skill name and time; null
+for a malformed id, no such room, or a room with no file yet. `qa(id, limit)` gives the latest answered questions, newest last,
+each answer whole with the version it was about. Both read Studio's own files only: no git, no GitHub, no search for the host
+Task, the page not marked read, and no cost in either.
 
 The browser's back walks Studio's own pages (each is a route). Studio runs in an app window without a back button, so a link
 that leaves Studio (GitHub, a cited page, anything not Studio's origin) always opens in a new window (`target=_blank`,
@@ -717,7 +736,7 @@ document's name), the head and the base (merge cards too). A merge card's room i
 `data/review-room/cache/<hash>.git`; a directory's `data/review-room/dir/<id>.json`, its objects in
 `data/review-room/cache/dir-<hash>.git`; a document's `data/review-room/doc/<id>.json`, its versions in
 `data/review-room/doc/<id>-heads/<sha256>/`. A room's file holds its subject, the heads it saw, `seen`, a pull request's last read,
-a directory's pinned snapshot or a document's versions, its host Task, its Library link, `finished`, the captain's tutor pick, the archive mark and
+a directory's pinned snapshot or a document's versions, its host Task, its Library link, `start` (made by a Mission), `finished`, the captain's tutor pick, the archive mark and
 the read mark; its explainer's state is beside it (`<room>-explain/`, above). A merge card's room has no file until its first
 page (or an archive, or a tutor pick) gives it one. The Studio-wide settings are `data/review-room-settings.json` (the default tutor) and
 `data/review-room-explain.json` (above).
@@ -895,6 +914,8 @@ Done when (each line proved by the named suite; `bun run test:review-room` runs 
     fenced, hash-checked, never a diff; a question grounded on the document and the page; once per version on opening; the
     Library and the list keep it. — review-room-document (each rule); review-room-ui "the Review room's home takes a document
     …", "a document's room …".
+29. A Mission's material has a document room by its identity, never its name; a room keeps the start it was made with; its facts
+    and questions are read without git, GitHub, a write, a read mark or a cost. — mission-rooms (each rule).
 
 Tests: `tests/review-baton.ts`; `tests/review-room.ts` (a real code-firstmate Task to its merge card, a scripted stub provider);
 `tests/review-room-admission.ts` (a staffed Task: the seat's receipt and native admission, the adaptive tutor on one vendor, two
@@ -902,7 +923,7 @@ vendors and one model, a member that is not usable, verification before the run,
 `tests/review-room-anywhere.ts` (two real code-firstmate Tasks, one tainted; the GitHub simulator with a bare repository, a
 host Task, a scripted skill); `tests/review-room-directory.ts` (a local bare repository standing in for GitHub);
 `tests/review-room-document.ts` (neutral sample proposals: Markdown, pasted text, HTML, a baton page, a PDF);
-`tests/review-room-zones.ts`; `tests/review-room-explain.ts`; `tests/review-room-explain-scripts.ts` (a made-up skill package's
+`tests/mission-rooms.ts` (in `bun run test:missions`); `tests/review-room-zones.ts`; `tests/review-room-explain.ts`; `tests/review-room-explain-scripts.ts` (a made-up skill package's
 real scripts in the real sandbox); `tests/review-room-download.ts` (a room seeded on disk, `tests/lib/review-room-download-fixture.mjs`,
 in a real isolated Studio); and on the page, in a real isolated Studio and Chromium, `tests/review-room-ui.mjs`,
 `tests/review-room-zones-ui.mjs`, `tests/review-room-explain-ui.mjs` (1440, 900 and 390 wide, light and dark, English and

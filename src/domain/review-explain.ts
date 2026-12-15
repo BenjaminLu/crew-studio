@@ -992,6 +992,8 @@ export function installExplainer(d: ExplainerDeps) {
       return { versions: st.versions.length, questions: st.runs.filter((r) => r.kind === "ask").length, runs: st.runs.length, usd: Math.round(usd * 10000) / 10000, running: !!live,
         generating: !!live && st.runs.find((r) => r.n === live.run)?.kind === "generate",
         updatedAt: last, latest: latest ? { n: latest.n, at: latest.at, skill: latest.skill.name } : null, heads }; },
+    /** a room's page versions and its questions as kept, by its key (what a Mission reads of it: review-room.ts facts, qa) */
+    record(k: any) { const st = read(k); return { pages: st.versions, asks: st.runs.filter((r) => r.kind === "ask") }; },
     /** a room's versions as kept, for the Library: each version's folder and record (never changed once written) */
     pages(id: string) { const k = d.keyOf(id), st = read(k); return st.versions.map((v) => ({ ...v, dir: join(dirOf(k), `v${v.n}`), run: st.runs.find((r) => r.n === v.run) ?? null })); },
     setSettings(a: { limitMin?: unknown; defaultSkill?: unknown; autoRun?: unknown }) { const next: any = {};

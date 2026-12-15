@@ -31,6 +31,9 @@ export function docName(raw: unknown, file = true): string | null {
 }
 export const docKey = (name: string) => name.replace(/\.[A-Za-z0-9]{1,10}$/, "").normalize("NFKC").toLowerCase().replace(/[\s_-]+/g, " ").trim();
 export const docRoomId = (name: string) => `DOC-${sha(`doc\0${docKey(name)}`).slice(0, 12)}`;
+/** The room of a Mission's material by what the material is (file:<path>, link:<url>, note:<mission>/<material>, artifact:<id>),
+ *  never by its name: two files called README.md are two rooms, and a renamed document keeps its own. */
+export const materialRoomId = (identity: string): string => `DOC-${sha(`material\0${identity}`).slice(0, 12)}`;
 const extOf = (name: string) => { const m = /\.[A-Za-z0-9]{1,10}$/.exec(name); return m ? m[0].toLowerCase() : ""; };
 
 /** What a document holds once read: its bytes as uploaded, its type, the text a run reads, and the files kept beside it (a baton
