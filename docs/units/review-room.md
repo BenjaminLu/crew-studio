@@ -11,7 +11,7 @@ room's own questions about that page, answered by the room's tutor in a chat bes
   over the room, never a column beside it. Neither is saved as the captain's preference (`crew.side`, `crew.chatOpen` stay as
   they were; a fold the captain makes on purpose with the sidebar's own toggle is saved and wins), the onboarding journey and
   the chat button step aside, and leaving the room gives the sidebar and Firstmate back as they were.
-- **The header** is one row: back (to the Task, the Library or the room list), the merge card (a merge card's room), where you
+- **The header** is one row: back (to the Task the captain started, the Library, or, when only Studio's own host Task runs the room, the Mission that uses it, else the room list), the merge card (a merge card's room), where you
   are ("Review room › the room", the first a link to the list), the subject in one line, its state as pills (the pull request
   on GitHub with each reviewer's latest verdict, newer commits Studio could not fetch, a branch's review state, new commits
   since the last page, a directory's pinned commit, a document's version, the change's line counts, the tutor and its
@@ -385,7 +385,7 @@ Quality first: a skill's run is not one model round.
   room's first page, else the skill's **default instructions** when the captain set them, else the last instructions this skill
   was run with (remembered per skill, Studio-wide, in
   `data/review-room-explain-prompts.json`, written when a run starts; a Mission's instructions sent unedited, by itself or
-  confirmed, are never kept there, so they fill no other room, while a text the captain edited is), or with a version's own
+  confirmed, for the room's first page are never kept there, so they fill no other room, while a text the captain edited is), or with a version's own
   when the captain generates again from it; a line under the field says which (your default · what you last asked · edited for this run · empty). "Save as
   default for this skill" keeps the text as that skill's default ("Clear the default" when the field is empty), "Reset to
   default" brings it back after an edit, and "Insert a review checklist" adds Studio's built-in example below the text, never

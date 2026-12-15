@@ -243,6 +243,12 @@ try {
         ok(no.status === 500 && no.json.code === "failed" && /could not save/.test(no.json.error) && / \/ .*沒有/.test(no.json.error) && !kept(m1).understood, "a Mission that cannot be written: said as a save that failed, not a read", JSON.stringify(no)); }
       for (const b of [{}, { on: "yes" }, { on: 1 }]) ok((await post(un, b)).status === 400, `understood ${JSON.stringify(b)} is 400`);
       ok((await post("/api/missions/rooms/DOC-ffffffffffff/understood", { on: true })).status === 404 && (await get("/api/missions/rooms/DOC-ffffffffffff")).json.missions.length === 0, "a room no material has: nothing to mark, no Mission");
+      { // the first one is the room's own choice of Mission: active ones first, then by id, whatever was changed last
+        const a = S.create({ title: "Early" }).id, b = S.create({ title: "Later" }).id, r = x.json.room, ids = async () => (await get(`/api/missions/rooms/${r}`)).json.missions.map((m: any) => m.id).join();
+        for (const m of [a, b]) await open(await mat("room", r, "t", m), {}, m); const all = (await ids()).split(","); ok(all.join() === [...all].sort().join() && all.includes(a) && all.includes(b), "a room's Missions are listed by id", all.join());
+        await post(`/api/missions/rooms/${r}/understood`, { on: true }); await post(`/api/missions/${b}`, { goal: "x" }); ok(await ids() === all.join(), "Got it, or an edit, does not change their order", await ids());
+        await post(`/api/missions/${all[0]}`, { status: "paused" }); ok(await ids() === [...all.slice(1), all[0]].join(), "a paused one comes after the active ones", await ids()); await post(`/api/missions/${all[0]}`, { status: "active" });
+        await post(`/api/missions/rooms/${r}/understood`, { on: false }); for (const m of [a, b]) await post(`/api/missions/${m}/delete`); }
       for (const bad of ["M-01", "doc-0123456789ab", "..%2f..%2fx", "DOC-0123456789ab.json"]) ok((await get(`/api/missions/rooms/${bad}`)).status === 404 && (await post(`/api/missions/rooms/${bad}/understood`, { on: true })).status === 404, `${bad} is no room id: 404`);
 
       // ---- a file that cannot be read ----

@@ -104,6 +104,9 @@ export type Room = { schema: 1; run: string; card: string; node: string; head: s
   read?: string;
   /** an old room's whiteboard fields (shown, opening, translations, lesson, autoTeach, images, …): kept on disk, never read */
   [old: string]: any };
+/** the Tasks Studio makes by itself to run a review room (a pull request's, a directory's, a document's): the room's own */
+const HOST_WORKFLOW = "review-room-host", DIR_HOST_WORKFLOW = "review-room-dir-host", DOC_HOST_WORKFLOW = "review-room-doc-host";
+export const isRoomHostWorkflow = (id: unknown): boolean => id === HOST_WORKFLOW || id === DIR_HOST_WORKFLOW || id === DOC_HOST_WORKFLOW;
 export type ReviewRoom = ReturnType<typeof installReviewRoom>;
 /** the room list's zones, in the order they show */
 export const ROOM_ZONES = ["waiting", "reviewing", "concluded", "archived"] as const;
@@ -161,7 +164,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   const takesRuns = (k: Key) => (k.runs ?? k.open)();
   const inRun = (run: string, id: string) => ({ file: join(engine.rdir(run), "review-room", `${id.replace(/[^\w-]/g, "")}.json`), dir: join(engine.rdir(run), "review-room", `${id.replace(/[^\w-]/g, "")}-images`) });
   /** a review-room-host Task: hosts a pull request's turns when no Task made it; its tutor is the project's crew reviewer */
-  const HOST_WORKFLOW = "review-room-host", HOST_NODE = "review-room", isHostRun = (run: any) => run?.def?.kind === HOST_WORKFLOW;
+  const HOST_NODE = "review-room", isHostRun = (run: any) => run?.def?.kind === HOST_WORKFLOW;
   /** the Task that published a pull request (its reviewer seat hosts the room's turns), the newest one */
   const hostOf = (url: string) => engine.list().filter((r: any) => r.ctx?.pr?.adapter === "github" && String(r.ctx.pr.url ?? "").toLowerCase() === url.toLowerCase() && reviewNode(r)).sort((a: any, b: any) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? ""))).at(0) ?? null;
   const prFile = (id: string) => join(prDir, `${id}.json`);
@@ -169,11 +172,11 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
    *  turn (workflow review-room-dir-host: one node an auxiliary owner holds; it runs no agent, writes nothing and has no crew: the
    *  tutor runs on the model the captain picked or Studio's Automatic pick, confirmed per turn) */
   const dirDir = join(o.dataDir, "review-room", "dir"), dirFile = (id: string) => join(dirDir, `${id}.json`), dirCache = (repository: string) => join(o.dataDir, "review-room", "cache", `dir-${sha(repository.toLowerCase()).slice(0, 16)}.git`);
-  const DIR_HOST_WORKFLOW = "review-room-dir-host", isDirHostRun = (run: any) => run?.def?.kind === DIR_HOST_WORKFLOW;
+  const isDirHostRun = (run: any) => run?.def?.kind === DIR_HOST_WORKFLOW;
   /** a document room (DOC-…): its file, each version's files (<id>-heads/<sha256>/), and the host Task Studio makes on its first
    *  paid run (workflow review-room-doc-host: like a directory's, one node an auxiliary owner holds, no agent, no crew) */
   const docDir = join(o.dataDir, "review-room", "doc"), docFile = (id: string) => join(docDir, `${id}.json`), docHeadDir = (id: string, head: string) => join(docDir, `${id}-heads`, head);
-  const DOC_HOST_WORKFLOW = "review-room-doc-host", isDocHostRun = (run: any) => run?.def?.kind === DOC_HOST_WORKFLOW;
+  const isDocHostRun = (run: any) => run?.def?.kind === DOC_HOST_WORKFLOW;
   /** a host with no project, no crew and no author: a directory's or a document's */
   const isFreeHostRun = (run: any) => isDirHostRun(run) || isDocHostRun(run);
   const docHostInto = (k: Key, room: Room | null) => { const made = room?.host ? engine.get(room.host) : null, host = made && isDocHostRun(made) && made.params?.room === k.id ? made : null;
@@ -835,7 +838,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
         const pr = k.kind === "pr" ? load(k) : null; if (pr?.subject?.url && Date.now() - Date.parse(pr.pr?.attemptedAt ?? pr.pr?.checkedAt ?? "0") > PR_RECHECK_MS) void readPr(pr.subject.url).catch(() => {}); }
       const r = load(k), run = k.run ? engine.get(k.run) : null, open = k.open() && !!s, runs = takesRuns(k) && !!s, sub = r?.subject ?? (s ? subjectRecord(k, s, r) : { kind: k.kind, room: k.id });
       const title = k.kind === "branch" ? { en: `Branch ${run?.ctx.branch ?? k.id}`, "zh-TW": `分支 ${run?.ctx.branch ?? k.id}` } : k.kind === "dir" ? dirTitle(r) : k.kind === "doc" ? docTitle(r) : { en: `Pull request #${sub.number}: ${r?.pr?.title ?? ""}`, "zh-TW": `Pull request #${sub.number}：${r?.pr?.title ?? ""}` };
-      return { ...tutorView(k, s, r, runs), card: { id: k.id, run: k.run, node: k.node, title, status: open ? "open" : "closed" }, subject: sub, task: run ? { id: run.id, title: run.title ?? run.id } : null,
+      return { ...tutorView(k, s, r, runs), card: { id: k.id, run: k.run, node: k.node, title, status: open ? "open" : "closed" }, subject: sub, task: run ? { id: run.id, title: run.title ?? run.id, ...(isRoomHostWorkflow(run.def?.kind) ? { host: true } : {}) } : null,
         pr: k.kind === "pr" ? { id: String(sub.number ?? ""), url: sub.url ?? null } : run?.ctx.pr?.adapter === "github" ? { id: run.ctx.pr.id ?? null, url: run.ctx.pr.url ?? null } : null, prState: prState(r), stale: r?.pr?.stale ?? null, checking: refreshing.has(k.id),
         head: s?.head ?? r?.head ?? null, base: s?.base ?? r?.base ?? null, reviewed: k.kind === "branch" && s ? reviewed(s.run, s.head) : null, local: !!run?.ctx.taintedReady, moved: k.kind === "doc" ? null : movedOf(s, r), seen: r?.seen ?? null, heads: r?.heads ?? [],
         open, runs, closed: open ? null : closedText(k, r), running: explainer.running(k.id) ? -1 : null, offer: runs ? offerOf(k) : null,

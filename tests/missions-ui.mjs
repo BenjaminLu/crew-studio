@@ -187,6 +187,12 @@ try {
     await p.reload(); await got.waitFor(); ok(await lit('false') && await marks() === `M-01:true,${m2}:false`, 'a material bound after the mark: not pressed', await marks());
     await got.click(); await lit('true'); ok(await marks() === `M-01:true,${m2}:true`, 'one click marks the rest', await marks());
     ok(await crumb.innerText() === 'Payments migration', 'a room in two Missions links the one the captain came from');
+    // the way back: the room's own host Task is no page to go back to; the Mission is, and a Task that made the change still is
+    { const back1 = p.locator('.rr-head > .rr-back, .rr-head > [data-mission-slot="back"] > .rr-back').first(), room = new RegExp(`/api/review-room/${seed.room}(\\?.*)?$`), at = async () => [await back1.innerText(), await back1.getAttribute('href')].join(' ');
+      const withTask = async (task) => { await p.unroute(room).catch(() => {}); await p.route(room, async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, json: { ...await a.json(), task } }); }); await p.reload(); await got.waitFor(); };
+      await withTask({ id: T1, title: 'Review room host', host: true }); ok(await at() === 'Mission #/mission/M-01' && await p.locator('[data-room-task]').count() === 0, 'a room Studio hosts by itself goes back to the Mission, never to its host Task', await at());
+      await p.screenshot({ path: join(shots, 'room-back-1440-light.png') }); await back1.focus(); await p.evaluate(() => render()); await p.waitForTimeout(50); ok(await p.evaluate(() => document.activeElement?.matches('[data-room-back]')), 'the back button keeps the keyboard through a live redraw');
+      await withTask({ id: T1, title: 'A code change' }); ok(await at() === `Task #/run/${T1}`, 'a room a real Task hosts goes back to that Task', await at()); await p.unroute(room); await p.reload(); await got.waitFor(); ok(await at() === 'Mission #/mission/M-01', 'a room with no host yet goes back to the Mission too', await at()); }
     await p.goto(`${base}/#/mission/${m2}`); await pageReady(p, m2); await row(x2).locator('[data-material-open]').click(); await p.waitForFunction(() => document.querySelector('[data-room-mission]')?.textContent.includes('Search relaunch'), null, { timeout: 5000 }).catch(() => {});
     ok(await crumb.innerText() === 'Search relaunch', 'and from the other one, the other');
     await api(m2, { status: 'paused' }); await p.goto(`${base}/#/missions`); await p.goto(`${base}/#/room/${seed.room}`); await p.waitForFunction(() => document.querySelector('[data-room-mission]')?.textContent.includes('Payments'), null, { timeout: 5000 }).catch(() => {});
@@ -211,7 +217,8 @@ try {
     // a room no Mission uses
     const lone = await fetch(`${base}/api/review-room/open-doc`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ title: 'Loose notes', text: '# Loose notes' }) }).then((r) => r.json());
     const readIt = p.waitForResponse((r) => r.url().endsWith(`/api/missions/rooms/${lone.id}`), { timeout: 5000 }).then(() => true, () => false); await p.goto(`${base}/#/room/${lone.id}`); await p.waitForSelector(`[data-review-room="${lone.id}"]`); const read = await readIt; await p.waitForTimeout(100);
-    ok(read && await crumb.count() === 0 && await p.locator('[data-room-understood]').count() === 0, 'a room that no Mission uses shows neither'); await back(); }
+    ok(read && await crumb.count() === 0 && await p.locator('[data-room-understood]').count() === 0, 'a room that no Mission uses shows neither');
+    ok(await p.locator('.rr-head .rr-back').first().innerText() === 'Rooms' && await p.locator('.rr-head .rr-back').first().getAttribute('href') === '#/room', 'and goes back to the rooms'); await back(); }
 
   // a link: its text is pasted, or a file chosen
   const link = await p.locator('[data-material]').first().getAttribute('data-material'), box = p.locator(`[data-material-content="${link}"]`);

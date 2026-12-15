@@ -25,7 +25,7 @@ async function read(id) {
   paint(id);
 }
 const marked = (st) => !!st.missions?.length && st.missions.every((m) => m.material?.understood);
-/** the Mission the address names, else the one already shown here (a mark changes the list's order), else the first: active ones come first */
+/** the Mission the address names, else the one already shown here (its status may have changed meanwhile), else the first: active ones come first */
 function missionOf(id, st) {
   const by = (x) => x && st.missions?.find((m) => m.id === x), m = (current() === id && by(S.route.query?.get("mission"))) || by(st.pick) || st.missions?.[0] || null;
   st.pick = m?.id ?? null; return m;
@@ -64,10 +64,13 @@ function noteOf(id, st) {
     st.readErr && !st.missions ? line(`${T("Studio could not read which Mission uses this room", "Studio 讀不到這間審查室屬於哪個任務目標")}${T(": ", "：")}${said(st.readErr)}`, { "data-room-mission-error": "" }) : null,
     window.crewRoomExplain?.state?.(id)?.first?.missing === true ? h("p", { class: "rr-paste-offer", role: "note", "data-room-first-missing": "" }, T("The Mission's default skill is gone from the library, so this room uses Studio's default.", "任務目標預設的 skill 已經不在技能庫，這間審查室改用 Studio 的預設。")) : null].filter(Boolean);
 }
-const SLOTS = { crumb: crumbOf, button: buttonOf, note: noteOf };
+/** the header's way back where no Task of the captain's made the room: its Mission, else the rooms */
+const backOf = (id, st) => { const m = missionOf(id, st), to = m ? `${T("Back to the Mission", "回到任務目標")}: ${m.title}` : T("Back to the rooms", "回到審查室列表");
+  return [h("a", { class: "rr-back", href: m ? `#/mission/${enc(m.id)}` : "#/room", "data-room-back": m?.id ?? "", title: to, "aria-label": to }, icon("back", "rr-ic"), h("span", {}, m ? T("Mission", "任務目標") : T("Rooms", "審查室")))]; };
+const SLOTS = { back: backOf, crumb: crumbOf, button: buttonOf, note: noteOf };
 /** a link or button that had the keyboard keeps it when it is drawn again */
 function keepFocus(kids) {
-  const a = document.activeElement, key = ["data-room-mission", "data-room-understood"].find((k) => a?.hasAttribute?.(k)), el = key && kids.find((x) => x.hasAttribute(key) && x.tagName === a.tagName);
+  const a = document.activeElement, key = ["data-room-back", "data-room-mission", "data-room-understood"].find((k) => a?.hasAttribute?.(k)), el = key && kids.find((x) => x.hasAttribute(key) && x.tagName === a.tagName);
   if (el) queueMicrotask(() => { if (el.isConnected && (document.activeElement === document.body || !document.activeElement)) el.focus({ preventScroll: true }); });
   return kids;
 }
@@ -88,5 +91,5 @@ function paint(id = current()) {
 addEventListener("hashchange", () => setTimeout(() => { const id = current(); for (const [k, st] of RM) if (k !== id) Object.assign(st, { missions: null, err: null, readErr: null, pick: null }); if (id && !stOf(id).reading && !stOf(id).busy) read(id); }, 0));
 const again = () => { const id = current(); if (id && !stOf(id).busy) read(id); };
 addEventListener("crew:live", again); document.addEventListener("visibilitychange", () => { if (!document.hidden) again(); });
-window.crewRoomMission = { crumb: (r) => slot(r, "crumb"), button: (r) => slot(r, "button"), note: (r) => slot(r, "note"), paint };
+window.crewRoomMission = { back: (r) => slot(r, "back"), crumb: (r) => slot(r, "crumb"), button: (r) => slot(r, "button"), note: (r) => slot(r, "note"), paint };
 })();

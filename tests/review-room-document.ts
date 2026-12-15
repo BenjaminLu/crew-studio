@@ -136,7 +136,7 @@ try {
     "a document's page is paid and asks to confirm first, naming the document as its materials (no diff); nothing is made before", JSON.stringify(e?.offer?.materials));
   let n0 = TOOLRES.length; script.push(baton("Reading list v1", [["mat_list", {}], ["mat_read", { path: "README.md" }], ["mat_read", { path: "document.md" }], ["mat_read", { path: "diff.txt" }]]));
   const r1 = await pageIn(id), hosts = E.list().filter((r: any) => r.def.kind === "review-room-doc-host");
-  ok(hosts.length === 1 && hosts[0].params.room === id && room.view(id).task?.id === hosts[0].id && r1?.status === "done" && X.view(id).versions.length === 1,
+  ok(hosts.length === 1 && hosts[0].params.room === id && room.view(id).task?.id === hosts[0].id && room.view(id).task.host === true && r1?.status === "done" && X.view(id).versions.length === 1,
     "confirmed, the first page makes the document's host Task, once, and runs to its version", JSON.stringify({ hosts: hosts.length, r: r1 && [r1.status, r1.error] }));
   { const ls = listed(n0), [readme, docmd, diff] = reads(n0);
     ok(ls.includes("document.md") && ls.includes("versions.md") && ls.includes("document/original.md") && !ls.some((p) => /^(diff\.txt|commits\.md|head\/|pull-request\.md)/.test(p)) && /error|not found|no such/i.test(diff ?? ""),

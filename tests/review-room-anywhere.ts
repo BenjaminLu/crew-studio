@@ -194,7 +194,7 @@ const explainRec = (E: any, run: string) => E.trusted(run).entries.filter((x: an
   sim.transformNext("GET", (v: any) => ({ ...v, head: { ...v.head, ref: EVIL_REF } }), "/pulls/1");
   const opened: any = await room.openPr("https://github.com/fixture/project/pull/1/"), pid = prRoomId("fixture/project", 1);
   const v1: any = room.view(pid, true), cacheDir = join(H.data, "review-room", "cache"), caches = existsSync(cacheDir) ? Bun.spawnSync(["ls", cacheDir]).stdout.toString().trim().split("\n") : [];
-  ok(opened.id === pid && opened.href === `#/room/${pid}` && v1.subject.url === "https://github.com/fixture/project/pull/1" && v1.head === A && v1.prState.state === "open" && v1.task?.id === host.id, "the pasted URL opens the pull request's room at its head, hosted by the Task that published it", JSON.stringify({ s: v1.subject, head: v1.head, task: v1.task }));
+  ok(opened.id === pid && opened.href === `#/room/${pid}` && v1.subject.url === "https://github.com/fixture/project/pull/1" && v1.head === A && v1.prState.state === "open" && v1.task?.id === host.id && !("host" in v1.task), "the pasted URL opens the pull request's room at its head, hosted by the Task that published it", JSON.stringify({ s: v1.subject, head: v1.head, task: v1.task }));
   ok(sim.calls.length > 0 && sim.calls.every((c) => c.method === "GET") && ["/pulls/1", "/pulls/1/reviews?per_page=100&page=1", "/pulls/1/comments?per_page=100&page=1", "/issues/1/comments?per_page=100&page=1", "/pulls/1/files?per_page=100&page=1"].every((p) => sim.calls.some((c) => c.path === p)),
     "GitHub is only read: every API call is a GET of the pull request, its reviews, comments and files", JSON.stringify(sim.calls.map((c) => `${c.method} ${c.path}`)));
   const cache = join(cacheDir, caches[0] ?? "-");
@@ -364,7 +364,7 @@ const explainRec = (E: any, run: string) => E.trusted(run).entries.filter((x: an
   script.push(baton("It adds a second line"));
   const h1 = await pageIn(room, opened.id, "captain (desktop test)");
   const hosts = E.list().filter((r: any) => r.workflow === "review-room-host"), host = hosts[0], v1: any = room.view(opened.id);
-  ok(hosts.length === 1 && host.params.project === "proj" && host.params.pr === "https://github.com/fixture/project/pull/5" && v1.task?.id === host.id && h1?.status === "done" && X.view(opened.id).versions.length === 1,
+  ok(hosts.length === 1 && host.params.project === "proj" && host.params.pr === "https://github.com/fixture/project/pull/5" && v1.task?.id === host.id && v1.task.host === true && h1?.status === "done" && X.view(opened.id).versions.length === 1,
     "the first confirmed page makes one host Task for this pull request, and the page is made on it", JSON.stringify([hosts.map((r: any) => r.id), h1?.status, h1?.error]));
   { const picked: any = room.setTutor(opened.id, { provider: "codex", model: "other-model" }, "captain");
     ok(picked.offer.provider === "codex" && picked.offer.independence.level === null && /unknown/.test(picked.offer.independence.en) && !/Different vendor/.test(picked.offer.independence.en),

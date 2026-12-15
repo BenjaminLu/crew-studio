@@ -13,7 +13,7 @@
 import { homedir } from "node:os";
 import { hasSession } from "./csrf";
 import { readDocumentBody } from "./domain/review-doc";
-import { ROOM_ID } from "./domain/review-room";
+import { ROOM_ID, isRoomHostWorkflow } from "./domain/review-room";
 import { contentOf, createMaterialRooms, materialRow, openError, type MaterialRow, type RoomsPort } from "./mission-rooms";
 import { MissionStore, applyLive, byYouFirst, liveChanges, materialsOfRoom, missionPending, missionSummary, notLive, prEntry, recordedLive, unfiled, type CardRef, type Mission, type MissionStatus, type PrRow } from "./missions";
 
@@ -41,8 +41,6 @@ function checkRef(kind: string, ref: string) {
   else if (!/^[A-Za-z0-9._:-]{1,120}$/.test(ref)) throw new Bad(`a ${kind} reference is an id of letters, digits and . _ : -`);
 }
 
-/** the Task Studio makes by itself to run a review room (src/domain/review-room.ts): the room's own, nothing to file */
-const ROOM_HOST = /^review-room(-dir|-doc)?-host$/;
 export function createMissionRoutes(d: MissionDeps) {
   const store = new MissionStore(d.dataDir);
   const rooms = createMaterialRooms({ store, dataDir: d.dataDir, home: d.home ?? homedir(), rooms: d.rooms, artifactDoc: d.artifactDoc });
@@ -75,7 +73,8 @@ export function createMissionRoutes(d: MissionDeps) {
     const u = unfiled(store.list(), runs, rows.map((r) => r.id), cards);
     // each PR with its stage as a Mission page shows it; the ones not in production yet first
     const prs = rows.filter((r) => u.prs.includes(r.id)).map((r) => prEntry(r.id, r));
-    return { tasks: runs.filter((r) => u.tasks.includes(r.id) && !ROOM_HOST.test(r.workflow)), prs: [...prs.filter((p) => notLive(p.stage)), ...prs.filter((p) => !notLive(p.stage))], cards: cards.filter((c) => u.cards.includes(c.id)) };
+    // a review room's host Task is the room's own: nothing to file
+    return { tasks: runs.filter((r) => u.tasks.includes(r.id) && !isRoomHostWorkflow(r.workflow)), prs: [...prs.filter((p) => notLive(p.stage)), ...prs.filter((p) => !notLive(p.stage))], cards: cards.filter((c) => u.cards.includes(c.id)) };
   };
 
   function edit(m: Mission, sub: string, b: any) {
@@ -140,7 +139,9 @@ export function createMissionRoutes(d: MissionDeps) {
   async function ofRoom(req: Request, room: string, sub: string, write: boolean): Promise<Response | null> {
     if (write !== (sub === "understood") || (sub && sub !== "understood")) return null;
     if (!ROOM_ID.test(room)) return json({ error: "no such review room", code: "notFound" }, 404);
-    if (!write) return json({ missions: materialsOfRoom(store.list(), room).map(({ mission: m, material: x }) => ({ id: m.id, title: m.title, emoji: m.emoji, material: { id: x.id, title: x.title, understood: x.understood ?? null } })) });
+    // active first, then by id: a mark or an edit changes no order, so a room opened from elsewhere keeps its Mission
+    const order = ["active", "paused", "done"], place = (m: Mission) => order.indexOf(m.status);
+    if (!write) return json({ missions: materialsOfRoom(store.list().sort((a, b) => place(a) - place(b) || a.id.localeCompare(b.id, "en", { numeric: true })), room).map(({ mission: m, material: x }) => ({ id: m.id, title: m.title, emoji: m.emoji, material: { id: x.id, title: x.title, understood: x.understood ?? null } })) });
     const b: any = await req.json().catch(() => null);
     if (typeof b?.on !== "boolean") throw new Bad("on is true or false");
     let materials = 0;
