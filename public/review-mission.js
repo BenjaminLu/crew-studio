@@ -66,7 +66,7 @@ function noteOf(id, st) {
 }
 /** the header's way back where no Task of the captain's made the room: its Mission, else the rooms */
 const backOf = (id, st) => { const m = missionOf(id, st), to = m ? `${T("Back to the Mission", "回到任務目標")}: ${m.title}` : T("Back to the rooms", "回到審查室列表");
-  return [h("a", { class: "rr-back", href: m ? `#/mission/${enc(m.id)}` : "#/room", "data-room-back": m?.id ?? "", title: to, "aria-label": to }, icon("back", "rr-ic"), h("span", {}, m ? T("Mission", "任務目標") : T("Rooms", "審查室")))]; };
+  return [h("a", { class: "rr-back", href: m ? `#/mission/${enc(m.id)}` : "#/room", "data-room-back": m?.id ?? "", title: to, "aria-label": to }, icon("roomback", "rr-ic"), h("span", {}, m ? T("Mission", "任務目標") : T("Rooms", "審查室")))]; };
 const SLOTS = { back: backOf, crumb: crumbOf, button: buttonOf, note: noteOf };
 /** a link or button that had the keyboard keeps it when it is drawn again */
 function keepFocus(kids) {
