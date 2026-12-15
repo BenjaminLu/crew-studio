@@ -87,8 +87,11 @@ export async function resolveBin(name: string, c: ToolsCtx): Promise<BinState & 
     const b = brewOf(c);
     if (!b) return { name, state: "missing", recipe: r.id, reason: { en: `${name} missing: ${r.note ?? ""}; no Homebrew at a prefix you own was found`, zh: `缺 ${name}：需要 Homebrew 的 ${r.brew}，但沒有找到你自己擁有的 Homebrew` } };
     const plan = brewPlan(b, r.brew);
+    // Studio's stop (c.signal) ends it like the 30-minute bound does: SIGTERM, so brew removes what it half-installed
     const p = Bun.spawn(plan.argv, { env: plan.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-    const timer = setTimeout(() => p.kill(), 1_800_000); const code = await p.exited; clearTimeout(timer);
+    const end = () => p.kill(), timer = setTimeout(end, 1_800_000); c.signal?.addEventListener("abort", end, { once: true }); if (c.signal?.aborted) end();
+    const code = await p.exited; clearTimeout(timer); c.signal?.removeEventListener("abort", end);
+    if (c.signal?.aborted) return { name, state: "missing", recipe: r.id, reason: { en: `${name} missing: brew install ${r.brew} was stopped with Studio`, zh: `缺 ${name}：brew install ${r.brew} 隨 Studio 停止而中斷` } };
     const again = findBin(name, c); if (code === 0 && again) return again;
     return { name, state: "missing", recipe: r.id, reason: { en: `${name} missing: brew install ${r.brew} exited ${code}`, zh: `缺 ${name}：brew install ${r.brew} 失敗（${code}）` } };
   }
@@ -111,7 +114,7 @@ export async function fetchTool(r: ToolRecipe, s: ToolSource, c: ToolsCtx): Prom
     if (got !== s.sha256) throw Object.assign(new Error(`the download's sha256 is ${got.slice(0, 16)}…, not the recipe's ${s.sha256.slice(0, 16)}…: refused, nothing installed`), { zh: `下載檔的 sha256 跟取得方式釘住的不一樣：拒絕，什麼都沒裝` });
     const stage = join(work, "stage"); mkdirSync(stage, { recursive: true });
     if (s.kind === "tar") {
-      const x = await roundExec(["/usr/bin/tar", "-xf", file, "-C", stage], { cwd: work, writes: [stage], tmp: join(work, "tmp"), dataDir: c.dataDir, protect: c.protect, timeoutS: 600 });
+      const x = await roundExec(["/usr/bin/tar", "-xf", file, "-C", stage], { cwd: work, writes: [stage], tmp: join(work, "tmp"), dataDir: c.dataDir, protect: c.protect, timeoutS: 600, signal: c.signal });
       if (x.code !== 0) throw new Error(`unpacking failed: ${x.stderr.trim().slice(-200)}`);
     } else {
       // a disk image is attached read-only, outside the sandbox (hdiutil needs the disk service), never opened in Finder; the app is copied out, then detached

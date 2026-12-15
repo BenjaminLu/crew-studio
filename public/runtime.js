@@ -1612,7 +1612,9 @@ function firstWorkflow(arg){
     preview,status,
     h("p",{class:"faint"},T("Drafting, previewing, editing nodes and saving are free: no Task, no staffing. Firstmate's graph is labeled as AI model output; the starter is labeled as not AI generated. Staffing is confirmed only when you click Run. The coffee shop is the advanced example.","起草、預覽、設定節點與儲存都免費：不建立任務、不派工。Firstmate 的流程圖標示為 AI 模型產出；起始範本標示為非 AI 生成。只有按下執行時才確認人員配置。咖啡店是進階範例。")),
     h("div",{class:"actions"},h("a",{class:"btn",href:"#/workflows"},T("Saved workflows","已儲存的流程")),h("a",{class:"btn ghost",href:"#/workflows/coffee-kit"},T("Advanced example: coffee shop","進階範例：咖啡店"))));
-  const advanced=h("details",{class:"card x-pad","data-custom-workflow":""},h("summary",{},T("Design a custom workflow with Firstmate","進階：和 Firstmate 設計自己的流程")));
+  // opening it is saved on the summary's click, as the example below is: the toggle event comes a task later, and a redraw
+  // landing in between (the first Claude or Cursor status read) leaves it on the old page, so the new one drew it closed
+  const advanced=h("details",{class:"card x-pad","data-custom-workflow":""},h("summary",{onclick:()=>{draft.customOpen=!advanced.open;save();}},T("Design a custom workflow with Firstmate","進階：和 Firstmate 設計自己的流程")));
   advanced.open=draft.customOpen===true;
   advanced.addEventListener("toggle",()=>{if(!advanced.isConnected)return;draft.customOpen=advanced.open;save();});
   while(root.children.length>1)advanced.append(root.children[1]);
