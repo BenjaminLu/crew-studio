@@ -177,6 +177,8 @@ function docBox() {
       `Markdown、純文字、HTML（包括 baton 做的頁面）或有文字的 PDF，最大 ${docSize(DOC_MAX)}。Studio 在這台 Mac 上保留一份副本，不會把檔案當網頁打開。`)),
     DOC.err ? h("p", { class: "rr-err", role: "alert", "data-doc-error": "" }, DOC.err) : null));
 }
+/** a Mission's material takes its document the same way (public/missions.js) */
+window.crewReviewDoc = { accept: DOC_ACCEPT, tooBig: docTooBig, size: docSize, base64: base64Of };
 window.crewReviewRoomPrBox = (project, repository) => h("section", { class: "card x-pad", "data-project-review-room": project }, prBox(`project:${project}`, repository));
 async function checkNow(id) {
   if (PR.checking.has(id)) return; PR.checking.add(id); RR.err.delete(id); rerender();

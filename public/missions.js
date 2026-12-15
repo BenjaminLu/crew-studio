@@ -5,11 +5,12 @@
 //   #/unfiled          the work no active or paused Mission claims, each with an "Add to Mission" picker
 // and the sidebar's Missions section (before Projects). Data: GET /api/missions, /api/missions/<id>, /api/missions/unfiled
 // (src/mission-routes.ts); writes POST there over the page's session. Every user value is a text child of h(), never markup.
-// Freshness: the page's one stream (wrun, scard, prs), the stream's (re)connect and the tab becoming visible refetch what is
+// Freshness: the page's one stream (wrun, scard, prs), a room's events on a Mission page, the stream's (re)connect and the tab becoming visible refetch what is
 // open, at most once a second. Loaded after projects.js, before backbone.js.
 (() => {
 const MS = { list: null, listErr: null, pages: new Map(), unfiled: null, unfiledErr: null, at: 0, timer: null, busy: false, again: false,
-  draft: "", focusNew: false, newErr: null, open: new Map(), seen: new Set(), errs: new Map(), me: null };
+  draft: "", focusNew: false, newErr: null, open: new Map(), seen: new Set(), errs: new Map(), me: null,
+  mats: new Map(), want: null, roomDefault: new Map(), skills: null, explain: null };
 const STAGES = ["review", "fix", "merge", "rolling", "live"];
 const STAGE_WORD = { review: ["In review", "審查中"], fix: ["Needs a fix", "待修正"], merge: ["Ready to merge", "可合併"], rolling: ["Rolling out", "部署中"],
   live: ["Live", "已上線"], closed: ["Closed", "已關閉"], unknown: ["Stage unknown", "階段未知"] };
@@ -23,7 +24,9 @@ const W = (pair) => (pair ? T(pair[0], pair[1]) : "");
 const LX = (o) => (o ? T(o.en ?? "", o["zh-TW"] ?? o.tw ?? o.en ?? "") : "");
 const enc = encodeURIComponent;
 const getJ = async (u) => { const r = await fetch(u); let j = {}; try { j = await r.json(); } catch {} if (!r.ok) { const e = new Error(j.error || `HTTP ${r.status}`); e.status = r.status; throw e; } return j; };
-const postJ = async (u, b) => { const r = await fetch(u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b ?? {}) }); let j = {}; try { j = await r.json(); } catch {} if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`); return j; };
+const postJ = async (u, b) => { const r = await fetch(u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b ?? {}) }); let j = {}; try { j = await r.json(); } catch {} if (!r.ok || j.error) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { code: j.code, status: r.status }); return j; };
+/** a refusal the server words twice ("English / 中文") in the page's language; any other text as it is */
+const said = (t) => { const s = String(t ?? ""), cjk = /[\u3400-\u9fff]/; for (let at = s.lastIndexOf(" / "); at > 0; at = s.lastIndexOf(" / ", at - 1)) if (!cjk.test(s.slice(0, at))) return cjk.test(s.slice(at)) ? T(s.slice(0, at), s.slice(at + 3)) : s; return s; };
 const mine = () => ["missions", "mission", "unfiled"].includes(S.route?.name);
 /** a paired phone reads Missions but every write is the Mac's (the routes answer 403 desktopOnly): no write control is drawn */
 const ro = () => MS.me?.kind === "phone";
@@ -39,9 +42,11 @@ const withIn = (attrs, anim) => { const a = anim(); if (!a) return attrs; return
 /** a write takes the focus out of the field it came from, so the redraw is not held for it (app.js soft) */
 const release = () => { const a = document.activeElement; if (a && $("#view")?.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.blur(); };
 const refocus = (sel) => requestAnimationFrame(() => { const el = document.querySelector(sel); if (el) el.focus({ preventScroll: true }); });
-const redraw = () => { drawSide(); if (mine()) soft(); };
+/** a redraw keeps the keyboard's place: the button or link it was on is found again by its key (app.js render) */
+const keeping = (draw) => { render.restore = true; try { draw(); } finally { render.restore = false; } };
+const redraw = () => { drawSide(); if (mine()) keeping(soft); };
 /** the page's own write or refusal draws at once: the focus has left the field (release), so nothing is held for it */
-const own = () => { drawSide(); if (mine()) render(); };
+const own = () => { drawSide(); if (mine()) keeping(render); };
 
 // ---------- reads ----------
 /** an answer of another shape (an older server, a stub that answers {} to every /api path) reads as unreadable, never as a crash */
@@ -160,7 +165,7 @@ const errBox = (id, sec) => { const e = errOf(id, sec); return e ? h("div", { cl
 async function act(id, sub, body, sec, focus) {
   release();
   try { await postJ(`/api/missions/${enc(id)}${sub ? `/${sub}` : ""}`, body); MS.errs.delete(`${id}:${sec}`); }
-  catch (e) { MS.errs.set(`${id}:${sec}`, e.message); }
+  catch (e) { MS.errs.set(`${id}:${sec}`, said(e.message)); }
   await after(id);
   if (focus) refocus(focus);
   return !MS.errs.has(`${id}:${sec}`);
@@ -239,26 +244,112 @@ function runningSec(d, id) {
     h("div", { class: "card ms-list" }, empty ? h("div", { class: "ms-empty-row" }, T("No Tasks or PRs yet. Add one below, or file it from Unfiled.", "還沒有任務或 PR。在下面加，或從未歸檔加入。")) : null,
       d.tasks.map(taskRow), d.prs.map(prRow), h("div", { class: "ms-foot" }, link, errBox(id, "running"))));
 }
+/** the built-in baton's name carries "(built in)" beside the captain's own baton: a chip has no room for it */
+const pageSkill = (name) => String(name || "").replace(/ \(built in\)$/, "");
+const BATON = "studio-baton";
+/** what the desktop's Materials need: the skill library (the room default's list, read again each time that opens) and the review room's own default */
+function loadRoomChoices(again = false) {
+  if (MS.skills && !again || ro()) return; MS.skills ||= [];
+  Promise.all([getJ("/api/skills").then((j) => { MS.skills = Array.isArray(j.skills) ? j.skills : []; }), getJ("/api/review-room/explain/settings").then((j) => { MS.explain = j; })].map((x) => x.catch(() => {}))).then(redraw);
+}
+/** opening it makes a first page by itself: no page yet, and baton is what the Mission (else Studio) starts a room with */
+const makesFirst = (x, m) => !x.facts?.pages?.length && x.facts?.open !== false && !x.facts?.archived && !!MS.explain?.autoRun && (m.roomDefault?.skill ?? MS.explain.defaultSkill) === BATON;
+/** a row's own state: opening, why it was refused, the box for a link's content with what was typed. Kept outside the row: the page redraws it */
+const matKey = (id, x) => `${id}/${x.id}/${x.addedAt}`;
+const matUi = (id, x) => { const k = matKey(id, x); let u = MS.mats.get(k); if (!u) MS.mats.set(k, u = { busy: false, err: null, code: null, box: false, text: "", file: null }); return u; };
+/** Open a material's room. The captain is taken there only when this is still the page, and the row, they are waiting on */
+async function openMaterial(id, x, body) {
+  const key = matKey(id, x), u = matUi(id, x); if (u.busy) return;
+  const row = `[data-material-open="${CSS.escape(x.id)}"]`, text = `[data-material-text="${CSS.escape(x.id)}"]`, send = `[data-material-send="${CSS.escape(x.id)}"]`;
+  const here = () => curId() === id, focus = (sel) => { if (here() && MS.want === key) refocus(sel); };
+  const refused = (err, code = null) => Object.assign(u, { err, code });
+  MS.want = key; refused(null); release(); u.busy = true; own(); focus(u.box ? send : row);
+  try {
+    const content = !body ? {} : body.file ? { name: body.file.name, base64: await window.crewReviewDoc.base64(body.file) } : { text: body.text };
+    const out = await postJ(`/api/missions/${enc(id)}/materials/${enc(x.id)}/room`, content);
+    Object.assign(u, { busy: false, box: false, text: "", file: null }); if (out.gone) refused(said(out.gone));
+    if (here() && MS.want === key) { if (out.gone) toast(said(out.gone)); location.hash = out.href; }
+  } catch (e) {
+    u.busy = false;
+    if (e.code === "needs_content") { u.box = true; own(); return focus(text); }
+    refused(said(e.message), e.code);
+    if (e.status !== 404 || e.code !== "notFound") { own(); return focus(u.box && !u.file ? text : u.box ? send : row); }
+    // the material, or its Mission, was removed while its room opened: there may be no row left to say it under
+    const st = MS.pages.get(id); await loadPage(id); const now = MS.pages.get(id);
+    if (now?.err?.status === 404) { delete now.data; toast(T("This Mission was deleted.", "這個任務目標已經被刪除。")); }
+    else { refused(T("This material is no longer on this Mission.", "這份資料已經不在這個任務目標裡。")); if (!st?.data?.materials || !now?.data?.materials.some((y) => y.id === x.id)) { MS.errs.set(`${id}:materials`, u.err); MS.mats.delete(key); } }
+    await loadList(); own();
+  }
+}
+function contentBox(x, u, id) {
+  const close = () => { Object.assign(u, { box: false, err: null }); release(); own(); refocus(`[data-material-open="${CSS.escape(x.id)}"]`); };
+  const go = () => { const none = u.file ? false : !u.text.trim(), err = none ? T("Paste the text or choose a file first.", "請先貼上內容或選一個檔案。") : window.crewReviewDoc.tooBig(u.file || new Blob([u.text]));
+    if (!err) return openMaterial(id, x, u.file ? { file: u.file } : { text: u.text });
+    Object.assign(u, { err, code: null }); release(); own(); refocus(u.file ? `[data-material-send="${CSS.escape(x.id)}"]` : `[data-material-text="${CSS.escape(x.id)}"]`); };
+  const file = h("input", { type: "file", hidden: true, tabindex: "-1", accept: window.crewReviewDoc.accept, onchange: (e) => { const f = e.target.files?.[0]; if (!f) return; Object.assign(u, { file: f, err: null }); own(); refocus(`[data-material-send="${CSS.escape(x.id)}"]`); } });
+  return h("form", { class: "ms-content", "data-material-content": x.id, "aria-label": `${T("The content of", "內容")}: ${x.title}`, onsubmit: (e) => { e.preventDefault(); go(); }, onkeydown: (e) => { if (e.key === "Escape" && !e.isComposing && !u.busy) { e.stopPropagation(); close(); } } },
+    h("p", { class: "faint" }, T("The page needs your sign-in, so Studio does not open it.", "這份文件要登入才看得到，Studio 不會去讀。")), file,
+    u.file ? h("div", { class: "ms-content-f" }, icon("doc", "ic sm"), h("span", {}, `${u.file.name} · ${window.crewReviewDoc.size(u.file.size)}`), h("button", { type: "button", class: "btn ghost sm", "data-material-nofile": x.id, disabled: u.busy, onclick: () => { Object.assign(u, { file: null, err: null }); own(); refocus(`[data-material-text="${CSS.escape(x.id)}"]`); } }, T("Paste the text instead", "改用貼上")))
+      : h("textarea", { class: "input", rows: 5, "data-material-text": x.id, readonly: u.busy, placeholder: T("Paste its text here", "把內容貼在這裡"), "aria-label": T("The document's text", "文件內容"), oninput: (e) => { u.text = e.target.value; } }, u.text),
+    h("div", { class: "ms-content-b" }, h("button", { type: "submit", class: "btn primary sm", "data-material-send": x.id, "aria-busy": u.busy ? "true" : null }, u.busy ? T("Opening…", "開啟中…") : T("Open its room", "開啟審查室")),
+      u.file ? null : h("button", { type: "button", class: "btn sm", "data-material-pick": x.id, disabled: u.busy, onclick: () => file.click() }, T("Choose a file…", "選擇檔案…")),
+      h("button", { type: "button", class: "btn ghost sm", disabled: u.busy, onclick: close }, T("Cancel", "取消"))));
+}
+function materialRow(x, m, id) {
+  const f = x.facts, n = f?.answered || 0, u = ro() ? { busy: false } : matUi(id, x), state = x.understood ? "understood" : n ? "asked" : "none";
+  const last = f?.last?.question || "";
+  const line = u.busy ? T("Opening its room…", "正在開啟審查室…")
+    : state === "understood" ? [T("✓ Got it", "✓ 懂了"), x.newer ? T(" · newer version since", " · 之後有新版本") : null]
+    : state === "asked" ? [T(`${n} ${n === 1 ? "question" : "questions"} · not clear yet`, `已問 ${n} 題 · 還沒懂`), last ? T(" · last: ", " · 最後一問：") : null, last || null]
+    : T("Not asked yet", "還沒問");
+  const body = [icon(MAT_ICON[x.kind] || "doc", "ic sm"), h("span", { class: "ms-mat-b" }, h("span", { class: "ms-row-t" }, x.title),
+    h("span", { class: `ms-mat-s ${state}`, title: state === "asked" ? last || null : null }, line),
+    h("span", { class: "ms-mat-m" }, (f?.pages || []).map((v) => h("span", { class: "badge", "data-material-page": String(v.n) }, `v${v.n} ${pageSkill(v.skill)}`)),
+      h("span", { class: "ms-mat-w" }, h("span", {}, W(SOURCE_WORD[x.source])), x.title !== x.ref ? h("code", { class: "ms-id" }, x.ref) : null)))];
+  const main = !ro() ? h("button", { type: "button", class: "ms-plain ms-mat-open", "data-material-open": x.id, "aria-busy": u.busy ? "true" : null,
+      title: makesFirst(x, m) ? T("Opens its room and makes a first page", "開啟審查室，並先做一份說明頁") : T("Open its review room", "開啟它的審查室"), onclick: () => openMaterial(id, x) }, body)
+    : x.room ? h("a", { class: "ms-plain ms-mat-open", "data-material-open": x.id, href: `#/room/${enc(x.room)}` }, body)
+    : h("div", { class: "ms-mat-open" }, body);
+  const href = x.kind === "link" && isUrl(x.ref) ? x.ref : x.kind === "pr" ? `#/prs?pr=${enc(x.ref)}` : null, orig = T("Open the original", "開啟原件");
+  return h("div", { class: "ms-mat", "data-material": x.id, "data-material-state": state }, h("div", { class: "ms-row" }, main,
+      href ? h("a", { class: "btn ghost icon ms-orig", href, ...(x.kind === "link" ? { target: "_blank", rel: "noopener noreferrer" } : {}), "data-material-original": x.id, title: orig, "aria-label": `${orig}: ${x.title}` }, icon("link", "ic sm")) : null,
+      ro() ? null : h("button", { type: "button", class: "btn ghost icon ms-x", title: T("Remove", "移除"), "aria-label": `${T("Remove", "移除")}: ${x.title}`, onclick: () => { MS.mats.delete(matKey(id, x)); act(id, "materials", { remove: x.id }, "materials"); } }, icon("x", "ic sm"))),
+    u.box ? contentBox(x, u, id) : null,
+    u.err ? h("div", { class: "err ms-mat-err", role: "alert", "data-material-error": x.id }, u.err, u.code === "not_connected" ? [" ", h("a", { href: "#/projects" }, T("Open Projects", "開啟專案"))] : null) : null);
+}
+/** The skill and instructions this Mission's new rooms start with. What is typed is kept until it is saved */
+function roomDefaultBox(m, id) {
+  if (ro()) return null;
+  const st = MS.roomDefault.get(id) || { open: false, draft: null }; MS.roomDefault.set(id, st);
+  const cur = { skill: m.roomDefault?.skill || "", prompt: m.roomDefault?.prompt || "" }, v = st.draft || cur, skills = MS.skills || [];
+  const nameOf = (sid) => { const s = skills.find((k) => k.id === sid); return sid === BATON ? T("baton (built in)", "baton（內建）") : s?.name || sid; };
+  const edit = (x) => { st.draft = { ...(st.draft || cur), ...x }; };
+  const prompt = h("textarea", { class: "input", rows: 3, maxlength: 2000, "data-room-default-prompt": id, disabled: !v.skill, placeholder: T("e.g. Link every claim to its line on GitHub.", "例如：每個說法都連到 GitHub 的那一行。"), oninput: (e) => edit({ prompt: e.target.value }) }, v.prompt);
+  const pick = h("select", { class: "input", "data-room-default-skill": id, onchange: (e) => { edit({ skill: e.target.value }); prompt.disabled = !e.target.value; } },
+    h("option", { value: "", selected: !v.skill }, T("Studio's own default", "Studio 的預設")),
+    v.skill && !skills.some((s) => s.id === v.skill) ? h("option", { value: v.skill, selected: true }, nameOf(v.skill)) : null,
+    skills.map((s) => h("option", { value: s.id, selected: s.id === v.skill }, nameOf(s.id))));
+  const save = async (e) => { e.preventDefault(); const sent = st.draft || cur;
+    if (await act(id, "room-default", sent.skill ? { skill: sent.skill, prompt: sent.prompt } : { clear: true }, "room-default", "[data-room-default-save]")) { if (st.draft === sent) st.draft = null; own(); toast(T("Room default saved", "已儲存審查室預設")); } };
+  return h("details", { class: "ms-rd", "data-room-default": id, open: st.open, ontoggle: (e) => { if (st.open === e.target.open) return; st.open = e.target.open; if (st.open) loadRoomChoices(true); } },
+    h("summary", {}, T("Room default", "審查室預設"), h("span", { class: "faint" }, ` · ${cur.skill ? nameOf(cur.skill) : T("Studio's own default", "Studio 的預設")}`)),
+    h("form", { onsubmit: save },
+      h("p", { class: "faint" }, T("A room opened from this Mission starts with this. Rooms already there stay as they are.", "從這個任務目標新開的審查室會照這個開始，已有的審查室不變。")),
+      h("label", {}, h("span", {}, T("Skill", "技能")), pick), h("label", {}, h("span", {}, T("Instructions", "指示")), prompt),
+      h("button", { type: "submit", class: "btn sm", "data-room-default-save": id }, T("Save", "儲存"))), errBox(id, "room-default"));
+}
 function materialsSec(d, id) {
-  const row = (x) => {
-    const where = x.kind === "link" && isUrl(x.ref) ? h("a", { class: "ms-row-main", href: x.ref, target: "_blank", rel: "noopener noreferrer" }, h("span", { class: "ms-row-t" }, x.title))
-      : x.kind === "pr" ? h("a", { class: "ms-row-main", href: `#/prs?pr=${enc(x.ref)}` }, h("span", { class: "ms-row-t" }, x.title))
-      : h("span", { class: "ms-row-main" }, h("span", { class: "ms-row-t" }, x.title));
-    return h("div", { class: "ms-row", "data-material": x.id }, icon(MAT_ICON[x.kind] || "doc", "ic sm"), where,
-      h("span", { class: "ms-src faint" }, x.title !== x.ref ? h("code", { class: "ms-id" }, x.ref) : null, h("span", {}, W(SOURCE_WORD[x.source]))),
-      ro() ? null : h("button", { type: "button", class: "btn ghost icon ms-x", title: T("Remove", "移除"), "aria-label": T("Remove", "移除"), onclick: () => act(id, "materials", { remove: x.id }, "materials") }, icon("x", "ic sm")));
-  };
+  loadRoomChoices();
   const add = ro() ? null : h("form", { class: "ms-inline ms-mat-add", onsubmit: (e) => {
     e.preventDefault(); const ref = e.target.querySelector("[data-material-ref]").value.trim(), title = e.target.querySelector("[data-material-title]").value.trim(); if (!ref) return;
-    const kind = isUrl(ref) ? "link" : ref.startsWith("/") || ref.startsWith("~/") ? "file" : /^[\w.-]+\/[\w.-]+#\d+$/.test(ref) ? "pr" : /^[\w.:-]+$/.test(ref) ? "artifact" : null;
-    if (!kind) { MS.errs.set(`${id}:materials`, T("Paste a link (https://…), a path (/… or ~/…), a PR (owner/repo#12) or an artifact id.", "貼上連結（https://…）、路徑（/… 或 ~/…）、PR（owner/repo#12）或成品 id。")); release(); own(); refocus("[data-material-ref]"); return; }
+    const kind = isUrl(ref) ? "link" : ref.startsWith("/") || ref.startsWith("~/") ? "file" : /^[\w.-]+\/[\w.-]+#\d+$/.test(ref) ? "pr" : /^[\w.:-]+$/.test(ref) ? "artifact" : "note";
     act(id, "materials", { add: { kind, ref, ...(title ? { title } : {}) } }, "materials", "[data-material-ref]");
-  } }, h("input", { class: "input", type: "text", autocomplete: "off", "data-material-ref": "1", placeholder: T("Paste a link or a path", "貼上連結或路徑"), "aria-label": T("Link or path", "連結或路徑") }),
+  } }, h("input", { class: "input", type: "text", autocomplete: "off", "data-material-ref": "1", placeholder: T("Link, path or finding", "連結、路徑或發現"), "aria-label": T("Link, path or finding", "連結、路徑或發現") }),
     h("input", { class: "input", type: "text", autocomplete: "off", maxlength: 200, "data-material-title": "1", placeholder: T("Title (optional)", "標題（選填）"), "aria-label": T("Title", "標題") }),
     h("button", { class: "btn", type: "submit" }, T("Add", "加入")));
   return h("section", { class: "ms-sec", "data-sec": "materials", "aria-labelledby": "msMat" },
-    h("div", { class: "sec-head" }, h("h2", { id: "msMat" }, T("Materials", "資料")), d.materials.length ? h("span", { class: "badge" }, String(d.materials.length)) : null),
-    h("div", { class: "card ms-list" }, d.materials.length ? d.materials.map(row) : h("div", { class: "ms-empty-row" }, T("Links, files and PRs that help this Mission.", "對這個任務目標有用的連結、檔案和 PR。")),
+    h("div", { class: "sec-head" }, h("h2", { id: "msMat" }, T("Materials", "資料")), d.materials.length ? h("span", { class: "badge" }, String(d.materials.length)) : null), roomDefaultBox(d.mission, id),
+    h("div", { class: "card ms-list" }, d.materials.length ? d.materials.map((x) => materialRow(x, d.mission, id)) : h("div", { class: "ms-empty-row" }, T("Links, files and PRs that help this Mission.", "對這個任務目標有用的連結、檔案和 PR。")),
       h("div", { class: "ms-foot" }, add, errBox(id, "materials"))));
 }
 function asksSec(m, id) {
@@ -352,6 +443,8 @@ routes.unfiled = viewUnfiled;
 
 // ---------- freshness ----------
 for (const t of ["wrun", "scard", "prs"]) window.liveListen?.(t, () => refresh());
+// a question answered or a page made in a room changes its material's row
+for (const t of ["review-room", "review-explain"]) window.liveListen?.(t, () => { if (curId()) refresh(); });
 addEventListener("crew:live", () => refresh());
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 // a page opened again shows what it had at once and refetches behind it (route() has set S.route by then)

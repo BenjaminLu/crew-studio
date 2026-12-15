@@ -4,7 +4,7 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // Mission. The real server on temporary data (tests/missions-fixture.ts: two Tasks, one waiting at a card), PR watch off.
 //   node tests/missions-ui.mjs          (PLAYWRIGHT_MODULE may point at a playwright install)
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -110,8 +110,9 @@ try {
   const mat = p.locator('[data-material]').first();
   ok((await mat.innerText()).includes('<img') && await mat.locator('img').count() === 0, 'a material title is literal text, never markup');
   await p.locator('[data-material-ref]').fill('javascript:alert(1)'); await p.locator('[data-material-ref]').press('Enter');
-  await p.waitForSelector('[data-sec="materials"] [role="alert"]');
-  ok(await p.locator('[data-material]').count() === 1 && /Paste a link/.test(await p.locator('[data-sec="materials"] [role="alert"]').innerText()), 'a reference that is no link, path, PR or id is refused on the page', await p.locator('[data-sec="materials"] [role="alert"]').innerText());
+  await p.waitForSelector('[data-material="m2"]', { timeout: 5000 }).catch(() => {});
+  ok(await p.locator('[data-material="m2"]').count() === 1 && await p.locator('[data-material="m2"] a').count() === 0, 'a script address is no link: it is kept as a note, with nothing to follow');
+  await p.click('[data-material="m2"] .ms-x'); await p.waitForSelector('[data-material="m2"]', { state: 'detached' });
   await p.locator('[data-material-ref]').fill('http://'); await p.locator('[data-material-ref]').press('Enter');
   await p.waitForFunction(() => /http\(s\) URL/.test(document.querySelector('[data-sec="materials"] [role="alert"]')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
   ok(await p.locator('[data-material]').count() === 1 && /a link must be an http\(s\) URL/.test(await p.locator('[data-sec="materials"] [role="alert"]').innerText()), "the server's refusal (400) shows inline in the section", await p.locator('[data-sec="materials"] [role="alert"]').innerText());
@@ -121,6 +122,95 @@ try {
   await p.waitForSelector('[data-pr-row="acme/api#12"]');
   ok((await p.locator('[data-pr-row="acme/api#12"]').getAttribute('data-stage')) === 'unknown','a PR linked while PR watch is off: stage unknown');
   ok(await p.locator('[data-pr-row="acme/api#12"] .ms-track i').count() === 5, 'its dot track has the five stages');
+
+  // ---- a material's row: what was asked, and its room ----
+  const api = (path, body) => fetch(`${base}/api/missions/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, json: await r.json() }));
+  const addMat = async (ref, title = '') => { const n = await p.locator('[data-material]').count(); await p.locator('[data-material-ref]').fill(ref); await p.locator('[data-material-title]').fill(title); await p.locator('[data-material-ref]').press('Enter');
+    await p.waitForFunction((k) => document.querySelectorAll('[data-material]').length === k + 1, n); return p.locator('[data-material]').last().getAttribute('data-material'); };
+  const row = (id) => p.locator(`[data-material="${id}"]`), state = (id) => row(id).getAttribute('data-material-state');
+  const back = async () => { await p.goto(`${base}/#/mission/M-01`); await pageReady(p, 'M-01'); };
+  const inRoom = (id) => p.waitForFunction((x) => location.hash.startsWith(x), `#/room/${id}`, { timeout: 8000 }).then(() => true, () => false);
+  const said = (id) => p.locator(`[data-material-error="${id}"]`);
+
+  const fresh = await addMat(seed.files.fresh, 'Cut-over plan');
+  ok(await state(fresh) === 'none' && /Not asked yet/.test(await row(fresh).innerText()), 'a new material reads Not asked yet', await row(fresh).innerText());
+  await p.waitForFunction((x) => document.querySelector(`[data-material-open="${x}"]`)?.title === 'Opens its room and makes a first page', fresh, { timeout: 4000 }).catch(() => {});
+  ok(await row(fresh).locator('[data-material-open]').getAttribute('title') === 'Opens its room and makes a first page', 'with no page yet, the row says its room makes the first one');
+  { const b = await row(fresh).boundingBox(); await p.mouse.click(b.x + b.width / 2, b.y + b.height - 3); } // not on the title: the whole row opens it
+  ok(await inRoom('DOC-'), 'a click on a file row lands in its room', p.url());
+  await back(); await p.waitForTimeout(300);
+  ok(await state(fresh) === 'none', 'back on the Mission, nothing was asked', await state(fresh));
+  const asked = await addMat(seed.files.asked, 'Reconcile notes');
+  await row(asked).locator('[data-material-open]').focus(); await p.keyboard.press('Enter');
+  ok(await inRoom(seed.room), 'Enter on a row opens its room', p.url());
+  await back(); await p.waitForSelector(`[data-material="${asked}"][data-material-state="asked"]`);
+  { const t = await row(asked).innerText(); ok(/1 question · not clear yet · last: Why <b>only<\/b> five fields\?/.test(t) && await row(asked).locator('b').count() === 0, 'one answered question: how many, not clear yet, the last one, as text', t);
+    const chips = await row(asked).locator('[data-material-page]').allInnerTexts(); ok(chips.join() === 'v1 baton,v2 slides', 'its page versions are chips, without "(built in)"', chips.join()); }
+  ok((await row(asked).locator('[data-material-open]').getAttribute('title')) === 'Open its review room', 'a room with a page promises no first page');
+
+  // "Got it", then a newer version
+  await api(`rooms/${seed.room}/understood`, { on: true }); await p.reload(); await pageReady(p, 'M-01');
+  ok(await state(asked) === 'understood' && /✓ Got it/.test(await row(asked).innerText()) && !/newer version/.test(await row(asked).innerText()), 'understood: Got it', await row(asked).innerText());
+  writeFileSync(seed.files.asked, '# Reconcile\n\nNow six fields.\n'); await api(`M-01/materials/${asked}/room`, {}); await p.reload(); await pageReady(p, 'M-01');
+  ok(/✓ Got it · newer version since/.test(await row(asked).innerText()), 'a version after it is said', await row(asked).innerText());
+  await api(`rooms/${seed.room}/understood`, { on: false });
+
+  // a link: its text is pasted, or a file chosen
+  const link = await p.locator('[data-material]').first().getAttribute('data-material'), box = p.locator(`[data-material-content="${link}"]`);
+  ok(await row(link).locator('a[data-material-original]').getAttribute('href') === 'https://example.com/runbook', 'the original stays a link of its own');
+  await row(link).locator('[data-material-open]').click(); await box.waitFor({ timeout: 5000 });
+  ok(/The page needs your sign-in, so Studio does not open it\./.test(await box.innerText()) && p.url().endsWith('#/mission/M-01'), 'a link asks for its content under the row', await box.innerText());
+  ok(await p.waitForFunction(() => document.activeElement?.matches('[data-material-text]'), null, { timeout: 2000 }).then(() => true, () => false), 'the text field has the focus');
+  await p.keyboard.press('Escape'); await box.waitFor({ state: 'detached' });
+  ok(await p.waitForFunction((x) => document.activeElement?.getAttribute('data-material-open') === x, link, { timeout: 2000 }).then(() => true, () => false), 'Escape closes it and gives the row the focus back');
+  await row(link).locator('[data-material-open]').click(); await box.waitFor();
+  await box.locator('[data-material-send]').click(); await said(link).waitFor();
+  ok(/Paste the text or choose a file first/.test(await said(link).innerText()), 'nothing pasted: said, the box stays');
+  await box.locator('input[type=file]').setInputFiles({ name: 'photo.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK') });
+  await p.waitForFunction((x) => /photo\.docx/.test(document.querySelector(`[data-material-content="${x}"]`)?.textContent || ''), link); await box.locator('[data-material-send]').click();
+  await p.waitForFunction((x) => /Only a document opens a room/.test(document.querySelector(`[data-material-error="${x}"]`)?.textContent || ''), link);
+  ok(!/只有文件/.test(await said(link).innerText()), 'a refused file says why, in the page\'s language', await said(link).innerText());
+  await box.locator('[data-material-nofile]').click();
+  await box.locator('[data-material-text]').fill('# Runbook\n\nStep one.'); await api('M-01', { goal: 'Both paths agree for a week' });
+  await full(p); await p.screenshot({ path: join(shots, 'material-content-1440-light.png'), fullPage: true });
+  await box.locator('[data-material-send]').click();
+  ok(await inRoom('DOC-'), 'its text pasted, the link opens its room', p.url());
+  await back(); await row(link).locator('[data-material-open]').click();
+  ok(await inRoom('DOC-'), 'a second click asks for nothing'); await back();
+
+  // a finding becomes a note; refusals
+  const note = await addMat('F3 duplicate submit');
+  ok(await p.evaluate(async (x) => (await (await fetch('/api/missions/M-01')).json()).mission.materials.find((m) => m.id === x)?.kind, note) === 'note', 'text that is no link, path, PR or id is kept as a note');
+  const gone = await addMat('/nonexistent/plan.md'); await row(gone).locator('[data-material-open]').click(); await said(gone).waitFor();
+  ok(/The file is no longer there/.test(await said(gone).innerText()) && await row(gone).locator('[aria-busy="true"]').count() === 0, 'a refused open says why under its row', await said(gone).innerText());
+  const pr = await addMat('https://github.com/acme/kit/pull/7'); await row(pr).locator('[data-material-open]').click(); await said(pr).waitFor();
+  ok(await said(pr).locator('a[href="#/projects"]').count() === 1, 'a repository that is not connected links to Projects', await said(pr).innerText());
+  // removed in another window while its room opens: said, nothing left hanging
+  await p.route(new RegExp(`/materials/${gone}/room$`), async (r) => { await api('M-01/materials', { remove: gone }); await r.fulfill({ status: 404, json: { error: 'no such material', code: 'notFound' } }); });
+  await row(gone).locator('[data-material-open]').click(); await row(gone).waitFor({ state: 'detached' });
+  ok(/no longer on this Mission/.test(await p.locator('[data-err="materials"]').innerText().catch(() => '')) && await p.locator('[data-sec="materials"] [aria-busy="true"]').count() === 0, 'a material removed while it opened is said in the section');
+  // left for another page while a room opens: the answer does not pull the captain back
+  let answer; const held = new Promise((r) => { answer = r; });
+  await p.route(new RegExp(`/materials/${fresh}/room$`), async (r) => { await held; await r.continue(); });
+  await row(fresh).locator('[data-material-open]').click(); await row(fresh).locator('[aria-busy="true"]').waitFor();
+  await p.goto(`${base}/#/missions`); await p.waitForSelector('[data-missions]'); { const done = p.waitForResponse((r) => r.url().endsWith(`/materials/${fresh}/room`)); answer(); await done; } await p.waitForTimeout(300);
+  ok(p.url().endsWith('#/missions'), 'an open that answers after the captain left does not move the page', p.url());
+  await back();
+
+  // the whole Mission deleted while a room opens: the page says so
+  { const m = (await api('', { title: 'Short lived' })).json, x = (await api(`${m.id}/materials`, { add: { kind: 'note', ref: 'A finding' } })).json.materials[0].id;
+    await p.goto(`${base}/#/mission/${m.id}`); await pageReady(p, m.id); await p.route(new RegExp(`/${m.id}/materials/${x}/room$`), async (r) => { await api(`${m.id}/delete`, {}); await r.continue(); });
+    await row(x).locator('[data-material-open]').click();
+    ok(await p.waitForSelector('[data-mission-missing]', { timeout: 5000 }).then(() => true, () => false), 'a Mission deleted while a room opened reads No such Mission'); await back(); }
+
+  // ---- the Mission's room default ----
+  const rd = p.locator('[data-room-default]'); await rd.locator('summary').click(); await p.waitForSelector('[data-room-default-skill] option[value="studio-baton"]', { state: 'attached' });
+  ok(await rd.locator('[data-room-default-prompt]').getAttribute('maxlength') === '2000', 'the instructions take 2000 characters');
+  await rd.locator('[data-room-default-skill]').selectOption('studio-baton'); await rd.locator('[data-room-default-prompt]').fill('Cite GitHub lines.'); await rd.locator('[data-room-default-save]').click();
+  await p.waitForFunction(() => /baton/.test(document.querySelector('[data-room-default] summary')?.textContent || ''));
+  await p.reload(); await pageReady(p, 'M-01'); await rd.locator('summary').click(); await p.waitForSelector('[data-room-default-skill] option[value="studio-baton"]', { state: 'attached' });
+  ok(await rd.locator('[data-room-default-skill]').inputValue() === 'studio-baton' && await rd.locator('[data-room-default-prompt]').inputValue() === 'Cite GitHub lines.', 'a saved room default survives a reload');
+  await full(p); await p.screenshot({ path: join(shots, 'room-default-1440-light.png'), fullPage: true });
   const txt = await p.locator('#view').innerText();
   ok(!COST.test(txt), 'no cost words on the Mission page');
   await full(p); await p.screenshot({ path: join(shots, 'mission-1440-light.png'), fullPage: true });
@@ -159,6 +249,9 @@ try {
     await o.p.goto(`${base}/#/mission/M-01`); await pageReady(o.p, 'M-01'); await o.p.waitForTimeout(400);
     ok(await o.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll on the Mission page at ${width} ${theme} ${lang}`);
     ok(!COST.test(await o.p.locator('#view').innerText()), `no cost words at ${width} ${theme} ${lang}`);
+    if (lang === 'zh-TW') { const t = await o.p.locator('[data-material-state="asked"]').innerText(); ok(/已問 1 題 · 還沒懂 · 最後一問：/.test(t), `zh-TW: the asked row at ${width}`, t); }
+    if (width === 390) { await o.p.locator('[data-room-default] summary').click(); await o.p.waitForSelector('[data-room-default-skill]:visible'); const pr = o.p.locator('[data-material]').last(); await pr.locator('[data-material-open]').click(); await o.p.waitForSelector('[data-material-error]');
+      ok(await o.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('[data-sec="materials"] *')].every((e) => e.closest('.sr') || e.getBoundingClientRect().right <= innerWidth + 1)), `the room default and a refusal fit at 390 ${theme} ${lang}`); }
     await full(o.p); await o.p.screenshot({ path: join(shots, `mission-${width}-${theme}-${lang}.png`), fullPage: true });
     await o.p.goto(`${base}/#/unfiled`); await o.p.waitForSelector('[data-unfiled]'); await o.p.waitForTimeout(300);
     ok(await o.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll on Unfiled at ${width} ${theme} ${lang}`);
@@ -180,10 +273,12 @@ try {
   // ---- a paired phone reads Missions; no write control is drawn (every write is the Mac's: 403 desktopOnly) ----
   { const o = await open(390, 'light'); await o.ctx.route(/\/api\/remote\/me$/, (r) => r.fulfill({ json: { kind: 'phone', device: { name: 'test phone' }, allowDrive: false } }));
     await o.p.goto(`${base}/#/mission/M-01`); await pageReady(o.p, 'M-01'); await o.p.waitForSelector('[data-mission-readonly]');
-    const writes = await o.p.evaluate(() => ['[data-done-add]', '[data-done-remove]', '[data-link-ref]', '[data-material-ref]', '[data-ask-who]', '[data-ask-remove]', '[data-ask-confirm]', '.ms-x', '[data-mission-add]']
+    const writes = await o.p.evaluate(() => ['[data-done-add]', '[data-done-remove]', '[data-link-ref]', '[data-material-ref]', '[data-ask-who]', '[data-ask-remove]', '[data-ask-confirm]', '.ms-x', '[data-mission-add]', '[data-material-content]', '[data-room-default]', 'button[data-material-open]']
       .filter((sel) => document.querySelector(sel)));
     const locked = await o.p.evaluate(() => [...document.querySelectorAll('[data-done-chip], [data-mission-status], [data-ask-status]')].every((e) => e.disabled) && document.querySelector('[data-mission-title]').readOnly && document.querySelector('[data-mission-goal]').readOnly);
     ok(!writes.length && locked && await o.p.locator('[data-done-chip]').count() === 2, 'phone: the Mission page reads, with no write control (chips, status and fields locked)', JSON.stringify({ writes, locked }));
+    ok(await o.p.locator('[data-material-state="asked"] a[data-material-open]').getAttribute('href') === `#/room/${seed.room}` && await o.p.locator('[data-material]').last().locator('[data-material-open]').count() === 0, 'phone: a row with a room links to it, one without is plain text');
+    await full(o.p); await o.p.screenshot({ path: join(shots, 'mission-390-phone-materials.png'), fullPage: true });
     await o.p.goto(`${base}/#/missions`); await o.p.waitForSelector('[data-mission-row="M-01"]');
     ok(await o.p.locator('[data-mission-new]').count() === 0 && await o.p.locator('[data-mission-add]').count() === 0, 'phone: no new-Mission form or + button');
     await o.p.goto(`${base}/#/unfiled`); await o.p.waitForSelector('[data-unfiled]:not([data-loading])');

@@ -81,13 +81,17 @@ A Task, PR or open card is Unfiled when no active or paused Mission references i
 
 - Overview (`#/missions`, the home): one row per Mission with done count, waiting count and running count; done Missions folded; an Unfiled notice when there is any; the new-Mission form.
 - Mission page (`#/mission/<id>`): title, status and the "Done when" chips (each with a × that removes it); then Waiting on you (open cards of the Mission's Tasks and answered asks) first; Running (Tasks and PRs with their stage, and a link to Unfiled); Materials; Asks (each with a × that removes it).
-- A PR row and a PR material link to `#/prs?pr=<id>`: the Pull requests page opens the tab that holds it (open, Merged, Live), marks the row, scrolls it into view and focuses it.
-- On a paired phone the pages read only: no new-Mission form, no add, remove, link or picker, and the chips, status and fields are locked, with a note to make changes on the Mac.
+- A material's row opens its review room, from the keyboard too; "Open the original" (a link, a PR) and × are buttons of their own. It shows where its questions stand (Not asked yet; how many were answered and the last one; ✓ Got it, with "newer version since" once the room's head moved) and the room's page versions as chips. A room with no page yet that baton starts by itself says so in the row's title.
+- A refused open says why under its row (`not_connected` links to Projects); `needs_content` opens a box there for the link's text or a file. What was typed stays through a refresh and a refusal. A material or Mission removed meanwhile is said in the section or on the page. A room that opens after the captain left the page does not move them.
+- Room default, folded above the list: the skill and instructions (2000 characters) new rooms of this Mission start with; "Studio's own default" clears it.
+- The Materials form takes a link, a path, `owner/repo#N` or an id; any other text is kept as a note (a finding).
+- A PR row and a PR material's "Open the original" link to `#/prs?pr=<id>`: the Pull requests page opens the tab that holds it (open, Merged, Live), marks the row, scrolls it into view and focuses it.
+- On a paired phone the pages read only: a material with a room links to it, the others are plain text; no content box, no room default, no new-Mission form, no add, remove, link or picker, and the chips, status and fields are locked, with a note to make changes on the Mac.
 - Motion: the current PR stage and a running Task's dot pulse three times, then rest; none with reduced motion.
 - Unfiled (`#/unfiled`).
 - Sidebar: a Missions item first in the backbone, with the number waiting on the captain; below the backbone, a Missions section listing each active or paused Mission. The Projects section sits after it and folds first when the window is short.
 - Missions is home: an empty hash opens `#/missions`. The first-run Firstmate welcome is shown above the Missions overview, and redraws in place when the account or Firstmate state changes.
-- Every user value is a text child, never markup, and never passes through `T()`: in 简体中文 only Studio's own words convert, what the captain typed (who, what) stays as typed. Freshness: the page's stream, its reconnect and the tab becoming visible refetch what is open, at most once a second.
+- Every user value is a text child, never markup, and never passes through `T()`: in 简体中文 only Studio's own words convert, what the captain typed (who, what) stays as typed. Freshness: the page's stream (on a Mission page also the review rooms' events), its reconnect and the tab becoming visible refetch what is open, at most once a second.
 
 Files: `src/missions.ts`, `src/mission-routes.ts`, `src/mission-rooms.ts`, `public/missions.js`, `public/missions.css`; tests `tests/missions.ts`, `tests/mission-rooms.ts`, `tests/missions-ui.mjs`, `tests/missions-fixture.ts` (`bun run test:missions`).
 

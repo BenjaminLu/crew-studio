@@ -13,8 +13,10 @@ it. Describe it from this page, never from memory. Firstmate cannot read a Missi
   the "Done when" chips (a chip is ticked by the captain, or by itself when its evidence is a pull request that is live).
   Below, in order: Waiting on you (open cards of the Mission's Tasks and answered asks), Running (its Tasks and pull
   requests; a pull request shows its stage: In review, Needs a fix, Ready to merge, Rolling out, Live, or Stage unknown
-  when pull request watch does not know it), Materials (links, pull requests, files, artifacts, rooms) and Asks (who the
-  captain has to ask, what, and whether it is to ask, asked, answered or confirmed).
+  when pull request watch does not know it), Materials (links, pull requests, files, artifacts, rooms, notes; a row
+  opens that material's review room and shows how many questions were answered there, the last one, whether the captain
+  got it, and the room's page versions; "Room default" sets the skill and instructions new rooms start with) and Asks (who
+  the captain has to ask, what, and whether it is to ask, asked, answered or confirmed).
 - **Unfiled (`#/unfiled`).** The Tasks, pull requests and open cards that no active or paused Mission claims. Each has an
   "Add to Mission" picker. A done Mission no longer claims its work, so that work returns here.
 - **What the captain does there.** Create, edit and delete a Mission, change its status, add, tick and remove "Done when"
@@ -22,7 +24,7 @@ it. Describe it from this page, never from memory. Firstmate cannot read a Missi
   that pull request on the Pull requests page (`#/prs`).
 - **Home.** Studio opens on Missions; the sidebar lists its Missions item with the number waiting on the captain, and each
   active or paused Mission below it.
-- **Not yet.** No review room on a material, no Firstmate thread per Mission, no automatic filing of work: linking is the
+- **Not yet.** No Firstmate thread per Mission, no automatic filing of work: linking is the
   captain's. Firstmate does not link, file or edit anything there.
 
 ## Environment
