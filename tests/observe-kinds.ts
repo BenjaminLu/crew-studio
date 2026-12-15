@@ -184,6 +184,8 @@ try {
     const untrusted = (g: any, path: string) => { const of = g.untrusted.filter((p: string) => p.replace(/\[\d+\]/g, "[]") === `data.${path}`); return of.length > 0; };
     const missionFile = join(F.H.data, "missions", "M-01.json"), before = readFileSync(missionFile, "utf8"), g = await get("mission:M-01");
     ok(g.data.materials[0].room === DOC_ROOM && g.data.materials[0].qa.at(-1).question === "Why two options?", "Firstmate reads what was asked in the Mission", J(g.data.materials));
+    { const rr: any = (F.H.engine as any).reviewRoom, was = rr.qa; rr.qa = (id: string, n: number) => was(id, n).map((q: any) => ({ ...q, pictures: 2 })); const p = await get("mission:M-01"); rr.qa = was;
+      ok(p.data.materials[0].qa[0].pictures === 2 && !p.untrusted.some((x: string) => x.endsWith(".pictures")) && !("pictures" in g.data.materials[0].qa[0]), "a question that had pictures says how many; one without says nothing", J(p.data.materials[0].qa)); }
     ok(untrusted(g, "materials[].qa[].answer") && g.data.materials[0].qa[0].answer.source === "the tutor's answer (a model)", "an answer is marked untrusted", J(g.untrusted));
     ok(g.route === "#/mission/M-01" && g.data.title === "Payments migration" && g.data.done.map((d: any) => d.checked).join() === "true,false" && g.data.materials[1].ref === "Submitting twice books twice." && g.data.roomDefault.prompt === "One page." && g.data.asks[0].what === "Which field is compared?" && g.data.materials[0].newer === true,
       "its title, done items (a live pull request reads ticked), notes, asks and Room default, as the captain wrote them", J(g.data));
@@ -257,7 +259,9 @@ try {
     edit((j) => j.materials.push(null)); const o1 = await get(`mission:${odd}`);
     ok(/gone, or its file is damaged/.test(o1.data.materials[0].problem) && o1.data.materials[0].title === "Material m1" && /damaged/.test(o1.data.materials[2].problem), "a material whose room is gone, or that is damaged, says so", J(o1.data.materials));
     ok(o1.data.materials[1].ref === "~/notes/plan.md" && !J(o1).includes(homedir()), "a file on this Mac is named from the home folder", J(o1.data.materials[1]));
-    edit((j) => { j.tasks = [5]; j.done = [null]; }); const o2 = await get(`mission:${odd}`), l2: any = await O.call("studio_list", { kind: "mission" });
+    edit((j) => { j.tasks = [5]; j.done = [null]; }); const said: string[] = [], err = console.error; console.error = (...a: any[]) => { said.push(a.map(String).join(" ")); };
+    const o2 = await get(`mission:${odd}`); await get(`mission:${odd}`); console.error = err; ok(said.length === 1 && said[0].includes(odd) && /Error/.test(said[0]), "why a Mission could not be read whole is in Studio's log, once", J(said));
+    const l2: any = await O.call("studio_list", { kind: "mission" });
     ok(o2.data.title === "Odd ends" && /damaged/.test(o2.data.problem) && l2.data.entries.some((e: any) => e.id === odd && /damaged/.test(e.problem)) && l2.data.total === S.list().length, "a damaged Mission still reads by its title and says it is damaged; the others are listed as before", J([o2.data, l2.data.entries.map((e: any) => e.id)]));
     ok((await failOf(() => get("mission:M-99")))?.code === "not_found" && (await failOf(() => get("mission:nope")))?.code === "invalid_params", "no such Mission, and an id that is none"); }
 

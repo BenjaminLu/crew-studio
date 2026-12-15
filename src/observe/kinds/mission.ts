@@ -16,6 +16,11 @@ const UNKNOWN = "Studio cannot tell which Task this room belongs to: its text is
 const DAMAGED = "This entry in the Mission's file is damaged";
 const DAMAGED_MISSION = "Part of this Mission's file is damaged, so Studio cannot read the rest of it";
 
+const UNREAD_MISSION = "Studio could not read the rest of this Mission: part of its file may be damaged (the reason is in Studio's log)";
+/** the reason a read stopped short, in Studio's log: once for each Mission and reason, as Firstmate may read it every turn */
+const logged = new Set<string>();
+const logOnce = (id: string, e: any) => { const key = `${id}: ${e?.message ?? e}`; if (logged.has(key)) return; logged.add(key); console.error(`Mission ${id} could not be read whole: ${e?.stack ?? e}`); };
+
 const HOME = homedir();
 /** what a material points at, as shown: a file from the home folder (~), a link without the credentials in it */
 const place = (kind: string, v: unknown) => { const t = String(v ?? "");
@@ -40,7 +45,7 @@ function materialData(s: Sources, x: any): Record<string, unknown> {
     ...(withheld ? { withheld } : { title: place(x.kind, x.title), ref: place(x.kind, x.ref) }),
     ...(x.room && !f ? { problem: GONE } : {}),
     ...(f ? { newer: x.newer, open: f.open, running: f.running, archived: f.archived, answered: f.answered, pages: { count: f.pages.length, ...(withheld ? {} : { latest: f.pages.slice(-PAGES) }) } } : {}),
-    ...(f && !withheld ? { last: f.last, questionsNotShown: Math.max(0, f.answered - qa.length), qa: qa.map((q) => ({ n: q.n, version: q.version, at: q.at, question: q.question, answer: cut(q.answer) })) } : {}) };
+    ...(f && !withheld ? { last: f.last, questionsNotShown: Math.max(0, f.answered - qa.length), qa: qa.map((q) => ({ n: q.n, version: q.version, at: q.at, question: q.question, answer: cut(q.answer), ...(q.pictures ? { pictures: q.pictures } : {}) })) } : {}) };
 }
 /** a linked Task as the task kind names it: an external CLI's title is that CLI's words, a withheld one has none */
 function taskData(s: Sources, t: MissionPage["tasks"][number]): Record<string, unknown> {
@@ -102,7 +107,7 @@ const def: KindDef = registerKind({
       ...under("done[]", ["id", "checked"]), ...under("waiting.cards[]", ["id", "run", "kind", "withheld"]), "waiting.asks",
       ...under("tasks[]", ["id", "status", "found", "withheld"]), ...under("prs[]", ["id", "url", "stage", "found"]), ...under("asks[]", ["id", "status", "at"]),
       ...under("materials[]", ["id", "kind", "source", "addedAt", "room", "problem", "withheld", "open", "running", "archived", "answered", "questionsNotShown", "understood", "newer", "last.at", "last.status",
-        "pages.count", "pages.latest[].n", "pages.latest[].at", "qa[].n", "qa[].version", "qa[].at"])].map((path) => ({ path, trust: "studio" as const })),
+        "pages.count", "pages.latest[].n", "pages.latest[].at", "qa[].n", "qa[].version", "qa[].at", "qa[].pictures"])].map((path) => ({ path, trust: "studio" as const })),
     ...["title", "goal", "emoji", "roomDefault.prompt", "done[].text", "done[].evidence", "tasks[].title", "asks[].who", "asks[].what",
       ...under("materials[]", ["title", "ref", "last.question", "qa[].question"])].map((path) => ({ path, trust: "captain" as const })),
     { path: "materials[].qa[].answer", trust: "untrusted", source: "the tutor's answer (a model)" },
@@ -116,6 +121,6 @@ const def: KindDef = registerKind({
   get: (s, id) => {
     const from = source(s); if (!from) return null;
     try { const p = from.read(id); return p ? entity(p.mission, fitMission(missionData(s, p), BUDGET.summary), () => fitMission(missionData(s, p), BUDGET.full)) : null; }
-    catch { const m = from.list().find((x) => x.id === id); return m ? entity(m, { ...summary(s, m), problem: DAMAGED_MISSION }) : null; }
+    catch (e: any) { const m = from.list().find((x) => x.id === id); logOnce(id, e); return m ? entity(m, { ...summary(s, m), problem: UNREAD_MISSION }) : null; }
   },
 });

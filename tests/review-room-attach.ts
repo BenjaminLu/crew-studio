@@ -65,6 +65,7 @@ try {
   // ---------- what a question may name ----------
   const before = X.view(room).runs.length;
   ok((await refused(() => X.ask(room, { question: "q", attachments: ["0".repeat(64)], confirm }, "captain")))?.code === "attachmentMissing", "an unknown picture is refused before anything runs");
+  { const e = await refused(() => X.ask(room, { question: "q", attachments: ["1".repeat(64), ref.id, "0".repeat(64)], confirm }, "captain")); ok(e?.missing?.join() === ["1".repeat(64), "0".repeat(64)].join(), "the refusal names every picture that is gone", JSON.stringify(e?.missing)); }
   ok((await refused(() => X.ask(room, { question: "q", attachments: ["../state"], confirm }, "captain")))?.code === "attachmentMissing" && (await refused(() => X.ask(room, { question: "q", attachments: ref.id as any, confirm }, "captain")))?.code === "attachmentMissing", "a name that is not a picture's hash, or not a list, is refused");
   ok((await refused(() => X.ask(other, { question: "q", attachments: [ref.id], confirm: (X.offer(other, null, "ask", 1) as any).hash }, "captain")))?.code === "attachmentMissing", "a picture belongs to its own room");
   { const six = [1, 2, 3, 4, 5, 6].map((n) => (X.attach(room, { name: `${n}.png`, base64: b64(png(8, 8, [n, n, n])) }) as any).id);
@@ -102,6 +103,8 @@ try {
   // ---------- the captain's standing consent, a plain question, a failed one ----------
   script.push([answer("Yes.")]); await X.ask(room, { question: "And then?", confirm, consent: true }, "captain"); await settled(room);
   ok(!rounds.at(-1)!.tools.includes("mat_image") && !/attached|picture/.test(rounds.at(-1)!.text) && !("attachments" in last(room)), "a question without pictures is asked as before");
+  { const qa: any[] = room && (RR as any).qa(room, 10), withP = qa.find((x) => x.question === "Why only five fields here?"), none = qa.find((x) => x.question === "And then?");
+    ok(withP?.pictures === 2 && none && !("pictures" in none) && !JSON.stringify(qa).includes(ref.id) && !JSON.stringify(qa).includes("attachments"), "what a Mission reads of a question says how many pictures it had, never which", JSON.stringify(qa)); }
   script.push([["fail", "the provider stopped"]]); await X.ask(room, { question: "And this?", attachments: [ref.id] }, "captain"); await settled(room);
   ok(last(room).status === "failed" && last(room).auto === true && last(room).attachments[0].id === ref.id && (X.attachment(room, ref.id) as Response).status === 200, "a picture needs no new consent; a question that failed keeps it", JSON.stringify([last(room).status, last(room).auto]));
   ok(X.view(room).consent?.plan === confirm && sha(QA_FRAME) === "5a10f23aacf35700bebd9ea29a716a9a7c47293e268d9d6afa08f9a0107ccac0", "Studio's question frame, part of that consent, is unchanged", sha(QA_FRAME));
