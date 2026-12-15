@@ -283,6 +283,16 @@ try {
       ok(pr.json.room === P.id && prlr.json.room === P.id && g1 > g0, "a pull request and a link to one open its room", JSON.stringify([pr, prlr])); { const g = asked; await open(prl); ok(asked === g, "a later click asks GitHub nothing"); }
       ok((await open(await mat("link", "https://github.com/acme/kit/tree/main"))).json.room === D.id, "a link to a directory opens its room");
       { const r = await open(await mat("pr", "acme/other#1")); ok(r.status === 400 && r.json.code === "not_connected", "a repository no project is connected to: why, and its code", JSON.stringify(r)); }
+      { // GitHub cannot be read at the first open: the captain is told why; any other error's text stays in Studio's log
+        const read = adapter.remoteRead, err = console.error, said: string[] = []; console.error = (...a: any[]) => { said.push(a.map(String).join(" ")); };
+        const failing = async (e: any) => { adapter.remoteRead = async () => { throw e; }; const id = await mat("pr", "acme/kit#8"), r = await open(id); return { ...r, bound: !!kept(id).room }; };
+        try {
+          for (const why of ["GitHub 403 rate-limited", "GitHub 404", "GitHub read failed or timed out", "GitHub authentication is required"]) { const r = await failing(new Error(why)); ok(r.status === 400 && r.json.code === "github" && r.json.error.includes(why) && / \/ /.test(r.json.error) && !r.bound, `"${why}" is said, with its code`, JSON.stringify(r)); }
+          { const r = await failing(new DOMException("The operation was aborted.", "AbortError")); ok(r.status === 400 && r.json.code === "github" && /timed out/.test(r.json.error), "Studio's own time limit on the read is said as one", JSON.stringify(r)); }
+          said.length = 0; for (const raw of [`git init: ${tmp}/x: denied`, `GitHub 404 at ${tmp}/x`, "GitHub 500\nsecret"]) { const r = await failing(new Error(raw)); ok(r.status === 500 && r.json.code === "failed" && !r.json.error.includes(tmp) && !r.json.error.includes("secret"), "an error that is not exactly the adapter's own stays a plain 500", JSON.stringify(r)); } ok(said.length === 3, "and is in the log");
+        } finally { adapter.remoteRead = read; console.error = err; }
+        renameSync(bare, `${bare}-away`); const off = await open(await mat("link", "https://github.com/acme/kit/tree/other")); renameSync(`${bare}-away`, bare);
+        ok(off.status === 400 && off.json.code === "no_access", "a directory GitHub does not give already says why", JSON.stringify(off)); }
       ok((await open(await mat("room", P.id))).json.room === P.id && (await open(await mat("room", "DOC-ffffffffffff"))).status === 404 && (await open(await mat("room", "room:abc_1"))).status === 404, "a room material opens that room; no such room is 404");
       const put = (id: string, source: any, name: string, text: string) => { const d = join(tmp, `art-${id}`); mkdirSync(d); writeFileSync(join(d, name), text); if (!lib.get(id)) lib.create({ id, title: id, type: "doc", source }); lib.addVersion(id, { from: d, primary: name, createdBy: { kind: "host" } }); };
       put("brief", "file", "brief.md", "# Brief"); put("clip", "file", "clip.mp4", "x"); put(`room-${P.id.toLowerCase()}`, "room", "room.json", "{}");

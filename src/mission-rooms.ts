@@ -20,6 +20,14 @@ export type Opened = { room: string; href: string; added: Awaited<ReturnType<Rev
 export const refuse = (message: string, code: string, status?: number) => Object.assign(new Error(message), { code, ...(status ? { status } : {}) });
 /** Studio's own refusals carry a lower-case code; a file system's or a program's error does not, and its text may name paths */
 const isRefusal = (e: any) => !!e?.status || /^[a-z][a-z_-]*$/.test(String(e?.code ?? ""));
+/** The GitHub adapter's read failures are plain Errors in these exact words (src/adapters/github.ts): the captain is told which.
+ *  Any other error comes back as it is, its text never shown. */
+function githubRefusal(e: any): any {
+  if (isRefusal(e)) return e;
+  // the review room's own time limit on the read aborts it
+  const why = e?.name === "AbortError" ? "GitHub read failed or timed out" : /^GitHub (?:\d{3}(?: rate-limited)?|read failed or timed out|authentication is required)$/.exec(String(e?.message ?? ""))?.[0];
+  return why ? refuse(`Studio could not read the pull request: ${why} / Studio 讀不到這個 pull request：${why}`, "github") : e;
+}
 /** what a refused or failed open answers */
 export function openError(e: any): { status: number; error: string; code: string } {
   if (isRefusal(e)) return { status: e.status ?? (e.code === "not_found" ? 404 : 400), error: String(e.message), code: e.code };
@@ -143,7 +151,7 @@ export function createMaterialRooms(d: { store: MissionStore; dataDir: string; h
     }
     if (has && !body) return done(has);
     if (plan.via === "room") return existing(plan.room);
-    if (plan.via === "pr") return done((await rr.openPr(plan.url, start)).id);
+    if (plan.via === "pr") { const o = await rr.openPr(plan.url, start).catch((e) => { throw githubRefusal(e); }); return done(o.id); }
     if (plan.via === "dir") return done((await rr.openDir(plan.url, start)).id);
     if (plan.via === "text") return doc({ title: titleOf(plan.title), text: plan.text }, `note:${mission}/${id}`);
     if (plan.via === "artifact") { const a = d.artifactDoc(plan.id); if (!a) throw notDocument(); return "room" in a ? existing(a.room) : doc(a, `artifact:${plan.id}`); }

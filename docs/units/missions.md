@@ -58,6 +58,7 @@ On the page object each material also has `facts` (its room's `RoomFacts`, or nu
 
 - Content sent for any other kind is refused (`content_not_taken`); a body with both forms, or another shape, is `bad_request`. The body is read up to the cap of `POST /api/review-room/open-doc`; over it is 413 `too_large`.
 - A file is judged by its real path: a regular file with a document's extension, within the size limit, outside Studio's data folder. Codes: `gone`, `is_folder`, `bad_type`, `too_large`, `refused`. With no room yet that is a 400; a material that has a room still opens it (200), with the reason in `gone`. The same when its path now leads to another file through a link: that file's text never joins the room.
+- A pull request GitHub does not give (offline, rate limited, signed out, no such number) is 400 `github` with the adapter's reason; a directory is `no_access`.
 - Refusals never name where a link leads. An unexpected error is 500 `failed`, its details only in Studio's log.
 - A new material never gets the id of a removed note whose room is still there, so it cannot take over that room.
 - "Got it" keeps the time and the room's head on every material bound to that room. A later version leaves it, and `newer` becomes true. A material bound afterwards is not marked.
