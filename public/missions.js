@@ -1,15 +1,16 @@
 // Missions (phase 1): a goal the captain is driving, with the Tasks, PRs, materials and asks that serve it. Studio opens here.
 //   #/missions         the overview: one row per Mission, done ones folded; the Unfiled notice; the new-Mission form
 //   #/mission/<id>     one Mission: title, status and done chips; Waiting on you first; Running (Tasks, PRs with their
-//                      stage); Materials; Asks
+//                      stage, what each waits on, its environments, a service a release may have missed); Materials; Asks
 //   #/unfiled          the work no active or paused Mission claims, each with an "Add to Mission" picker
+// A PR's words and chips are the Pull requests page's own (public/prs.js window.crewPrView), from the same PR watch row.
 // and the sidebar's Missions section (before Projects). Data: GET /api/missions, /api/missions/<id>, /api/missions/unfiled
 // (src/mission-routes.ts); writes POST there over the page's session. Every user value is a text child of h(), never markup.
 // Freshness: the page's one stream (wrun, scard, prs), the stream's (re)connect and the tab becoming visible refetch what is
 // open, at most once a second. Loaded after projects.js, before backbone.js.
 (() => {
 const MS = { list: null, listErr: null, pages: new Map(), unfiled: null, unfiledErr: null, at: 0, timer: null, busy: false, again: false,
-  draft: "", focusNew: false, newErr: null, open: new Map(), seen: new Set(), errs: new Map(), me: null };
+  draft: "", focusNew: false, newErr: null, open: new Map(), seen: new Set(), errs: new Map(), me: null, finishing: new Set() };
 const STAGES = ["review", "fix", "merge", "rolling", "live"];
 const STAGE_WORD = { review: ["In review", "審查中"], fix: ["Needs a fix", "待修正"], merge: ["Ready to merge", "可合併"], rolling: ["Rolling out", "部署中"],
   live: ["Live", "已上線"], closed: ["Closed", "已關閉"], unknown: ["Stage unknown", "階段未知"] };
@@ -96,6 +97,12 @@ function sideRow(m) {
 function openNew() { MS.focusNew = true; if (S.route?.name === "missions") { release(); own(); refocus("[data-mission-new] input"); } else location.hash = "#/missions"; }
 
 // ---------- the overview ----------
+/** PRs no active Mission follows that are not in production yet: one line at the top, to Unfiled */
+function orphanPrs() {
+  const n = MS.list?.unfiled?.prsOpen || 0; if (!n) return null;
+  return h("a", { class: "ms-unfiled ms-orphan", href: "#/unfiled", "data-prs-orphan": String(n) }, icon("pr", "ic sm"),
+    h("span", {}, T(n === 1 ? "1 open PR is in no Mission" : `${n} open PRs are in no Mission`, `${n} 個未上線的 PR 沒有歸到任何任務目標`)), icon("chev", "ic sm"));
+}
 function unfiledNotice() {
   const u = MS.list?.unfiled; if (!u || !(u.tasks + u.prs + u.cards)) return null;
   const en = `Unfiled: ${u.tasks} ${u.tasks === 1 ? "Task" : "Tasks"}, ${u.prs} ${u.prs === 1 ? "PR" : "PRs"} — add them to a Mission`;
@@ -126,11 +133,21 @@ function pips(m) {
     Array.from({ length: d.total }, (_, i) => h("span", { class: `chip${i < d.checked ? " on" : ""}` })),
     h("span", { class: "ms-pips-n" }, d.total ? `${d.checked}/${d.total}` : T("no done items yet", "還沒有完成條件")));
 }
+// a Mission's PRs on its overview row: the non-zero stages, the ones that need the captain first and coloured
+const PR_CATS = [["fix", "bad", (n) => T(n === 1 ? "1 needs a fix" : `${n} need a fix`, `${n} 待修正`)], ["merge", "ok", (n) => T(`${n} ready to merge`, `${n} 可合併`)],
+  ["missed", "warn", (n) => T(`${n} may be missed by a release`, `${n} 個可能被 release 漏掉`)], ["review", "", (n) => T(`${n} in review`, `${n} 審查中`)],
+  ["rolling", "", (n) => T(`${n} rolling out`, `${n} 部署中`)], ["unknown", "", (n) => T(`${n} stage unknown`, `${n} 階段未知`)], ["closed", "", (n) => T(`${n} closed`, `${n} 已關閉`)], ["live", "", (n) => T(`${n} live`, `${n} 已上線`)]];
+function prLine(m) {
+  const c = m.prs; if (!c || !c.total) return null;
+  if (c.live === c.total && !c.missed) return h("div", { class: "ms-prs", "data-pr-line": "live" }, h("span", { class: "ms-prc ok", "data-pr-count": "all-live" }, icon("check", "ic sm"), T("All PRs live", "PR 全部上線")));
+  const parts = PR_CATS.filter(([k]) => c[k] > 0).map(([k, tone, word]) => h("span", { class: `ms-prc ${tone}`.trim(), "data-pr-count": k }, word(c[k])));
+  return h("div", { class: "ms-prs", "data-pr-line": "1" }, icon("pr", "ic sm"), ...parts.flatMap((x, i) => (i ? [h("span", { class: "ms-dot", "aria-hidden": "true" }, "·"), x] : [x])));
+}
 function missionCard(m, anim) {
   return h("a", withIn({ class: `ms-card ${hue(m.id)}${m.status === "paused" ? " paused" : ""}`, href: `#/mission/${enc(m.id)}`, "data-mission-row": m.id }, anim),
     h("div", { class: "ms-top" }, markOf(m, "lg"), h("div", { class: "ms-tt" }, h("h3", {}, m.title), m.goal ? h("p", {}, m.goal) : null),
       m.status === "paused" ? h("span", { class: "badge warn" }, T("Paused", "暫停")) : null),
-    pips(m),
+    pips(m), prLine(m),
     h("div", { class: "ms-meta" },
       h("span", { class: m.pending ? "ms-you" : "faint", "data-pending-count": String(m.pending) }, m.pending ? T(`${m.pending} waiting on you`, `${m.pending} 件等你處理`) : T("nothing waiting on you", "沒有等你處理的事")),
       h("span", { class: "faint", "data-running-count": String(m.running) }, T(`${m.running} running`, `${m.running} 進行中`))));
@@ -148,7 +165,7 @@ function viewOverview() {
   // Studio opens here, so the first-run Firstmate welcome (public/takeover.js) greets the captain above the Missions too;
   // it is null once Firstmate is attached. takeover.js redraws only the Board when its state moves: welcomeWatch follows it here
   MS.welcomeSig = welcomeSig();
-  return h("div", { class: "page ms-page", "data-missions": "1" }, window.crewFirstmateWelcome?.() || null, head, unfiledNotice(),
+  return h("div", { class: "page ms-page", "data-missions": "1" }, window.crewFirstmateWelcome?.() || null, head, orphanPrs(), unfiledNotice(),
     !all.length ? newForm(true) : h("div", { class: "ms-grid" }, live.map((m) => missionCard(m, anim)), newForm(false)),
     done.length ? h("details", { class: "ms-done", "data-missions-done": "1" }, h("summary", {}, T(`Done (${done.length})`, `已完成（${done.length}）`)), h("div", { class: "ms-grid" }, done.map((m) => missionCard(m, () => null)))) : null);
 }
@@ -172,7 +189,10 @@ function hero(m, id) {
     onkeydown: (e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") { e.target.value = m.title; e.target.blur(); } } });
   const goal = h("input", { class: "ms-goal-in", type: "text", value: m.goal || "", maxlength: 400, "data-mission-goal": "1", placeholder: T("What does done look like?", "做到什麼程度算完成？"), "aria-label": T("Goal", "目標"), readonly: r, onchange: r ? null : save("goal"),
     onkeydown: (e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") { e.target.value = m.goal || ""; e.target.blur(); } } });
-  const status = h("select", { class: "input ms-status", "data-mission-status": "1", "aria-label": T("Status", "狀態"), disabled: r, onchange: (e) => act(id, "", { status: e.target.value }, "head") },
+  // finishing while a PR is not in production asks once more, on the page: the captain decides, nothing is blocked
+  const status = h("select", { class: "input ms-status", "data-mission-status": "1", "aria-label": T("Status", "狀態"), disabled: r, onchange: (e) => {
+    if (e.target.value === "done" && openPrs(id).length) { e.target.value = m.status; MS.finishing.add(id); release(); own(); refocus("[data-finish-anyway]"); return; }
+    MS.finishing.delete(id); act(id, "", { status: e.target.value }, "head"); } },
     ["active", "paused", "done"].map((s) => h("option", { value: s, selected: m.status === s }, W(STATUS_WORD[s]))));
   // a click says what the captain sees (set to the other state), so two stale tabs sending the same click agree
   const chips = m.done.map((d) => h("span", { class: "ms-cond-w", "data-done-item": d.id },
@@ -187,7 +207,20 @@ function hero(m, id) {
   return h("header", { class: `ms-hero ${hue(m.id)}` },
     h("div", { class: "ms-hero-row" }, markOf(m, "xl"), h("div", { class: "ms-hero-t" }, title, goal), status), r ? roNote() : null,
     h("div", { class: "ms-conds", "aria-label": T("Done when", "完成條件") }, h("span", { class: "ms-conds-h" }, T("Done when", "完成條件"), d ? h("b", {}, ` ${d}`) : null), chips, add),
-    errBox(id, "head"), errBox(id, "done"));
+    finishWarn(m, id), errBox(id, "head"), errBox(id, "done"));
+}
+/** the Mission's PRs not in production yet (unknown counts: Studio cannot say it is live) */
+const openPrs = (id) => (MS.pages.get(id)?.data?.prs || []).filter((p) => p.stage !== "live" && p.stage !== "closed");
+function finishWarn(m, id) {
+  if (!MS.finishing.has(id) || m.status === "done") return null;
+  const left = openPrs(id); if (!left.length) { MS.finishing.delete(id); return null; }
+  const n = left.length;
+  return h("div", { class: "ms-finish", role: "alert", "data-finish-warn": String(n) },
+    h("div", { class: "ms-finish-t" }, icon("alert", "ic sm"), h("b", {}, T(n === 1 ? "1 PR is not live yet:" : `${n} PRs are not live yet:`, `還有 ${n} 個 PR 還沒上線：`))),
+    h("ul", { class: "ms-finish-l" }, left.map((p) => h("li", { "data-finish-pr": p.id }, h("a", { href: `#/prs?pr=${enc(p.id)}` }, p.title !== p.id ? `${p.id} ${p.title}` : p.id), " · ", h("span", { class: `ms-stage-w s-${p.stage}` }, W(STAGE_WORD[p.stage]))))),
+    h("div", { class: "ms-finish-a" },
+      h("button", { type: "button", class: "btn", "data-finish-anyway": "1", onclick: () => { MS.finishing.delete(id); act(id, "", { status: "done" }, "head"); } }, T("Finish anyway", "仍然完成")),
+      h("button", { type: "button", class: "btn ghost", "data-finish-cancel": "1", onclick: () => { MS.finishing.delete(id); own(); } }, T("Keep it going", "繼續進行"))));
 }
 function pendingSec(d, id) {
   const items = [...d.pending.cards.map((c) => ({ key: `c:${c.id}`, card: c })), ...d.pending.answers.map((a) => ({ key: `a:${a.id}`, ask: a }))];
@@ -216,15 +249,39 @@ function track(stage) {
   const at = STAGES.indexOf(stage);
   return h("span", { class: "ms-track", "aria-hidden": "true" }, STAGES.map((s, i) => h("i", { class: at < 0 ? null : i < at ? "done" : i === at ? (stage === "live" ? "done at" : "at") : null, title: W(STAGE_WORD[s]) })));
 }
+/** what PR watch says a PR waits on, in the Pull requests page's own words: an open PR's next step and who; a merged
+ *  one not in production yet, the environment it waits on */
+function prWaits(p) {
+  const w = p.watch, V = window.crewPrView; if (!w || !V) return null;
+  try {
+    if (w.kind === "open" && w.next) return h("span", { class: "ms-waits", "data-pr-waits": "1" }, h("b", { class: `t-${V.tone(w.next.kind)}`, "data-pr-next": w.next.rule }, V.nextWord(w.next)), " · ", h("span", { "data-pr-who": "1" }, V.openWaits(w)));
+    if (w.kind === "merged" && w.ship && !w.ship.live) { const n = V.shipNext(w); return h("span", { class: "ms-waits", "data-pr-waits": "1" }, h("span", { "data-pr-who": "1" }, n.waits)); }
+  } catch { /* a row of another shape: the stage word says enough */ }
+  return null;
+}
+/** a PR on a Mission page or Unfiled: the stage track and word, what it waits on, its environments (the Pull requests
+ *  page's chips), the hand mark, and a service a release may have missed */
+function prRowView(p, tail, missionId, attrs = {}) {
+  const w = p.watch, V = window.crewPrView, href = `#/prs?pr=${enc(p.id)}`;
+  const chips = w && V && w.envs.length ? h("span", { class: "pw-envs ms-envs", "data-pr-envs": "1" }, V.envChips(w, w.kind === "open")) : null;
+  const manual = w?.kind === "merged" && w.ship?.manual ? h("span", { class: "ms-manual" }, h("span", { class: "badge human", "data-pr-manual": p.id, title: w.ship.manual.at ? new Date(w.ship.manual.at).toLocaleString() : "" }, T("Marked by hand", "手動標記")),
+    ro() ? null : h("button", { type: "button", class: "btn sm", "data-pr-undo-live": p.id, title: T("Put it back on Merged, not live (the Pull requests page's Undo)", "放回「已合併未上線」（同 Pull requests 頁的撤銷）"),
+      onclick: async () => { release(); try { await postJ("/api/prs/ship/undo", { pr: p.id }); } catch (e) { MS.errs.set(missionId ? `${missionId}:running` : "unfiled", e.message); } await after(missionId); } }, T("Undo", "撤銷"))) : null;
+  const missed = p.missed?.length ? h("a", { class: "ms-missed", href, "data-pr-missed": p.missed.join(",") }, icon("alert", "ic sm"),
+    T(`A release may have missed ${p.missed.join(", ")} — see it on Pull requests`, `release 可能漏掉 ${p.missed.join("、")} — 到 Pull requests 看`)) : null;
+  const sub = prWaits(p), extra = sub || chips || manual || missed;
+  return h("div", { class: `ms-row ms-pr${p.you ? " you" : ""}`, "data-pr-row": p.id, "data-stage": p.stage, ...attrs }, icon("pr", "ic sm"),
+    h("a", { class: "ms-row-main", href }, h("span", { class: "ms-row-t" }, p.title), p.title !== p.id ? h("code", { class: "ms-id" }, p.id) : null),
+    h("span", { class: "ms-stage" }, track(p.stage), h("span", { class: `ms-stage-w s-${p.stage}` }, W(STAGE_WORD[p.stage]))), tail,
+    extra ? h("div", { class: "ms-pr-sub" }, sub, chips, manual) : null, missed);
+}
 function runningSec(d, id) {
   const unlink = (kind, ref) => ro() ? null : h("button", { type: "button", class: "btn ghost icon ms-x", title: T("Take off this Mission", "從這個任務目標移除"), "aria-label": `${T("Take off this Mission", "從這個任務目標移除")}: ${ref}`, onclick: () => act(id, "link", { kind, ref, on: false }, "running") }, icon("x", "ic sm"));
   const taskRow = (t) => { const w = RUN_WORD[t.status] || [t.found ? (t.status || "") : "Not found", t.found ? (t.status || "") : "找不到", ""];
     return h("div", { class: "ms-row", "data-task-row": t.id }, icon("play", "ic sm"),
       h("a", { class: "ms-row-main", href: `#/run/${enc(t.id)}` }, h("span", { class: "ms-row-t" }, t.title), h("code", { class: "ms-id" }, t.id)),
       h("span", { class: `badge ${w[2]}`.trim() }, w[2] === "run" ? h("span", { class: "d pulse" }) : null, T(w[0], w[1])), unlink("task", t.id)); };
-  const prRow = (p) => h("div", { class: "ms-row", "data-pr-row": p.id, "data-stage": p.stage }, icon("pr", "ic sm"),
-    h("a", { class: "ms-row-main", href: `#/prs?pr=${enc(p.id)}` }, h("span", { class: "ms-row-t" }, p.title), p.title !== p.id ? h("code", { class: "ms-id" }, p.id) : null),
-    h("span", { class: "ms-stage" }, track(p.stage), h("span", { class: `ms-stage-w s-${p.stage}` }, W(STAGE_WORD[p.stage]))), unlink("pr", p.id));
+  const prRow = (p) => prRowView(p, unlink("pr", p.id), id);
   const link = ro() ? null : h("form", { class: "ms-inline", onsubmit: (e) => {
     e.preventDefault(); const v = e.target.querySelector("input").value.trim(); if (!v) return;
     const gh = /github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/i.exec(v);
@@ -322,8 +379,8 @@ function viewUnfiled() {
     return h("div", withIn({ class: "ms-row", "data-unfiled-task": t.id }, anim), icon("play", "ic sm"),
       h("a", { class: "ms-row-main", href: `#/run/${enc(t.id)}` }, h("span", { class: "ms-row-t" }, t.title), h("code", { class: "ms-id" }, t.id)),
       h("span", { class: `badge ${w[2]}`.trim() }, T(w[0], w[1])), picker("task", t.id)); });
-  const prRows = u.prs.map((p) => h("div", withIn({ class: "ms-row", "data-unfiled-pr": p.id }, anim), icon("pr", "ic sm"),
-    h("a", { class: "ms-row-main", href: `#/prs?pr=${enc(p.id)}` }, h("span", { class: "ms-row-t" }, p.title || p.id), h("code", { class: "ms-id" }, p.id)), picker("pr", p.id)));
+  // each PR as a Mission page shows it (stage, what it waits on, environments), the ones not live first (the server's order)
+  const prRows = u.prs.map((p) => { const a = anim(); return prRowView(p, picker("pr", p.id), null, { "data-unfiled-pr": p.id, ...(a ? { class: `ms-row ms-pr${p.you ? " you" : ""} ${a.class}`, style: a.style } : {}) }); });
   // a card belongs to its Task: filing the card files the Task
   const cardRows = u.cards.map((c) => h("div", withIn({ class: "ms-row", "data-unfiled-card": c.id }, anim), icon("human", "ic sm"),
     h("a", { class: "ms-row-main", href: `#/run/${enc(c.run)}?card=${enc(c.id)}` }, h("span", { class: "ms-row-t" }, LX(c.title) || c.id), h("code", { class: "ms-id" }, runOf(c.run) ? c.run : `${c.run}`)), picker("task", c.run)));

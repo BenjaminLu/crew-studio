@@ -1,12 +1,14 @@
 // The HTTP layer for Missions (src/missions.ts). Desktop reads need Studio's session; a phone cannot write.
-//   GET  /api/missions            summaries + how much work is unfiled
+//   GET  /api/missions            summaries (with each Mission's PRs by stage) + how much work is unfiled
 //   POST /api/missions            create
-//   GET  /api/missions/unfiled    the work that belongs to no active or paused Mission
-//   GET  /api/missions/<id>       one Mission with its tasks, PRs (stage) and what waits on the captain
+//   GET  /api/missions/unfiled    the work that belongs to no active or paused Mission (PRs not live first)
+//   GET  /api/missions/<id>       one Mission with its tasks, PRs (stage, PR watch's row, missed services; the captain's
+//                                 first) and what waits on the captain
+// Finishing (status done) is never refused; its answer lists the PRs not in production yet (notLive).
 //   POST /api/missions/<id>[/done|/link|/materials|/asks|/delete]
 // A linked task or PR that Studio no longer knows is kept and shown with found:false. There are no cost fields.
 import { hasSession } from "./csrf";
-import { MissionStore, missionPending, missionSummary, prStage, unfiled, type CardRef, type Mission, type MissionStatus, type PrRow } from "./missions";
+import { MissionStore, byYouFirst, missionPending, missionSummary, notLive, prEntry, prStage, unfiled, type CardRef, type Mission, type MissionStatus, type PrRow } from "./missions";
 
 export type MissionDeps = { dataDir: string; session: string;
   runs: () => { id: string; title: string; status: string; workflow: string }[];
@@ -28,12 +30,14 @@ function checkRef(kind: string, ref: string) {
 export function createMissionRoutes(d: MissionDeps) {
   const store = new MissionStore(d.dataDir);
   const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
-  const rowsNow = () => { try { return d.prRows(); } catch { return null; } };
+  // PR watch's rows; a throw or an answer of another shape reads as "PR watch unavailable" (every stage unknown), never a 500
+  const rowsNow = () => { try { const r = d.prRows(); return Array.isArray(r) ? r.filter((x) => x && typeof x === "object" && typeof x.id === "string") : null; } catch { return null; } };
   const key = (s: string) => s.toLowerCase();
+  const finder = (rows: ReturnType<typeof rowsNow>) => (id: string) => rows?.find((r) => key(r.id) === key(id)) ?? null;
 
   const page = (m: Mission) => {
     const runs = d.runs(), rows = rowsNow(), cards = d.openCards();
-    const rowOf = (id: string) => rows?.find((r) => key(r.id) === key(id)) ?? null;
+    const rowOf = finder(rows);
     // a PR that is live ticks its done item for good: PR watch drops merged rows after a while, the tick must stay
     const liveIds = m.done.filter((x) => !x.checked && x.evidence?.kind === "pr-live" && prStage(rowOf(x.evidence.pr)) === "live").map((x) => x.id);
     if (liveIds.length) {
@@ -42,13 +46,16 @@ export function createMissionRoutes(d: MissionDeps) {
     }
     return { mission: m, pending: missionPending(m, cards),
       tasks: m.tasks.map((id) => { const r = runs.find((x) => key(x.id) === key(id)); return { id, title: r?.title ?? id, status: r?.status ?? null, found: !!r }; }),
-      prs: m.prs.map((id) => { const r = rowOf(id); return { id, title: r?.title ?? id, url: r?.url ?? null, stage: prStage(r), found: !!r }; }),
+      // the PRs that wait on the captain (a fix, a merge, a service a release may have missed) come first
+      prs: byYouFirst(m.prs.map((id) => prEntry(id, rowOf(id)))),
       materials: m.materials };
   };
   const unfiledNow = () => {
     const runs = d.runs(), rows = rowsNow() ?? [], cards = d.openCards();
     const u = unfiled(store.list(), runs, rows.map((r) => r.id), cards);
-    return { tasks: runs.filter((r) => u.tasks.includes(r.id)), prs: rows.filter((r) => u.prs.includes(r.id)), cards: cards.filter((c) => u.cards.includes(c.id)) };
+    // each PR with its stage as a Mission page shows it; the ones not in production yet first
+    const prs = rows.filter((r) => u.prs.includes(r.id)).map((r) => prEntry(r.id, r));
+    return { tasks: runs.filter((r) => u.tasks.includes(r.id)), prs: [...prs.filter((p) => notLive(p.stage)), ...prs.filter((p) => !notLive(p.stage))], cards: cards.filter((c) => u.cards.includes(c.id)) };
   };
 
   function edit(m: Mission, sub: string, b: any) {
@@ -114,8 +121,10 @@ export function createMissionRoutes(d: MissionDeps) {
     try {
       if (!id) {
         if (!write) {
-          const missions = store.list(), runs = d.runs(), cards = d.openCards(), u = unfiledNow();
-          return json({ missions: missions.map((m) => missionSummary(m, cards, runs)), unfiled: { tasks: u.tasks.length, prs: u.prs.length, cards: u.cards.length } });
+          const missions = store.list(), runs = d.runs(), cards = d.openCards(), u = unfiledNow(), rowOf = finder(rowsNow());
+          // prsOpen: PRs no active Mission follows that are not in production yet
+          return json({ missions: missions.map((m) => missionSummary(m, cards, runs, rowOf)),
+            unfiled: { tasks: u.tasks.length, prs: u.prs.length, cards: u.cards.length, prsOpen: u.prs.filter((p) => notLive(p.stage)).length } });
         }
         const b: any = await req.json().catch(() => null);
         if (!b || typeof b !== "object") throw new Bad("send a JSON object");
@@ -131,7 +140,13 @@ export function createMissionRoutes(d: MissionDeps) {
       if (sub === "delete") { store.remove(id); return json({ ok: true }); }
       const b: any = await req.json().catch(() => null);
       if (!b || typeof b !== "object") throw new Bad("send a JSON object");
-      try { return json(store.update(id, (x) => edit(x, sub, b))); }
+      try {
+        const saved = store.update(id, (x) => edit(x, sub, b));
+        // finishing is the captain's call: the write goes through, and the answer names the PRs not in production yet
+        if (sub === "" && b.status === "done") { const rowOf = finder(rowsNow());
+          return json({ ...saved, notLive: saved.prs.map((p) => prEntry(p, rowOf(p))).filter((p) => notLive(p.stage)).map((p) => ({ id: p.id, title: p.title, stage: p.stage })) }); }
+        return json(saved);
+      }
       catch (e: any) { if (e instanceof Bad) throw e; if (/^no such mission/.test(e.message)) return json({ error: e.message, code: "notFound" }, 404); throw new Bad(e.message); }
     } catch (e: any) {
       if (e instanceof Bad) return json({ error: e.message }, 400);

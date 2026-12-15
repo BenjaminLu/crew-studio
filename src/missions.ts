@@ -98,14 +98,83 @@ export class MissionStore {
   }
 }
 
-export type PrRow = { id: string; open: boolean; merged: boolean; live?: boolean; next: string | null; envs: { name: string; on: boolean | null; production: boolean }[] };
+/** A PR as PR watch's view() shows it (src/pr-watch.ts viewRows / mergedRows), adapted in src/server.ts. `live` is PR
+ *  watch's own verdict (R.shipState of the environments, or the captain's mark by hand); `view` is the row itself, read
+ *  only through prWatchOf and prMissed, which never trust its shape. */
+export type PrRow = { id: string; open: boolean; merged: boolean; live?: boolean; next: string | null; envs: { name: string; on: boolean | null; production: boolean }[]; view?: unknown };
 export type PrStage = "review" | "fix" | "merge" | "rolling" | "live" | "closed" | "unknown";
 
 export function prStage(row: PrRow | null): PrStage {
   if (!row) return "unknown";
   if (row.open) return row.next === "fix" ? "fix" : row.next === "merge" ? "merge" : "review";
-  if (row.merged) { if (row.live === true) return "live"; const prod = row.envs.filter((e) => e.production); return prod.length > 0 && prod.every((e) => e.on === true) ? "live" : "rolling"; }
+  if (row.merged) {
+    // PR watch's verdict decides: some environments on and production not yet is rolling out, never live
+    if (typeof row.live === "boolean") return row.live ? "live" : "rolling";
+    const prod = (row.envs ?? []).filter((e) => e?.production); return prod.length > 0 && prod.every((e) => e.on === true) ? "live" : "rolling";
+  }
   return "closed";
+}
+/** a stage that is not in production yet (unknown counts: Studio cannot say it is live) */
+export const notLive = (s: PrStage) => s !== "live" && s !== "closed";
+/** a stage the captain moves: a fix to ask for, a merge to make */
+const forYou = (s: PrStage) => s === "fix" || s === "merge";
+
+const obj = (v: unknown): Record<string, any> | null => (v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, any> : null);
+const arr = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+const txt = (v: unknown) => (typeof v === "string" ? v : null);
+const strs = (v: unknown) => arr(v).filter((x): x is string => typeof x === "string");
+const cand = (c: any) => { const o = obj(c); if (!o || typeof o.service !== "string") return null;
+  const v = obj(o.verdict), verdict = v && ["needs_update", "not_needed", "cannot_tell"].includes(v.verdict) ? { verdict: v.verdict as string, failed: v.failed === true } : null;
+  return { env: txt(o.env) ?? "", service: o.service as string, verdict, ok: obj(o.ok) ? { at: txt(o.ok!.at) } : null }; };
+const cands = (v: unknown) => arr(v).map(cand).filter((x): x is NonNullable<ReturnType<typeof cand>> => x !== null);
+
+/** What the Mission page shows of PR watch's row: the same fields the Pull requests page draws its next step, "waits on",
+ *  environment chips, hand mark and "may be missed" lines from (public/prs.js crewPrView), copied defensively. The page
+ *  draws them with PR watch's own words; nothing here re-derives a step, a wait or a verdict. */
+export function prWatchOf(row: PrRow | null) {
+  const v = obj(row?.view); if (!row || !v) return null;
+  const envs = arr(v.envs).map(obj).filter(Boolean).map((e) => ({ name: String(e!.name ?? ""), on: e!.on === true ? true : e!.on === false ? false : null, production: e!.production === true, auto: e!.auto === true,
+    pods: Array.isArray(e!.pods) ? e!.pods.map(obj).filter(Boolean).map((x) => ({ service: String(x!.service ?? ""), path: String(x!.path ?? ""), tag: txt(x!.tag), on: x!.on === true ? true : x!.on === false ? false : null })) : null }));
+  const base = { id: row.id, repo: txt(v.repo) ?? "", envs };
+  if (row.open) {
+    const n = obj(v.next), a = obj(v.approvals);
+    return { ...base, kind: "open" as const,
+      next: n && typeof n.rule === "string" ? { rule: n.rule as string, kind: String(n.kind ?? ""), who: strs(n.who), reason: txt(n.reason), since: txt(n.since) } : null,
+      approvals: a ? { readable: a.readable === true, missing: arr(a.missing).map(obj).filter(Boolean) } : null };
+  }
+  const sh = obj(v.ship), m = obj(v.missed);
+  return { ...base, kind: "merged" as const, tab: v.tab === "live" ? "live" : "merged", mergedAt: txt(v.mergedAt),
+    ship: sh ? { live: sh.live === true, waits: txt(sh.waits), noProduction: sh.noProduction === true, liveAt: txt(sh.liveAt), dropAt: txt(sh.dropAt), manual: obj(sh.manual) ? { at: txt(sh.manual.at) } : null } : null,
+    lags: v.lags === true,
+    missed: m ? { envs: arr(m.envs).map(obj).filter(Boolean).map((e) => ({ env: String(e!.env ?? ""), candidates: cands(e!.candidates) })),
+      deploys: arr(m.deploys).map(obj).filter(Boolean).map((x) => ({ pr: String(x!.pr ?? ""), env: String(x!.env ?? ""), candidates: cands(x!.candidates) })) } : null };
+}
+export type PrWatchView = NonNullable<ReturnType<typeof prWatchOf>>;
+
+/** The services PR watch says a release may have missed for this PR, that still ask for the captain: every "may be
+ *  missed" candidate (a partial release, or an open deploy PR that leaves it behind) the judge did not find not needed
+ *  and the captain did not mark not needed. */
+export function prMissed(w: PrWatchView | null): string[] {
+  if (!w || w.kind !== "merged" || !w.missed) return [];
+  const all = [...w.missed.envs.flatMap((e) => e.candidates), ...w.missed.deploys.flatMap((x) => x.candidates)];
+  return [...new Set(all.filter((c) => !c.ok && c.verdict?.verdict !== "not_needed").map((c) => c.service))];
+}
+
+/** One linked PR as the Mission page and Unfiled show it. `you`: it waits on the captain (a fix, a merge, a service a
+ *  release may have missed). */
+export function prEntry(id: string, row: (PrRow & { title?: string; url?: string }) | null) {
+  const stage = prStage(row), watch = prWatchOf(row), missed = prMissed(watch);
+  return { id, title: row?.title ?? id, url: row?.url ?? null, stage, found: !!row, watch, missed, you: forYou(stage) || missed.length > 0 };
+}
+/** the captain's PRs first (stable otherwise), then the rest in the order given */
+export const byYouFirst = <T extends { you: boolean }>(xs: T[]) => [...xs.filter((x) => x.you), ...xs.filter((x) => !x.you)];
+
+export type PrCounts = { total: number; fix: number; merge: number; review: number; rolling: number; live: number; closed: number; unknown: number; missed: number };
+/** A Mission's PRs by stage, and how many carry a service a release may have missed (the overview's PR line). */
+export function prCounts(refs: string[], rowOf: (id: string) => PrRow | null): PrCounts {
+  const c: PrCounts = { total: refs.length, fix: 0, merge: 0, review: 0, rolling: 0, live: 0, closed: 0, unknown: 0, missed: 0 };
+  for (const id of refs) { const r = rowOf(id); c[prStage(r)]++; if (prMissed(prWatchOf(r)).length) c.missed++; }
+  return c;
 }
 
 export type CardRef = { id: string; run: string; kind: string; title: { en: string; "zh-TW": string } };
@@ -119,12 +188,13 @@ export function missionPending(m: Mission, openCards: CardRef[]): { cards: CardR
   return { cards: openCards.filter((c) => has(tasks, c.run)), answers: m.asks.filter((a) => a.status === "answered") };
 }
 
-export function missionSummary(m: Mission, openCards: CardRef[], runs: { id: string; status: string }[]) {
+export function missionSummary(m: Mission, openCards: CardRef[], runs: { id: string; status: string }[], rowOf: (id: string) => PrRow | null = () => null) {
   const p = missionPending(m, openCards);
   return { id: m.id, title: m.title, goal: m.goal, status: m.status, emoji: m.emoji,
     done: { checked: m.done.filter((d) => d.checked).length, total: m.done.length },
     pending: p.cards.length + p.answers.length,
-    running: runs.filter((r) => has(ids(m.tasks), r.id) && r.status === "running").length };
+    running: runs.filter((r) => has(ids(m.tasks), r.id) && r.status === "running").length,
+    prs: prCounts(m.prs, rowOf) };
 }
 
 /** Work that belongs to no active or paused Mission (a done Mission no longer claims its work). */
