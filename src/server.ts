@@ -669,8 +669,8 @@ const missionRoutes = createMissionRoutes({ dataDir: DATA, session: SESSION,
   runs: () => runtime.engine.list().map((r) => ({ id: r.id, title: r.title, status: r.status, workflow: r.workflow })),
   openCards: () => runtime.engine.cards.list({ open: true }).map((c) => ({ id: c.id, run: c.run, kind: c.kind, title: c.title })),
   prRows: () => { try { const v: any = prWatch.view(); if (v.enabled === false) return null;
-    return [...(v.rows ?? []).map((r: any) => ({ id: r.id, open: true, merged: false, next: r.next?.kind ?? null, envs: r.envs ?? [], title: r.title, url: r.url, repo: r.repo, number: r.number })),
-      ...(v.merged ?? []).map((r: any) => ({ id: r.id, open: false, merged: true, live: r.ship?.live === true || r.tab === "live", next: null, envs: r.envs ?? [], title: r.title, url: r.url, repo: r.repo, number: r.number }))]; } catch { return null; } } });
+    return [...(v.rows ?? []).map((r: any) => ({ id: r.id, open: true, merged: false, next: r.next?.kind ?? null, envs: r.envs ?? [], title: r.title, url: r.url, repo: r.repo, number: r.number, view: r })),
+      ...(v.merged ?? []).map((r: any) => ({ id: r.id, open: false, merged: true, live: r.ship?.live === true || r.tab === "live", next: null, envs: r.envs ?? [], title: r.title, url: r.url, repo: r.repo, number: r.number, view: r }))]; } catch { return null; } } });
 /** The only reads that answer without Studio's session: the launch challenge (its proof needs the token anyway). */
 const PUBLIC_READS = new Set(["/api/instance", "/api/session"]);
 async function handle(req: Request, via: "loopback" | "lan"): Promise<Response> {

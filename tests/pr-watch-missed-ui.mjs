@@ -44,8 +44,8 @@ try {
   await p.goto(`${base}/#/prs`); await p.waitForSelector('[data-prs-page]:not([data-loading])');
   await p.click('[data-prs-tab="live"]'); await p.waitForSelector('[data-prs-ship="live"]');
   const row = p.locator(`[data-prs-merged="${X.id41}"]`);
-  ok(await row.locator('[data-prs-missed="writer"]').count() === 1 && await row.locator('[data-prs-missed="pricer-b"]').count() === 1 && await row.locator('[data-prs-missed="janitor"]').count() === 0,
-    'the live row: may be missed: writer and pricer-b; janitor (skew only) never shown', await row.innerText());
+  ok(await row.locator('[data-prs-missed="writer"]').count() === 1 && await row.locator('[data-prs-missed="scheduler-b"]').count() === 1 && await row.locator('[data-prs-missed="janitor"]').count() === 0,
+    'the live row: may be missed: writer and scheduler-b; janitor (skew only) never shown', await row.innerText());
   ok(/may be missed: writer/.test(await row.locator('[data-prs-missed="writer"]').innerText()) && await row.locator('[data-prs-missed="writer"] [data-prs-verdict="needs_update"]').count() === 1 && /stub reads/.test(await row.locator('[data-prs-missed-reason="writer"]').innerText()),
     'each line: the service, the verdict and its one-sentence reason', await row.locator('[data-prs-missed="writer"]').innerText());
   ok(await row.locator(`[data-prs-lags="${X.id41}"]`).count() === 1 && /a service still lags/.test(await row.locator(`[data-prs-lags="${X.id41}"]`).innerText()) && (await row.getAttribute('data-ship')) === 'live', 'a service still lags, and the row stays live');
@@ -63,8 +63,8 @@ try {
   await dlg.locator('[data-prs-close]').click(); await p.waitForSelector('[data-prs-dialog="missed"]', { state: 'detached' });
   // not needed, and undo
   await row.locator('[data-prs-missed-not-needed="writer"]').click(); await p.waitForSelector(`[data-prs-merged="${X.id41}"] [data-prs-missed-ok="writer"]`);
-  ok(await row.locator(`[data-prs-lags="${X.id41}"]`).count() === 1, 'writer marked not needed: pricer-b still needs the update, so the row still lags');
-  await row.locator('[data-prs-missed-not-needed="pricer-b"]').click(); await p.waitForSelector(`[data-prs-merged="${X.id41}"] [data-prs-missed-ok="pricer-b"]`);
+  ok(await row.locator(`[data-prs-lags="${X.id41}"]`).count() === 1, 'writer marked not needed: scheduler-b still needs the update, so the row still lags');
+  await row.locator('[data-prs-missed-not-needed="scheduler-b"]').click(); await p.waitForSelector(`[data-prs-merged="${X.id41}"] [data-prs-missed-ok="scheduler-b"]`);
   ok(await row.locator(`[data-prs-lags="${X.id41}"]`).count() === 0, 'both marked not needed: the line goes');
   ok(Object.keys((await api('/api/prs')).body.merged.find((r) => r.id === X.id41).missed.envs[0].candidates.filter((c) => c.ok)).length === 2, 'the marks are Studio\'s state');
   await row.locator('[data-prs-missed-undo="writer"]').click(); await p.waitForSelector(`[data-prs-merged="${X.id41}"] [data-prs-lags]`);
@@ -73,8 +73,8 @@ try {
   // the merged tab: the open deploy pull request leaves writer behind; the brief lists it before going live
   await p.click('[data-prs-tab="merged"]'); await p.waitForSelector('[data-prs-ship="merged"]');
   const r42 = p.locator(`[data-prs-merged="${X.id42}"]`), dep = r42.locator(`[data-prs-missed-deploy="${X.cfg}#12"]`);
-  ok(await dep.count() === 1 && /deploy PR deploy#12 leaves writer behind/.test(await dep.innerText()) && await r42.locator('[data-prs-missed="pricer-b"]').count() === 0 && await r42.locator('[data-prs-lags]').count() === 0,
-    'the merged row: deploy PR #12 leaves writer behind (flagged before it merges); pricer-b is not (nothing #42 changed reaches it)', await r42.innerText());
+  ok(await dep.count() === 1 && /deploy PR deploy#12 leaves writer behind/.test(await dep.innerText()) && await r42.locator('[data-prs-missed="scheduler-b"]').count() === 0 && await r42.locator('[data-prs-lags]').count() === 0,
+    'the merged row: deploy PR #12 leaves writer behind (flagged before it merges); scheduler-b is not (nothing #42 changed reaches it)', await r42.innerText());
   await r42.locator(`[data-prs-pick="${X.id42}"]`).check(); await p.click('[data-prs-brief]'); await p.waitForSelector('[data-prs-dialog="brief"] [data-prs-batch-text="1"]');
   const text = await p.locator('[data-prs-batch-text="1"]').innerText();
   ok(/Before going live:\n- \[May be missed\] writer \(production\) stays on an older tag/.test(text) && text.includes(`/blob/${gh.data.merge(X.p42)}/src/items.ts#L2`) && await p.locator('[data-prs-dialog="brief"] [data-prs-brief-op="missed"]').count() === 1, 'the brief\'s Before going live: writer, with the changed declaration pinned to the merge commit', text);
