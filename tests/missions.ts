@@ -3,7 +3,7 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 import { existsSync, mkdtempSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MissionStore, missionPending, missionSummary, prStage, unfiled, type CardRef, type Mission } from "../src/missions";
+import { MissionStore, materialsOfRoom, missionPending, missionSummary, prStage, unfiled, type CardRef, type Mission } from "../src/missions";
 import { createMissionRoutes } from "../src/mission-routes";
 import { suite } from "./rt-harness";
 const { ok, end } = suite("missions");
@@ -197,6 +197,28 @@ prRows_throws: { const T = createMissionRoutes({ dataDir: rdir, session: SESSION
   const rs2 = await T.handle(rq2, new URL(rq2.url), { kind: "desktop" }, false);
   const j2: any = await rs2!.json();
   ok(rs!.status === 200 && rs2!.status === 200 && j2.prs[0].stage === "unknown", "a throwing prRows never 500s", String(rs2!.status)); }
+for (const [ref, st] of [["a note, any text: javascript:x # !", 200], ["", 400], ["n".repeat(2001), 400]] as const)
+  ok((await call("POST", "/api/missions/M-01/materials", { add: { kind: "note", title: "t", ref } })).status === st, `note text of ${ref.length} chars is ${st}`);
 ok((await call("POST", "/api/missions/M-01/delete", {})).j.ok === true && (await call("GET", "/api/missions/M-01")).status === 404, "delete");
 ok(!bodies.some((b) => /\bcost\b|\busd\b|price|token_?count/i.test(b)), "no cost fields in any payload");
+// Mission data for rooms
+{
+const old = S.create({ title: "Old file" });
+ok(S.get(old.id)!.roomDefault === undefined && S.list().some((m) => m.id === old.id), "a Mission without the new fields still reads");
+S.update(old.id, (m) => { m.roomDefault = { skill: "baton", prompt: "p".repeat(3000) };
+  m.materials.push({ id: "m1", kind: "note", title: "F3 duplicate submit", ref: "n".repeat(3000), source: "manual", addedAt: "t", room: "DOC-0123456789ab", understood: { at: "t", head: "h" } }); });
+const g = S.get(old.id)!;
+ok(g.roomDefault!.prompt.length === 2000 && g.materials[0].ref.length === 2000, "the default's instructions and a note are capped at 2000");
+ok(materialsOfRoom(S.list(), "DOC-0123456789ab").map((x) => x.material.id).join() === "m1", "a room finds its materials");
+ok(materialsOfRoom(S.list(), "doc-0123456789ab").length === 0, "room ids compare exactly");
+let e2 = ""; try { S.update(old.id, (m) => { m.roomDefault = { skill: "../x", prompt: "" }; }); } catch (e: any) { e2 = e.message; }
+ok(e2 === "unknown skill id", "a malformed skill id is refused", e2);
+S.update(old.id, (m) => { m.roomDefault = null; m.materials[0].room = null; });
+ok(S.get(old.id)!.roomDefault === null && S.get(old.id)!.materials[0].room === null, "null clears the default and the room");
+e2 = ""; try { S.update(old.id, (m) => { m.materials[0].room = "r".repeat(121); }); } catch (e: any) { e2 = e.message; }
+ok(e2 !== "", "a room id over 120 characters is refused", e2);
+const keep = S.create({ title: "Untouched" });
+ok(!("roomDefault" in JSON.parse(require("node:fs").readFileSync(join(dir, "missions", `${keep.id}.json`), "utf8"))), "a Mission file is not given fields it never had");
+}
+
 end();

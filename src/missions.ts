@@ -6,15 +6,18 @@ import { allocate, withLock } from "./ids";
 
 export type MissionStatus = "active" | "paused" | "done";
 export type DoneItem = { id: string; text: string; checked: boolean; evidence: { kind: "pr-live"; pr: string } | { kind: "link"; url: string } | null };
-export type MaterialKind = "link" | "pr" | "file" | "artifact" | "room";
-export type Material = { id: string; kind: MaterialKind; title: string; ref: string; source: "manual" | "here" | "task" | "suggested"; addedAt: string };
+export type MaterialKind = "link" | "pr" | "file" | "artifact" | "room" | "note";
+export type Material = { id: string; kind: MaterialKind; title: string; ref: string; source: "manual" | "here" | "task" | "suggested"; addedAt: string;
+  room?: string | null; understood?: { at: string; head: string | null } | null };
 export type AskStatus = "open" | "asked" | "answered" | "confirmed";
 export type Ask = { id: string; who: string; what: string; status: AskStatus; answer: string | null; at: string };
 export type Mission = { schema: 1; id: string; title: string; goal: string; status: MissionStatus; emoji: string | null;
-  done: DoneItem[]; materials: Material[]; tasks: string[]; prs: string[]; asks: Ask[]; createdAt: string; updatedAt: string };
+  done: DoneItem[]; materials: Material[]; tasks: string[]; prs: string[]; asks: Ask[]; createdAt: string; updatedAt: string;
+  roomDefault?: { skill: string; prompt: string } | null };
 
 const STATUSES: MissionStatus[] = ["active", "paused", "done"];
 const ID = /^[A-Za-z0-9_-]+$/;
+const SKILL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
 const cap = (s: unknown, n: number) => String(s ?? "").slice(0, n);
 
 /** Re-apply the caps and refuse what is not a Mission; returns the cleaned mission. */
@@ -32,6 +35,11 @@ function validate(m: Mission): Mission {
   for (const d of m.done) d.text = cap(d.text, 200);
   for (const a of m.asks) { a.who = cap(a.who, 80); a.what = cap(a.what, 400); a.answer = a.answer == null ? null : cap(a.answer, 2000); }
   for (const x of m.materials) { x.title = cap(x.title, 200); x.ref = cap(x.ref, 2000); }
+  if (m.roomDefault != null) {
+    if (typeof m.roomDefault.skill !== "string" || !SKILL_ID.test(m.roomDefault.skill)) throw new Error("unknown skill id");
+    m.roomDefault.prompt = cap(m.roomDefault.prompt, 2000);
+  }
+  for (const x of m.materials) if (x.room != null && (typeof x.room !== "string" || x.room.length > 120)) throw new Error("a room id is longer than 120 characters");
   return m;
 }
 
@@ -133,4 +141,9 @@ export function unfiled(missions: Mission[], runs: { id: string }[], prIds: stri
   const tasks = ids(live.flatMap((m) => m.tasks)), prs = ids(live.flatMap((m) => m.prs));
   return { tasks: runs.map((r) => r.id).filter((id) => !has(tasks, id)), prs: prIds.filter((id) => !has(prs, id)),
     cards: openCards.filter((c) => !has(tasks, c.run)).map((c) => c.id) };
+}
+
+/** Every material that opens the review room `room`, with its Mission; room ids are compared exactly. */
+export function materialsOfRoom(missions: Mission[], room: string): { mission: Mission; material: Material }[] {
+  return missions.flatMap((mission) => mission.materials.filter((material) => material.room === room).map((material) => ({ mission, material })));
 }

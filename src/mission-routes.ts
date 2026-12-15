@@ -16,12 +16,13 @@ export type MissionDeps = { dataDir: string; session: string;
 
 class Bad extends Error {}
 const str = (v: unknown, what: string) => { if (typeof v !== "string" || !v.trim()) throw new Bad(`${what} is required`); return v; };
-const KINDS = ["link", "pr", "file", "artifact", "room"];
+const KINDS = ["link", "pr", "file", "artifact", "room", "note"];
 
 function checkRef(kind: string, ref: string) {
   if (kind === "link") { let u: URL; try { u = new URL(ref); } catch { throw new Bad("a link must be an http(s) URL"); } if (u.protocol !== "http:" && u.protocol !== "https:") throw new Bad("a link must be an http(s) URL"); }
   else if (kind === "file") { if (!((ref.startsWith("/") && !ref.startsWith("//")) || ref.startsWith("~/"))) throw new Bad("a file must be an absolute path or start with ~/"); }
   else if (kind === "pr") { if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+#\d+$/.test(ref)) throw new Bad("a pull request is owner/repo#N"); }
+  else if (kind === "note") { if (ref.length > 2000) throw new Bad("a note is at most 2000 characters"); }
   else if (!/^[A-Za-z0-9._:-]{1,120}$/.test(ref)) throw new Bad(`a ${kind} reference is an id of letters, digits and . _ : -`);
 }
 
