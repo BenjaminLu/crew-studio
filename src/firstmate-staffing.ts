@@ -4,7 +4,7 @@ import {StaffingStore,signedStaffingBinding,staffingHash,staffingFrontier,native
 import {normalize,defBody,installedSource} from './runtime/defs';
 import {bundledText} from './bundled';
 import {unified} from './diff';
-export type StaffingFacts={provider:string;support:'supported'|'unsupported';auth:string;quota:string;expires:number;models:{id:string;efforts:string[]}[];default?:{model:string;effort:string|null};candidates?:{id:string;efforts:string[]}[];reason?:string;
+export type StaffingFacts={provider:string;support:'supported'|'unsupported';auth:string;quota:string;expires:number;models:{id:string;efforts:string[]}[];default?:{model:string;effort:string|null};candidates?:{id:string;efforts:string[]}[];reason?:string;/** its probe failed or was too slow for the time asked (src/providers/vendor-probes.ts): nothing here was read */unread?:boolean;
  /** when the model list was read, whether it came from the provider itself, and the account's login state (the Crew page shows them) */
  detectedAt?:number;inventory?:'detected'|'unverified-fallback'|'unavailable';inventoryReason?:string;login?:'logged-in'|'not-logged-in'|'unknown'};
 export type StaffingAdmission=(role:Pick<StaffingRole,'provider'|'model'|'effort'>,facts:StaffingFacts)=>boolean;

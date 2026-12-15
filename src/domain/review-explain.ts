@@ -499,7 +499,7 @@ export function installExplainer(d: ExplainerDeps) {
    *  or tried to start for it, whatever its end, counts: a failure is never retried by itself), only for the default skill (in
    *  a room with no page yet, the one its Mission asked for), only in a room that still takes paid runs, is not archived and has
    *  nothing running. */
-  const autoOf = (k: any) => {
+  const autoOf = (k: any, mine = false) => { // mine: asked by the start under way itself, which is no reason to wait
     const st = read(k), cfg = settings(), sel = selectedOf(k, st);
     const dflt = firstOf(k, st)?.sel?.id ?? cfg.defaultSkill;
     const base = { on: cfg.autoRun, skill: dflt, head: null as string | null, due: false, tried: null as NonNullable<XState["autoTried"]>[number] | null };
@@ -512,35 +512,45 @@ export function installExplainer(d: ExplainerDeps) {
     const tried = (st.autoTried ?? []).filter((t) => t.head === head && t.skill === sel.id).at(-1) ?? null;
     const ran = st.runs.some((r) => r.kind === "generate" && r.skill.id === sel.id && r.head === head);
     let archived = false; try { archived = !!d.load(k)?.archived; } catch {}
-    const why = !k.open() ? "closed" : archived ? "archived" : running.has(k.id) || autoing.has(k.id) ? "busy" : ran || tried ? "done" : null;
+    const why = !k.open() ? "closed" : archived ? "archived" : running.has(k.id) || (autoing.has(k.id) && !mine) ? "busy" : ran || tried ? "done" : null;
     return { ...base, head, tried, due: !why, ...(why ? { why } : {}) };
   };
   /** whether the room takes paid runs now (a merged pull request's room does; the room says, else it is open) */
   const takes = (k: any): boolean => (k.runs ?? k.open)();
   const autoing = new Set<string>();
+  /** What this machine runs, read again: nothing has read it after a Studio start, and a reading is kept for half a minute. A
+   *  document or directory has no author to be independent from, so a vendor slow to answer is not waited for long: any other
+   *  one may be its tutor. Every other room waits for them all (a vendor left out would relax the tutor's independence). */
+  const FACTS_WAIT_MS = 10_000;
+  const refreshModels = async (k: any) => { try { await engine.deps.refreshUsable?.(k.kind === "doc" || k.kind === "dir" ? { within: FACTS_WAIT_MS } : undefined); } catch {} };
   /** Start the default skill's generation for this head by itself (the captain opened the room), or, retry, once more after one
    *  that did not finish (the captain's "Try again"): the room tutor's model, no paid confirmation, the Mission's
    *  instructions for a first page, else the skill's default ones. What kept it from starting is kept on the room and shown;
    *  nothing retries by itself. */
   async function auto(id: string, by: string, retry = false) {
-    const k = d.keyOf(id); if (autoing.has(k.id)) return viewOf(k);
-    const st = read(k), cfg = settings(), sel = selectedOf(k, st), a = autoOf(k);
-    if (retry) { if (!a.head || ["off", "picked", "unpinned", "no_head", "busy", "closed", "archived"].includes(a.why ?? "")) return viewOf(k);
+    let k = d.keyOf(id); if (autoing.has(k.id)) return viewOf(k);
+    /** whether it starts, as the room stands now */
+    const wanted = (mine: boolean) => { const st = read(k), sel = selectedOf(k, st), a = autoOf(k, mine);
+      if (!retry) return a.due ? { st, sel: sel!, a } : null;
+      if (!a.head || ["off", "picked", "unpinned", "no_head", "busy", "closed", "archived"].includes(a.why ?? "")) return null;
       // only after one Studio started (or tried to start) by itself: a run the captain confirmed is generated again by Generate
       const last = [...st.runs].reverse().find((r) => r.kind === "generate" && r.skill.id === sel!.id && r.head === a.head);
-      if (last ? last.status === "done" || !last.opened : !a.tried) return viewOf(k); }
-    else if (!a.due) return viewOf(k);
+      return (last ? last.status === "done" || !last.opened : !a.tried) ? null : { st, sel: sel!, a }; };
+    if (!wanted(false)) return viewOf(k);
     autoing.add(k.id);
-    const mark: NonNullable<XState["autoTried"]>[number] = { head: a.head!, skill: sel!.id, at: now() };
-    const fail = (e: any) => { Object.assign(mark, { error: clip(e?.message ?? e, 300), code: e?.code ?? null }); try { write(k, st); } catch {} d.notify(k); return viewOf(k); };
     try {
+      await refreshModels(k); k = d.keyOf(id);
+      // the room may have changed while the models were read (archived, another skill picked, a page started): asked again
+      const go = wanted(true); if (!go) { autoing.delete(k.id); return viewOf(k); }
+      const { st, sel, a } = go, mark: NonNullable<XState["autoTried"]>[number] = { head: a.head!, skill: sel.id, at: now() };
+      const fail = (e: any) => { Object.assign(mark, { error: clip(e?.message ?? e, 300), code: e?.code ?? null }); try { write(k, st); } catch {} d.notify(k); return viewOf(k); };
       st.autoTried = [...(st.autoTried ?? []), mark].slice(-50); write(k, st);
-      preapprove(sel!.id);
-      const first = firstOf(k, st), prompt = (first?.skill === sel!.id && first.prompt) || (defaultPrompt(sel!.id) ?? "");
-      let o: any; try { o = offer(k, sel!.id, "generate", prompt); } catch (e: any) { return fail(e); }
+      preapprove(sel.id);
+      const first = firstOf(k, st), prompt = (first?.skill === sel.id && first.prompt) || (defaultPrompt(sel.id) ?? "");
+      let o: any; try { o = offer(k, sel.id, "generate", prompt); } catch (e: any) { return fail(e); }
       if (o.error) return fail(refuse(o.error, o.code ?? "no_tutor"));
       if (o.decide?.state === "pending") return fail(refuse("This version of the skill has scripts and no decision yet: press Generate to decide / 這個版本的 skill 有 script，還沒決定：請按「產生」決定", "confirm_required"));
-      try { const v = await start(id, "generate", { skill: sel!.id, confirm: o.hash, prompt, opened: true }, by); mark.run = st.runs.at(-1)?.n; write(k, st); return v; }
+      try { const v = await start(id, "generate", { skill: sel.id, confirm: o.hash, prompt, opened: true }, by); mark.run = st.runs.at(-1)?.n; write(k, st); return v; }
       catch (e: any) { return fail(e); }
     } finally { autoing.delete(k.id); }
   }
@@ -906,14 +916,18 @@ export function installExplainer(d: ExplainerDeps) {
     }
     // a follow-up runs with the skill that made the version asked about (an older version in the rail may be another skill's)
     const skill = kind === "ask" ? from!.skill.id : a.skill;
-    const o0: any = offer(k, skill, kind, prompt, from); if (o0.error) throw refuse(o0.error, o0.code ?? "no_tutor");
-    const agreed = kind === "ask" && a.confirm !== o0.hash && st0.consent?.plan === o0.hash;
+    let o0: any = offer(k, skill, kind, prompt, from);
+    const standing = () => kind === "ask" && a.confirm !== o0.hash && read(k).consent?.plan === o0.hash;
+    // the models are read again before the tutor is settled: for a run about to start, and for an offer that found no tutor (an
+    // offer only shown is not held up). What auto starts read them a moment ago
+    if (!a.opened && (o0.error || a.confirm === o0.hash || standing())) { await refreshModels(k); k = d.keyOf(id); o0 = offer(k, skill, kind, prompt, from); }
+    if (o0.error) throw refuse(o0.error, o0.code ?? "no_tutor");
+    const agreed = standing();
     if (a.confirm !== o0.hash && !agreed) throw refuse(`Each run needs your confirmation, on ${o0.provider} ${o0.model ?? "(default model)"}: confirm it to start / 每次執行都要你確認（${o0.provider} ${o0.model ?? "預設模型"}），請確認後開始`, "confirm_required", { offer: o0 });
     // a script version the captain never decided: the confirmation carries the pick (a standing consent never does)
     const decKey0 = kind === "ask" ? null : (() => { try { return decideKey(decisionOf(pinOf(skill).pin)); } catch { return null; } })();
     const pick = a.skillDecision === "scripts" || a.skillDecision === "text-only" ? a.skillDecision : null;
     if (o0.decide?.state === "pending" && !pick) throw refuse("This version of the skill has scripts and no decision yet: choose Approve with scripts or Text only / 這個版本的 skill 有 script，還沒決定：請選「核准（含 script）」或「只當文字」", "confirm_required", { offer: o0 });
-    try { await engine.deps.refreshUsable?.(); } catch {}
     // only a pull request, directory or document room is hosted by a Task Studio makes; a merge card or branch room always has its Task
     { const s0 = d.subjectOf(k); if ((!s0.run || !s0.node) && (k.kind === "pr" || k.kind === "dir" || k.kind === "doc")) { await d.ensureHost(k, d.offerOf(k), by); k = d.keyOf(id); } }
     const s = d.subjectOf(k); if (!s.run || !s.node) throw refuse("No Task hosts this room's rounds / 沒有任務能承載這間審查室的回合", "no_host");

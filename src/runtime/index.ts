@@ -100,7 +100,8 @@ export type RuntimeDeps = {
   startupModel?:(provider:"claude"|"codex"|"cursor")=>string|null|undefined;
   generateImage?: (prompt: string, authorize: () => void, signal: AbortSignal, reference?:import("../providers/codex-image").CodexImageReference, rules?: import("../operating-rules").RulesSection, crew?: { model: string; effort: string | null; provider?: "cursor" }) => Promise<import("../providers/cursor-image").StudioImage>;
   /** fresh: read every model list again now (the Crew page's detection), not a reading the provider reuses */
-  staffingFacts?: (o?:{fresh?:boolean}) => Promise<StaffingFacts[]>;
+  /** within: at most this many ms for a vendor; one not read by then is a row with `unread` */
+  staffingFacts?: (o?:{fresh?:boolean;within?:number}) => Promise<StaffingFacts[]>;
   staffingAdmission?: StaffingAdmission;
   /** Studio's own bounded verification of one staffed model (a signed-in Claude pair, a Cursor key, a Codex probe): true when it
    *  ran and passed. Absent: a signed-in model that is not verified stays blocked with the reason. */
@@ -179,7 +180,9 @@ export function createRuntime(d: RuntimeDeps) {
   const staffing=new StaffingStore(d.dataDir);
   const staffingProject=(id:string)=>d.staffingProject?d.staffingProject(id):projects.staffingIdentity(id,d.protectedRoots??[]);
   let staffingCapabilities:StaffingFacts[]=[];
-  const staffingFacts=async(o?:{fresh?:boolean})=>{staffingCapabilities=await(d.staffingFacts??(async()=>[]))(o);return staffingCapabilities;};
+  const staffingFacts=async(o?:{fresh?:boolean;within?:number})=>{const read=await(d.staffingFacts??(async()=>[]))(o);
+   // a vendor not read this time keeps what was last read of it
+   staffingCapabilities=read.map(f=>f.unread?staffingCapabilities.find(c=>c.provider===f.provider)??f:f);return staffingCapabilities;};
   const roleReady=(role:{provider:string;model:string;effort:string|null})=>{const cap=staffingCapabilities.find(c=>c.provider===role.provider),model=cap?.models.find(m=>m.id===role.model);return !(!cap||cap.support!=='supported'||cap.auth!=='verified'||!staffingQuotaReady(role as any,cap,d.staffingAdmission)||cap.expires<=Date.now()||!model||role.effort!==null&&!model.efforts.includes(role.effort));};
   // ---------- adaptive staffing (docs/architecture.md, "Adaptive staffing") ----------
   // what this machine has, from the provider facts last read (null: none read yet, so no rule is relaxed); held models count
@@ -234,7 +237,13 @@ export function createRuntime(d: RuntimeDeps) {
    return{state:'ready',verified};}
   // the review room's tutor (and any adaptive pick): verified the same way before its paid round
   if(d.staffingFacts)engine.deps.ensurePick=async(pick:Role,o?:{signal?:AbortSignal;why?:string})=>{try{await staffingFacts();}catch{}const r=await autoVerify({tutor:pick},o);if(r.state==='blocked')throw new Error(`${r.reason.en} / ${r.reason.zh}`);return r;};
-  engine.deps.refreshUsable=async()=>{try{await staffingFacts();}catch{}return usableNow();};
+  // within: the caller goes on after about that long with the vendors that answered (a page waits for it)
+  engine.deps.refreshUsable=async(o?:{within?:number})=>{const read=staffingFacts(o?.within?{within:o.within}:undefined).catch(()=>{});
+   if(!o?.within)await read;else{let t:any;await Promise.race([read,new Promise(r=>{t=setTimeout(r,o.within!+1000);})]);clearTimeout(t);}return usableNow();};
+  /** Nothing has read this machine's models since Studio started: a room shown meanwhile has no tutor to name. wait: before an
+   *  offer, which needs one; else read behind the answer, and the room is told to read itself again. */
+  const firstFacts=async(room:string,wait:boolean)=>{if(!d.staffingFacts||staffingCapabilities.length)return;const read=engine.deps.refreshUsable({within:10_000});
+   if(wait)await read;else void read.then((u:unknown)=>{if(u)d.send("review-room",{card:room,run:null,turn:null});});};
   // each role's pick and each node override's effective pick (the definition the configuration names)
   const staffingCapability=(config:any)=>staffedCapability(config,engine.defs.get(config.workflow.id,config.workflow.version),roleReady);
   // the Studio-wide team (docs/design/crew-seats.md): a staffed workflow's project staffing is derived from it when it covers the
@@ -873,6 +882,7 @@ export function createRuntime(d: RuntimeDeps) {
       if (xr) { const rr = engine.reviewRoom; if (!rr) return json({ error: "The review room is not installed" }, 404); const X = rr.explain, id = xr[1], op = xr[2] ?? "";
         const fail = (e: any) => json({ error: String(e?.message ?? e), code: e?.code ?? null, ...(e?.offer ? { offer: e.offer } : {}) }, e?.code === "not_found" ? 404 : e?.code === "confirm_required" || e?.code === "busy" ? 409 : 400);
         try {
+          if (op === "offer" && !xr[3] && (!writing || who.kind === "desktop")) await firstFacts(id, true);
           if (!writing) {
             if (op === "" && !xr[3]) return json(X.view(id));
             if (op === "offer" && !xr[3]) return json(X.offer(id, url.searchParams.get("skill"), url.searchParams.get("kind"), url.searchParams.get("v")));
@@ -901,7 +911,7 @@ export function createRuntime(d: RuntimeDeps) {
         const fail = (e: any) => json({ error: String(e?.message ?? e), code: e?.code ?? null, ...(e?.offer ? { offer: e.offer } : {}) }, e?.code === "not_found" ? 404 : e?.code === "confirm_required" || e?.code === "busy" ? 409 : 400);
         // a room's whole record as kept (an old room's whiteboard turns and drawings included), as a file to keep: read only
         if (!writing && room[2] === "export") { if (who.kind !== "desktop") return json({ error: "The room's whole record downloads on this Mac only / 房間的完整紀錄只能在這台 Mac 上下載", code: "desktopOnly" }, 403); try { return new Response(JSON.stringify(rr.exportRoom(room[1]), null, 1), { headers: { "content-type": "application/json; charset=utf-8", "content-disposition": `attachment; filename="${room[1]}.json"`, "cache-control": "no-store", "x-content-type-options": "nosniff" } }); } catch (e: any) { return fail(e); } }
-        if (!writing) { if (room[2]) return json({ error: `POST /api/review-room/<room>/${room[2]}` }, 405); try { return json(rr.view(room[1], url.searchParams.get("open") === "1" && who.kind === "desktop")); } catch (e: any) { return fail(e); } }
+        if (!writing) { if (room[2]) return json({ error: `POST /api/review-room/<room>/${room[2]}` }, 405); void firstFacts(room[1], false); try { return json(rr.view(room[1], url.searchParams.get("open") === "1" && who.kind === "desktop")); } catch (e: any) { return fail(e); } }
         if (!room[2] || room[2] === "export" || req.method !== "POST") return json({ error: "POST /api/review-room/<room>/(check|save|archive|tutor)" }, 405);
         if (who.kind !== "desktop") return json({ error: "Only the captain on this Mac changes a review room / 只有這台 Mac 上的船長能改審查室", code: "desktopOnly" }, 403);
         // Check for new commits reads GitHub: at most once every few seconds per room, whatever the page sends

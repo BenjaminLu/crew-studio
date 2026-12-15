@@ -348,8 +348,11 @@ Quality first: a skill's run is not one model round.
   default skill, or a changed baton (the captain's own copy), shows Generate and its confirmation (`why: unpinned`). The pinned baton's scripts are approved in
   advance: one signed decision bound to both pinned hashes, `via: builtin-pin`, recorded when Studio starts, when the captain
   picks baton or when a room starts it (never by a read). Once per head: a run Studio started or tried to start for this head
-  (`autoTried`, `run.head`, `run.opened`), whatever its end, means a reload, a second tab or a revisit starts nothing more, and
-  a failure is never retried by itself; the stage shows why and "Try again" (`{retry: true}`) starts it once more, still
+  (`autoTried`, `run.head`, `run.opened`), whatever its end, means a reload, a second tab or a revisit starts nothing more.
+  Nothing has read this machine's models just after Studio starts, so opening reads them first (and asks again whether a page is
+  due); a document or directory waits about ten seconds for a slow vendor, then goes on with the others, every other room waits
+  for them all, since a vendor left out would relax the tutor's independence; a room shown before the first reading is told when
+  it is there, and an offer waits for it. A failure is never retried by itself; the stage shows why and "Try again" (`{retry: true}`) starts it once more, still
   without a confirmation (a start that never reached Studio is sent again the same way). It starts nothing in a room
   that is closed, archived, busy, or explained with a skill the captain picked. A new head starts a new version on the next
   opening; the older version stays on the stage while it is made, with one progress strip above it (model, head,
@@ -611,8 +614,9 @@ member or a stand-in for it (`TUTOR_ROLE = "reviewer"`), read-only.
 **The captain's pick.** The tutor is not hard-wired to a vendor: the header's tutor pill opens a picker (`[data-tutor-open]`)
 listing Studio's default (or Automatic) and every model this machine has (`view().tutors`: codex, claude, cursor, …), each with
 how independent it is from the change's author, shown as information and never enforced (the author's own model can be
-picked; the label says so). Every model can be picked: one not verified on this machine, held (out of quota, quota unreadable,
-stale facts) or in its verification backoff shows the reason next to it as a warning. "Other model…" (in the picker and under
+picked; the label says so). Every model can be picked: one not verified on this machine, held (out of quota, quota unreadable)
+or in its verification backoff shows the reason next to it as a warning. Facts that only grew old (they are kept half a minute)
+are no hold and no warning: every run reads them again first. "Other model…" (in the picker and under
 Studio's default) takes any model by hand: a provider Studio runs (`tutorProviders`: the ones staffing runs, codex, claude and
 cursor, and any this machine lists) and a free model id (at most 120 characters, no spaces, not starting with `-`); it is
 stored like any pick and listed after the machine's models as entered by hand. The room's pick (`POST

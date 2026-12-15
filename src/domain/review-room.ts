@@ -332,8 +332,10 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
     const group = run && !isHostRun(run) && !isFreeHostRun(run) ? makersOf(run, usable) : [];
     const cur = (p: string, m: string | null) => !!current && current.provider === p && (current.model ?? null) === m;
     const listed = (usable ?? []).map((u) => { const backoff = !!engine.deps.verifyBackoff?.({ provider: u.provider, model: u.model } as AgentPick);
-      return { provider: u.provider, model: u.model, effort: defaultEffort(u), verified: !!u.verified, listed: true, runnable: !!u.runnable && !!u.verified && !backoff,
-        held: !u.runnable ? (u.held ?? "it cannot run now") : !u.verified ? "not verified on this machine yet" : backoff ? "its verification is being retried" : null,
+      // facts that only grew old are no hold: every run reads them again first
+      const up = !!u.runnable || !!u.stale;
+      return { provider: u.provider, model: u.model, effort: defaultEffort(u), verified: !!u.verified, listed: true, runnable: up && !!u.verified && !backoff,
+        held: !up ? (u.held ?? "it cannot run now") : !u.verified ? "not verified on this machine yet" : backoff ? "its verification is being retried" : null,
         level: group.length ? levelAgainst({ provider: u.provider, model: u.model }, group) : null, current: cur(u.provider, u.model) }; });
     const more = extra.filter((p, i) => !listed.some((u) => u.provider === p.provider && u.model === p.model) && extra.findIndex((q) => q.provider === p.provider && q.model === p.model) === i)
       .map((p) => ({ provider: p.provider, model: p.model, effort: null, verified: false, listed: false, runnable: false, held: UNLISTED,
