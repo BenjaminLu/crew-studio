@@ -39,6 +39,8 @@ function checkRef(kind: string, ref: string) {
   else if (!/^[A-Za-z0-9._:-]{1,120}$/.test(ref)) throw new Bad(`a ${kind} reference is an id of letters, digits and . _ : -`);
 }
 
+/** the Task Studio makes by itself to run a review room (src/domain/review-room.ts): the room's own, nothing to file */
+const ROOM_HOST = /^review-room(-dir|-doc)?-host$/;
 export function createMissionRoutes(d: MissionDeps) {
   const store = new MissionStore(d.dataDir);
   const rooms = createMaterialRooms({ store, dataDir: d.dataDir, home: d.home ?? homedir(), rooms: d.rooms, artifactDoc: d.artifactDoc });
@@ -64,7 +66,7 @@ export function createMissionRoutes(d: MissionDeps) {
   const unfiledNow = () => {
     const runs = d.runs(), rows = rowsNow() ?? [], cards = d.openCards();
     const u = unfiled(store.list(), runs, rows.map((r) => r.id), cards);
-    return { tasks: runs.filter((r) => u.tasks.includes(r.id)), prs: rows.filter((r) => u.prs.includes(r.id)), cards: cards.filter((c) => u.cards.includes(c.id)) };
+    return { tasks: runs.filter((r) => u.tasks.includes(r.id) && !ROOM_HOST.test(r.workflow)), prs: rows.filter((r) => u.prs.includes(r.id)), cards: cards.filter((c) => u.cards.includes(c.id)) };
   };
 
   function edit(m: Mission, sub: string, b: any) {

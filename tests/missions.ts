@@ -197,6 +197,13 @@ prRows_throws: { const T = createMissionRoutes({ dataDir: rdir, session: SESSION
   const rs2 = await T.handle(rq2, new URL(rq2.url), { kind: "desktop" }, false);
   const j2: any = await rs2!.json();
   ok(rs!.status === 200 && rs2!.status === 200 && j2.prs[0].stage === "unknown", "a throwing prRows never 500s", String(rs2!.status)); }
+room_hosts: { const hosts = ["review-room-host", "review-room-dir-host", "review-room-doc-host"].map((workflow, i) => ({ id: `R-10${i}`, title: "Review room host", status: "succeeded", workflow }));
+  const H = createMissionRoutes({ dataDir: mkdtempSync(join(tmpdir(), "crew-mhosts-")), session: SESSION, runs: () => [...hosts, { id: "R-200", title: "Docs", status: "running", workflow: "documents" }],
+    openCards: () => [card("c9", "R-102")], prRows: () => null, rooms: () => null, skills: () => [], artifactDoc: () => null });
+  const read = async (path: string): Promise<any> => { const rq = new Request(`http://127.0.0.1${path}`, { headers: { "x-crew-session": SESSION } }); return (await H.handle(rq, new URL(rq.url), { kind: "desktop" }, false))!.json(); };
+  const o = await read("/api/missions"), l = await read("/api/missions/unfiled");
+  ok(o.unfiled.tasks === 1 && l.tasks.map((x: any) => x.id).join() === "R-200", "the Task Studio makes to host a review room is not the captain's work: never unfiled", JSON.stringify([o.unfiled, l.tasks]));
+  ok(o.unfiled.cards === 1 && l.cards.length === 1, "a card that waits on the captain is listed whatever Task it is on", JSON.stringify(l.cards)); }
 for (const [ref, st] of [["a note, any text: javascript:x # !", 200], ["", 400], ["n".repeat(2001), 400]] as const)
   ok((await call("POST", "/api/missions/M-01/materials", { add: { kind: "note", title: "t", ref } })).status === st, `note text of ${ref.length} chars is ${st}`);
 ok((await call("POST", "/api/missions/M-01/delete", {})).j.ok === true && (await call("GET", "/api/missions/M-01")).status === 404, "delete");

@@ -75,7 +75,7 @@ A done item with `pr-live` evidence is persisted as checked the first time its P
 
 ## Unfiled
 
-A Task, PR or open card is Unfiled when no active or paused Mission references it (for a card: references its Task). A `done` Mission no longer claims its work, so that work returns to Unfiled. `#/unfiled` lists it, each with an "Add to Mission" picker that calls the `link` route.
+A Task, PR or open card is Unfiled when no active or paused Mission references it (for a card: references its Task). A `done` Mission no longer claims its work, so that work returns to Unfiled. `#/unfiled` lists it, each with an "Add to Mission" picker that calls the `link` route. The Task Studio makes to host a review room (`review-room-host`, `-dir-host`, `-doc-host`) is never listed or counted: it is the room's own.
 
 ## UI
 
