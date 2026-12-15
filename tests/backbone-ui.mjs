@@ -92,6 +92,20 @@ try {
         ok(studio.first && studio.h === "Studio" && JSON.stringify(studio.entries) === JSON.stringify([["workflows", "#/workflows", true], ["crew", "#/team", true], ["skills", "#/skills", true], ["projects", "#/projects", true], ["doctor", "#/doctor", true]])
           && studio.rows.length >= 2 && studio.rows.every(([, st]) => st) && studio.add,
           "Settings starts with Studio: Workflows, Crew, Skills, Projects (each project's row with its state, and +) and Doctor, each with a line on what it holds", JSON.stringify(studio)); }
+      { // the Studio counts change in place while Settings is open; an unsaved edit of the operating rules survives that updater
+        await p.waitForSelector("#rulesText:not([disabled])"); await p.waitForFunction(() => !!document.querySelector("#rulesState")?.textContent, null, { timeout: 5000 }).catch(() => {});
+        const before = await p.evaluate(() => { const c = document.querySelector('[data-studio-status="crew"]'), d = document.querySelector('[data-studio-status="doctor"]'), t = document.querySelector("#rulesText");
+          c.__mark = d.__mark = t.__mark = 1; t.value = t.value + "\nAsk before touching the release branch."; t.dispatchEvent(new Event("input"));
+          return { crew: c.hidden ? "" : c.textContent, doctor: d.hidden ? "" : d.textContent, typed: t.value }; });
+        await p.evaluate(() => { S.crew.push({ actor: "worker-bb", alive: true, phase: "building" }); const real = window.crewDoctor.attention; window.__docReal = real; window.crewDoctor.attention = () => real() + 3; });
+        const changed = await p.waitForFunction(() => /at work/.test(document.querySelector('[data-studio-status="crew"]')?.textContent || "") && document.querySelector('[data-studio-status="crew"]').__mark === 1
+          && document.querySelector('[data-studio-status="doctor"]').__mark === 1 && /need/.test(document.querySelector('[data-studio-status="doctor"]').textContent), null, { timeout: 5000 }).then(() => true, () => false);
+        await p.waitForTimeout(2300); // past another tick of the 2 s updater
+        const after = await p.evaluate(() => { const c = document.querySelector('[data-studio-status="crew"]'), d = document.querySelector('[data-studio-status="doctor"]'), t = document.querySelector("#rulesText");
+          return { crew: c.textContent, doctor: d.textContent, same: c.__mark === 1 && d.__mark === 1 && t.__mark === 1, typed: t.value, save: !document.querySelector("#rulesSave").disabled }; });
+        ok(changed && after.same && after.crew !== before.crew && after.doctor !== before.doctor && after.typed === before.typed && after.save,
+          "with Settings open, the crew and Doctor counts change in place, and an unsaved operating-rules edit (and its Save) survives the 2 s updater", JSON.stringify({ before, after, changed }));
+        await p.evaluate(() => { S.crew.pop(); window.crewDoctor.attention = window.__docReal; const t = document.querySelector("#rulesText"); t.value = t.value.replace("\nAsk before touching the release branch.", ""); t.dispatchEvent(new Event("input")); }); }
       await p.screenshot({ path: join(shots, "backbone-settings-1440-light.png"), fullPage: true });
       // each page that left the sidebar still opens by its link, and lights the item it now lives under
       for (const [hash, h1, lit] of [["#/board", null, "missions"], ["#/runs", null, "missions"], ["#/library", null, "missions"], ["#/firstmate", "Firstmate", "missions"], ["#/workflows", null, "settings"], ["#/team", null, "settings"], ["#/crew", null, "settings"],

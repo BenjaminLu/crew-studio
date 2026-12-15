@@ -81,3 +81,5 @@
 .bb-studio-rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:2px 8px;padding:0 0 6px 38px}
 .bb-studio-rows:empty{display:none}
 @media (max-width:520px){.bb-studio-rows{padding-left:0}}
+/* the Inbox's count is the one cross-Mission "waiting on you" total: the attention pill, drawn only when there is a count */
+.nav-item .count.attn:empty{display:none}

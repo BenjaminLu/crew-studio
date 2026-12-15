@@ -1,6 +1,6 @@
 # Unit pr-watch: every pull request I am on, its state, what it waits for and who
 
-What: a top-level **Pull requests** page (`#/prs`), in the sidebar right after Inbox, with a count of the rows whose next
+What: a top-level **Pull requests** page (`#/prs`), in the sidebar right after Unfiled (docs/units/backbone-nav.md), with a count of the rows whose next
 step is approve or merge. One list, across projects and repositories; a repository need not be a registered Studio
 project (a row shows the project's mark when it is one, a grey "·" mark when not). One row per open pull request.
 
