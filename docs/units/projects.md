@@ -2,9 +2,14 @@
 
 Read only. It adds no new authority.
 
+Later (2026-12-15, feat/missions-sidebar): the project rows left the sidebar for Settings' Studio section (each row keeps its
+mark, name, state line and waiting-card count; the + beside Projects opens the add form on `#/projects`). The phone's
+Projects item is gone too. `#/projects` and `#/project/<id>` are unchanged and light Settings in the sidebar
+(docs/units/backbone-nav.md).
+
 ## Routes
 
-- `GET /api/projects/overview` returns the sidebar: each registered project and the Studio row (Tasks in no registered project).
+- `GET /api/projects/overview` returns the project rows (Settings, the projects index): each registered project and the Studio row (Tasks in no registered project).
 - `GET /api/projects/<id>/overview` returns one project's page. `<id>` may be `studio`.
 - Code: `src/project-overview.ts`, `public/projects.js`, `public/projects.css`.
 

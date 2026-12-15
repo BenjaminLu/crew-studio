@@ -96,8 +96,10 @@ try {
     await p.goto(`${base}/#/board`); await seen(p, '[data-task="R-101"] .tb-track i', 10000);
     await p.waitForFunction(() => [...document.querySelectorAll('[data-task^="R-"]')].every((r) => r.querySelector(".tb-track i")), null, { timeout: 8000 }).catch(() => {});
     const views = await p.$$eval(".nav > .nav-item", (bs) => bs.filter((b) => !b.hidden && getComputedStyle(b).display !== "none").map((b) => b.dataset.view));
-    // Studio opens on Missions (public/missions.js), first in the sidebar; the Board comes right after it
-    ok(p.url().endsWith("#/board") && views[1] === "board" && JSON.stringify(views) === JSON.stringify(["missions", "board", "firstmate", "terminals", "inbox", "prs", "crew", "runs", "workflows", "skills", "library", "room", "lan"]), "the Board is second in the sidebar, after Missions", `${p.url()} ${JSON.stringify(views)}`);
+    // Studio opens on Missions (public/missions.js); the Board left the sidebar (docs/units/backbone-nav.md) and opens by its
+    // link, lighting Missions, which it serves
+    const lit = await p.$$eval('.nav-item[aria-current="page"]', (bs) => bs.filter((b) => b.getClientRects().length).map((b) => b.dataset.view));
+    ok(p.url().endsWith("#/board") && !views.includes("board") && views[0] === "missions" && JSON.stringify(lit) === JSON.stringify(["missions"]), "the Board opens by its link, out of the sidebar, with Missions lit", `${p.url()} ${JSON.stringify({ views, lit })}`);
 
     // every Task, Studio and firstmate, one row each, with its milestones
     const rows = await p.$$eval("[data-task]", (rs) => rs.map((r) => r.dataset.task));

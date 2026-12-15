@@ -6,9 +6,12 @@
 const DOC = { data: null, job: null, poll: null,claude:null };
 const STATUS = { ok: ["ok", "Works", "可用"], degraded: ["warn", "Degraded", "受限"], missing: ["bad", "Missing", "缺少"], info: ["", "Optional", "選用"] };
 async function loadDoctor() { try { const [doctor,claude]=await Promise.all([getJ("/api/doctor"),getJ("/api/claude/native/status").catch(()=>null)]);DOC.data=doctor;DOC.claude=claude?.provider==='claude'?claude:null; } catch { DOC.data = null; } if (S.route?.name === "doctor") render(); updateDocBadge(); }
+const docAttention = () => DOC.data ? DOC.data.items.filter((i) => i.status === "missing" && i.id === "state" || i.status === "degraded" && ["chat", "board"].includes(i.id)).length : 0;
+// what the Doctor flags, for Settings' Doctor entry (public/backbone.js) as for the count on the sidebar's Settings
+window.crewDoctor = { attention: docAttention };
 function updateDocBadge() {
   const b = $("#navDoctor"); if (!b || !DOC.data) return;
-  const n = DOC.data.items.filter((i) => i.status === "missing" && i.id === "state" || i.status === "degraded" && ["chat", "board"].includes(i.id)).length;
+  const n = docAttention();
   b.textContent = n || ""; b.hidden = !n;
 }
 

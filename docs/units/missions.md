@@ -128,7 +128,7 @@ A Task, PR or open card is Unfiled when no active or paused Mission references i
 - Motion: the current PR stage and a running Task's dot pulse three times, then rest; none with reduced motion.
 - In the room (`public/review-mission.js`): the room's header goes back to the Mission (its first button, instead of the host Task Studio made for the room; a room of a Task the captain started goes back to that Task), links to it by its title, and has the captain's "Got it" (`aria-pressed`). A material's row opens `#/room/<room>?mission=<id>`, so a reload keeps the Mission; from anywhere else the first active one that uses the room is linked. The button is about the room's subject: pressed only when every material bound to the room is marked, in any Mission; one click marks the rest, a click while pressed takes all back. Nothing else sets or clears it: a newer version leaves the mark. It changes once Studio has kept it, with one short burst (none with reduced motion); a write that fails leaves it as it was and says why under the header. A room no Mission uses shows neither, and a paired phone sees the state without the button. While the room has no page and the Mission's default skill has left the library, one line says Studio's default is used.
 - Unfiled (`#/unfiled`).
-- Sidebar: a Missions item first in the backbone, with the number waiting on the captain; below the backbone, a Missions section listing each active or paused Mission. The Projects section sits after it and folds first when the window is short.
+- Sidebar (phase 5's UI half, pulled forward; docs/units/backbone-nav.md): the Missions item first, with the number waiting on the captain; right under it, the Missions section listing each active or paused Mission (paused ones dimmed and marked Paused), closed by + New Mission; then Unfiled, whose count is the overview's one line (PRs not live yet, Tasks and cards in no Mission). The Board, Tasks and Library left the sidebar and light Missions when open; so does `#/firstmate` (Firstmate opens from the floating button). With no active or paused Mission the section is not drawn (the overview has the form).
 - Missions is home: an empty hash opens `#/missions`. The first-run Firstmate welcome is shown above the Missions overview, and redraws in place when the account or Firstmate state changes.
 - Every user value is a text child, never markup, and never passes through `T()`: in 简体中文 only Studio's own words convert, what the captain typed (who, what) stays as typed. Freshness: the page's stream (on a Mission page also the review rooms' events), its reconnect and the tab becoming visible refetch what is open, at most once a second.
 
@@ -136,7 +136,7 @@ Files: `src/missions.ts`, `src/mission-routes.ts`, `src/mission-rooms.ts`, `publ
 
 ## What phase 1 does not do
 
-- No Firstmate thread per Mission (phase 3), no Here target protocol (phase 4), no removals (phase 5).
+- No Firstmate thread per Mission (phase 3), no Here target protocol (phase 4), no removals (phase 5). Phase 5's sidebar change is done (docs/units/backbone-nav.md); no route, page or server code is removed.
 - Firstmate reads a Mission and its review rooms' questions with `studio_get {ref: "mission:M-01"}` (`src/observe/kinds/mission.ts`, docs/units/observe.md), and only reads. Unfiled has no read tool: it is the manual's (`TOOL_PAGES`).
 - PR follow and grant cards stay in the Inbox; they are not moved onto Mission pages.
 - Linking is manual (the page, or Unfiled); nothing files work automatically.
@@ -156,4 +156,4 @@ Files: `src/missions.ts`, `src/mission-routes.ts`, `src/mission-rooms.ts`, `publ
 - A PR Studio no longer knows, a PR closed without merge and a PR with watch off all read "unknown"; they are not told apart yet.
 - A PR is recorded live only when Studio reads the Mission (overview or page) while PR watch still lists it live: one that
   went live and was dropped within a time no one opened Studio reads "unknown".
-- Until phase 5 the sidebar may scroll at about 900 px window height.
+- With many active Missions the section's list scrolls past 30% of the window height; + New Mission stays below it.

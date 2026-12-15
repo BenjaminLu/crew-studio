@@ -351,16 +351,17 @@ try {
     const m = await r.json(); ok(r.status === 201, 'a second Mission over the API', JSON.stringify(m));
     await fetch(`${base}/api/missions/${m.id}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ status: 'done' }) }); }
 
-  // ---- three active Missions at 1440x900: every row shows in the sidebar, Projects folds first ----
+  // ---- three active Missions at 1440x900: every row shows in the sidebar, under the Missions item, and the whole menu fits ----
   for (const title of ['Billing cleanup', 'Docs refresh']) await fetch(`${base}/api/missions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ title }) });
   { const o = await open(1440, 'light'); await o.p.goto(`${base}/#/missions`); await o.p.waitForFunction(() => document.querySelectorAll('[data-missions-nav] [data-mission-nav]').length === 3); await o.p.waitForTimeout(300);
     const fit = await o.p.evaluate(() => { const list = document.querySelector('[data-missions-nav] .nav-proj-list'), lr = list.getBoundingClientRect(), nav = document.querySelector('.side .nav');
       const rows = [...list.querySelectorAll('[data-mission-nav]')].map((r) => { const b = r.getBoundingClientRect(); return b.height > 0 && b.top >= lr.top - 0.5 && b.bottom <= lr.bottom + 0.5 && b.bottom <= innerHeight; });
       const badge = list.querySelector('[data-mission-nav="M-01"] .count')?.getBoundingClientRect();
-      return { rows, badge: !!badge && badge.height > 0 && badge.bottom <= lr.bottom + 0.5, nav: { sh: nav.scrollHeight, ch: nav.clientHeight }, proj: document.querySelector('[data-projects-nav]').getBoundingClientRect().height }; });
+      return { rows, badge: !!badge && badge.height > 0 && badge.bottom <= lr.bottom + 0.5, nav: { sh: nav.scrollHeight, ch: nav.clientHeight }, under: document.querySelector('.nav > .nav-item[data-view="missions"]')?.nextElementSibling?.matches('[data-missions-nav]') === true,
+        add: (() => { const a = document.querySelector('[data-missions-nav] [data-mission-add]')?.getBoundingClientRect(); return !!a && a.height > 0 && a.top >= lr.bottom - 0.5 && a.bottom <= innerHeight; })() }; });
     ok(fit.rows.length === 3 && fit.rows.every(Boolean) && fit.badge, 'at 1440x900 with three active Missions every Mission row and its waiting count show in the sidebar', JSON.stringify(fit));
-    // the menu above may scroll at this height (13 items, the footer); the Mission rows and Projects' heading never go
-    ok(fit.proj <= 40, 'Projects folds first, down to its heading', JSON.stringify(fit));
+    // the slim sidebar (phase 5): Missions, its section, the pages that follow work and Settings fit without scrolling
+    ok(fit.under && fit.add && fit.nav.sh <= fit.nav.ch + 1, 'the section sits right under the Missions item, + New Mission closes it, and the whole menu fits without scrolling', JSON.stringify(fit));
     await o.p.screenshot({ path: join(shots, 'sidebar-three-1440-light.png') }); await o.ctx.close(); }
 
   // ---- widths, themes, languages ----

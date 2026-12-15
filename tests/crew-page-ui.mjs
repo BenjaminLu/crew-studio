@@ -161,13 +161,14 @@ try {
     writeFileSync(join(home, ".claude-models-login"), "1"); await redetect("logged-in");
     if (width === 390) ok(await p.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth + 1), `no horizontal scroll at 390 ${tag}`, String(await p.evaluate(() => document.scrollingElement.scrollWidth)));
     if (process.env.CREW_UI_SHOTS) { await p.screenshot({ path: join(process.env.CREW_UI_SHOTS, `team-${width}.png`) }); await workflow(p,"web-prototype");await p.locator("[data-team-detail]").screenshot({ path: join(process.env.CREW_UI_SHOTS, `team-detail-${width}.png`) }); }
-    // last, so its page visits do not overlap the detection checks above: the sidebar's Crew opens the team page; the rounds and activity are its second tab, and #/crew deep links still open them
-    await p.goto(`${base}/#/board`); await p.evaluate(() => document.querySelector('.nav-item[data-view="crew"]').click());
+    // last, so its page visits do not overlap the detection checks above: Crew lives in Settings (docs/units/backbone-nav.md), whose
+    // Crew entry opens the team page with Settings marked current; the rounds and activity are its second tab, and #/crew deep links still open them
+    await p.goto(`${base}/#/settings`); await p.locator('[data-studio-entry="crew"]').click();
     await p.locator("[data-team-page]").waitFor();
-    ok(/#\/team$/.test(p.url()) && await p.locator('.nav-item[data-view="crew"][aria-current="page"]').count() === 1, `the sidebar's Crew opens the team page and stays marked current ${tag}`, p.url());
+    ok(/#\/team$/.test(p.url()) && await p.locator('#navSettings[aria-current="page"]').count() === 1, `Settings' Crew entry opens the team page, Settings stays marked current ${tag}`, p.url());
     ok(await p.locator('[data-crew-tabs="team"] [data-crew-tab="team"][aria-current="page"]').count() === 1 && (await p.locator("[data-crew-tabs]").innerText()).includes(lang === "en" ? "Rounds & activity" : "回合與紀錄"), `the team page shows Crew's two tabs, Team current ${tag}`, await p.locator("[data-crew-tabs]").innerText());
     await p.locator('[data-crew-tab="rounds"]').click(); await p.locator('[data-crew-tabs="rounds"]').waitFor();
-    ok(/#\/crew$/.test(p.url()) && await p.locator('.nav-item[data-view="crew"][aria-current="page"]').count() === 1 && await p.locator('[data-crew-tab="rounds"][aria-current="page"]').count() === 1, `the Rounds tab opens #/crew under the same sidebar item ${tag}`, p.url());
+    ok(/#\/crew$/.test(p.url()) && await p.locator('#navSettings[aria-current="page"]').count() === 1 && await p.locator('[data-crew-tab="rounds"][aria-current="page"]').count() === 1, `the Rounds tab opens #/crew under the same sidebar item ${tag}`, p.url());
     ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Crew's tabs fit the width ${tag}`);
     if (process.env.CREW_SHOTS) await p.screenshot({ path: join(process.env.CREW_SHOTS, `crew-tabs-${lang}-${width}.png`) });
     ok(errors.length === 0, `no browser errors ${tag}`, errors.join(" | "));

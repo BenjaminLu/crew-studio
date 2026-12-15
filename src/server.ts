@@ -668,7 +668,7 @@ const serveStatic = (path: string) => {
 };
 
 const SESSION = sessionToken(DATA);
-// the sidebar's Projects section and each project's page: read only (src/project-overview.ts)
+// the project rows of Settings' Projects entry and the projects index, and each project's page: read only (src/project-overview.ts)
 const projectOverview = createProjectOverview({ dataDir: DATA, projects: new Projects(DATA), engine: runtime.engine, session: SESSION, worktrees, artifacts: m3.store, protectedRoots: PROTECTED, prepareLocalProject: runtime.prepareLocalProject });
 // Missions: a goal the captain drives and the Tasks and PRs that serve it (src/mission-routes.ts)
 const missionRoutes = createMissionRoutes({ dataDir: DATA, session: SESSION,

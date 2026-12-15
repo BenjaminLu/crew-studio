@@ -1,6 +1,6 @@
 # The crew: one Studio team
 
-Who runs every workflow's agent nodes. The captain sets it on the Crew page (`#/team`, the sidebar's Crew; its second tab,
+Who runs every workflow's agent nodes. The captain sets it on the Crew page (`#/team`, Crew in Settings; its second tab,
 `#/crew`, lists live rounds and activity); you read it and propose
 changes. Design: `docs/design/crew-seats.md`.
 
