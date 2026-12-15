@@ -1,6 +1,7 @@
 // The backbone sidebar (docs/units/backbone-nav.md, the Mission-centred design §5.2): Missions with its section (each
-// Mission and + New Mission), then the pages that follow work (Unfiled, Pull requests, Review room, Terminals, Firstmate,
-// and the Inbox only while it holds open cards), then Settings. Board, Tasks, Library and Peers left the sidebar; Workflows,
+// Mission and + New Mission), then the pages that follow work (Unfiled, Pull requests, Review room, Terminals, and the
+// Inbox only while it holds open cards), then Settings. Firstmate opens from the floating button (#chatFab) on every page,
+// so it has no item. Board, Tasks, Library and Peers left the sidebar; Workflows,
 // Crew, Skills, Projects and Doctor live in Settings. Every one of their routes and links still works. Everything else is
 // a lab: hidden from the sidebar unless "Show labs" is on (Settings, or ?labs=1). A labs link without the flag shows a
 // small roadmap panel instead of a 404. Loaded last, so every module has registered its routes.
@@ -8,11 +9,11 @@
 // Missions: Studio opens here (public/missions.js); its sidebar section sits right under the item
 const MISSIONS = ["missions", "flag", "Missions", "任務目標"];
 const WORK = [["unfiled", "box", "Unfiled", "未歸檔"], ["prs", "pr", "Pull requests", "Pull requests"], ["room", "monitor", "Review room", "審查室"],
-  ["terminals", "terminal", "Terminals", "終端機"], ["firstmate", "message", "Firstmate", "Firstmate"], ["inbox", "inbox", "Inbox", "收件匣"]];
+  ["terminals", "terminal", "Terminals", "終端機"], ["inbox", "inbox", "Inbox", "收件匣"]];
 const SETTINGS = ["settings", "gear", "Settings", "設定"];
 const BACKBONE = [MISSIONS, ...WORK, SETTINGS];
 // items that left the sidebar (index.html and older modules still add some): hidden, never moved into labs
-const OFF = ["board", "runs", "library", "lan", "crew", "workflows", "skills", "projects", "doctor", "activity", "workflow"];
+const OFF = ["firstmate", "board", "runs", "library", "lan", "crew", "workflows", "skills", "projects", "doctor", "activity", "workflow"];
 // planned work, by milestone: these routes are labs
 const ROADMAP = [
   { id: "skins", routes: ["skins"], m: "M4/M5", en: "Skins: a sandboxed, read-only face over Studio (Voyage, Terminal).", tw: "外觀：在 Studio 之上的沙箱唯讀介面（Voyage、Terminal）。" },
@@ -24,9 +25,9 @@ const ROADMAP = [
   { id: "remote", routes: ["remote"], m: "M2.5", en: "Phone pairing: Studio on your phone over Wi-Fi or Tailscale.", tw: "手機配對：透過 Wi-Fi 或 Tailscale 在手機上用 Studio。" },
 ];
 const LABS = new Map(ROADMAP.flatMap((r) => r.routes.map((x) => [x, r])));
-// a page off the sidebar lights the item it now lives under: Board, Tasks and Library under Missions; Workflows, Crew,
-// Skills, Projects and Doctor under Settings
-const OWNED = { mission: "missions", board: "missions", runs: "missions", run: "missions", review: "missions", compare: "missions", library: "missions", artifact: "missions",
+// a page off the sidebar lights the item it now lives under: Firstmate, Board, Tasks and Library under Missions; Workflows,
+// Crew, Skills, Projects and Doctor under Settings
+const OWNED = { mission: "missions", firstmate: "missions", board: "missions", runs: "missions", run: "missions", review: "missions", compare: "missions", library: "missions", artifact: "missions",
   workflows: "settings", workflow: "settings", flow: "settings", crew: "settings", team: "settings", activity: "settings", task: "settings", event: "settings",
   skills: "settings", projects: "settings", project: "settings", doctor: "settings", roadmap: "settings" };
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch {} } };

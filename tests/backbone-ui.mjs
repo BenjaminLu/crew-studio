@@ -1,8 +1,8 @@
 import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 import { checkedTempDir, assertTempRepo } from "./lib/git-hygiene.mjs"; // repositories only in checked temp folders
 // The backbone sidebar (docs/units/backbone-nav.md): Missions with its section, a divider, Unfiled, Pull requests, Review room,
-// Terminals, Firstmate and the Inbox (only while it holds open cards), a divider, Settings. Board, Tasks, Library and Peers
-// left it; Workflows, Crew, Skills, Projects and Doctor live in Settings' Studio section; each route still opens. Labs
+// Terminals and the Inbox (only while it holds open cards), a divider, Settings. Firstmate opens from the floating button;
+// Board, Tasks, Library and Peers left the sidebar; Workflows, Crew, Skills, Projects and Doctor live in Settings' Studio section; each route still opens. Labs
 // routes show a roadmap panel without the flag and work with it (Settings toggle or ?labs=1); home is Missions; the
 // roadmap page lists the planned items. 1440 and 390, light and dark.
 //   node tests/backbone-ui.mjs
@@ -57,14 +57,20 @@ try {
     // Peers (board-to-board work, docs/units/lan-relay.md) is a backbone item: its inbox waits on the desktop captain
     // Missions (public/missions.js) is first: Studio opens on it
     // the Inbox holds no card here, so it is not in the sidebar; the phone's top bar is the same list
-    const want = ["missions", "unfiled", "prs", "room", "terminals", "firstmate", "settings"];
-    ok(JSON.stringify(views) === JSON.stringify(want), `the sidebar is Missions, Unfiled, Pull requests, Review room, Terminals, Firstmate and Settings at ${width} ${scheme}`, JSON.stringify(views));
+    const want = ["missions", "unfiled", "prs", "room", "terminals", "settings"];
+    ok(JSON.stringify(views) === JSON.stringify(want), `the sidebar is Missions, Unfiled, Pull requests, Review room, Terminals and Settings at ${width} ${scheme}`, JSON.stringify(views));
     const shape = await p.evaluate(() => [...document.querySelectorAll(".nav > *")].filter((e) => !e.hidden && getComputedStyle(e).display !== "none" && !e.matches(".nav-labs")).map((e) => e.matches(".nav-sep") ? "|" : e.dataset.view || (e.matches("[data-missions-nav]") ? "section" : e.className)));
-    ok(JSON.stringify(shape) === JSON.stringify(width < 760 ? want : ["missions", "|", "unfiled", "prs", "room", "terminals", "firstmate", "|", "settings"]),
+    ok(JSON.stringify(shape) === JSON.stringify(width < 760 ? want : ["missions", "|", "unfiled", "prs", "room", "terminals", "|", "settings"]),
       width < 760 ? `the phone's top bar has no dividers at ${width} ${scheme}` : `two dividers: Missions | the pages that follow work | Settings at ${width} ${scheme}`, JSON.stringify(shape));
     ok(await p.locator('.nav > .nav-item#navSettings[data-view="settings"]').isVisible() && await p.locator(".side-foot #navSettings, .side-gear").count() === 0, `Settings is a sidebar item (gear icon), no longer a button in the foot, at ${width} ${scheme}`);
-    ok(await p.$$eval('.nav-item[data-view]', (bs) => ["board", "runs", "library", "lan", "crew", "workflows", "skills", "projects", "doctor"].every((v) => bs.filter((b) => b.dataset.view === v).every((b) => !b.getClientRects().length))),
-      `Board, Tasks, Library, Peers, Workflows, Crew, Skills, Projects and Doctor are out of the sidebar at ${width} ${scheme}`);
+    ok(await p.$$eval('.nav-item[data-view]', (bs) => ["firstmate", "board", "runs", "library", "lan", "crew", "workflows", "skills", "projects", "doctor"].every((v) => bs.filter((b) => b.dataset.view === v).every((b) => !b.getClientRects().length))),
+      `Firstmate, Board, Tasks, Library, Peers, Workflows, Crew, Skills, Projects and Doctor are out of the sidebar at ${width} ${scheme}`);
+    { // Firstmate opens from the floating button, on a desktop and a phone alike
+      await p.evaluate(() => document.body.classList.add("chat-closed")); await p.waitForTimeout(150);
+      const fab = await p.locator("#chatFab").isVisible(); if (fab) await p.click("#chatFab"); await p.waitForTimeout(250);
+      const opened = await p.evaluate(() => !document.body.classList.contains("chat-closed") && !!document.querySelector("#chat")?.getClientRects().length);
+      ok(fab && opened, `Firstmate opens from the floating button at ${width} ${scheme}`, JSON.stringify({ fab, opened }));
+      await p.evaluate(() => { document.body.classList.add("chat-closed"); try { localStorage.setItem("crew.chatOpen", "0"); } catch {} }); }
     ok(await p.locator("[data-projects-nav], #projH").count() === 0, `the sidebar has no Projects section at ${width} ${scheme}`);
     ok(!(await p.locator(".nav-labs").isVisible()) && (await p.locator(".nav-labs .nav-item").count()) > 0, `labs items are out of the sidebar without the flag at ${width} ${scheme}`);
     ok((await p.locator('.nav-item[data-view="inbox"] .bb-intents').count()) === 0 && (await p.locator("#navSettings #navDoctor").count()) === 1, `the attention counts sit on the backbone: the Inbox counts decisions only, the Doctor's count is on Settings at ${width} ${scheme}`);
@@ -88,7 +94,7 @@ try {
           "Settings starts with Studio: Workflows, Crew, Skills, Projects (each project's row with its state, and +) and Doctor, each with a line on what it holds", JSON.stringify(studio)); }
       await p.screenshot({ path: join(shots, "backbone-settings-1440-light.png"), fullPage: true });
       // each page that left the sidebar still opens by its link, and lights the item it now lives under
-      for (const [hash, h1, lit] of [["#/board", null, "missions"], ["#/runs", null, "missions"], ["#/library", null, "missions"], ["#/workflows", null, "settings"], ["#/team", null, "settings"], ["#/crew", null, "settings"],
+      for (const [hash, h1, lit] of [["#/board", null, "missions"], ["#/runs", null, "missions"], ["#/library", null, "missions"], ["#/firstmate", "Firstmate", "missions"], ["#/workflows", null, "settings"], ["#/team", null, "settings"], ["#/crew", null, "settings"],
         ["#/skills", null, "settings"], ["#/projects", "Projects", "settings"], ["#/doctor", null, "settings"], ["#/lan", null, null], ["#/unfiled", "Unfiled", "unfiled"], ["#/inbox", null, "inbox"]]) {
         await p.goto(`${base}/${hash}`); await p.waitForTimeout(250);
         const st = await p.evaluate(() => ({ route: S.route?.name, h1: document.querySelector("#view h1")?.textContent?.trim() || "", lit: [...document.querySelectorAll('.nav-item[aria-current="page"]')].filter((b) => b.getClientRects().length).map((b) => b.dataset.view) }));
@@ -105,15 +111,15 @@ try {
         await p.screenshot({ path: join(shots, "backbone-sidebar-inbox-1440-light.png") });
         rmSync(join(state, "pending", "D-bb-inbox.json"));
         const gone = await p.waitForFunction(() => document.querySelector('.nav > .nav-item[data-view="inbox"]')?.hidden === true, null, { timeout: 10000 }).then(() => true, () => false);
-        ok(emptyHidden && shown && gone && JSON.stringify(order) === JSON.stringify(["missions", "unfiled", "prs", "room", "terminals", "firstmate", "inbox", "settings"]),
-          "the Inbox item shows, with its count, after Firstmate while a card is open, and leaves the sidebar when the Inbox is empty", JSON.stringify({ emptyHidden, shown, gone, order })); }
+        ok(emptyHidden && shown && gone && JSON.stringify(order) === JSON.stringify(["missions", "unfiled", "prs", "room", "terminals", "inbox", "settings"]),
+          "the Inbox item shows, with its count, after Terminals while a card is open, and leaves the sidebar when the Inbox is empty", JSON.stringify({ emptyHidden, shown, gone, order })); }
       { // the collapsed sidebar keeps every item as an icon, its section as marks, and both dividers
         await p.evaluate(() => document.querySelector("#sideTog").click()); await p.waitForTimeout(250);
         const rail = await p.evaluate(() => ({ collapsed: document.body.classList.contains("side-collapsed"), items: [...document.querySelectorAll(".nav > .nav-item")].filter((b) => b.getClientRects().length).map((b) => { const r = b.getBoundingClientRect(); return [b.dataset.view, Math.round(r.width)]; }),
           seps: [...document.querySelectorAll(".nav > .nav-sep")].filter((e) => e.getClientRects().length).length, side: Math.round(document.querySelector(".side").getBoundingClientRect().width) }));
         await p.screenshot({ path: join(shots, "backbone-sidebar-collapsed-1440-light.png") });
         await p.evaluate(() => document.querySelector("#sideTog").click()); await p.waitForTimeout(150);
-        ok(rail.collapsed && rail.side <= 64 && rail.items.length === 7 && rail.items.every(([, w]) => w === 40) && rail.seps === 2, "the collapsed sidebar shows each item as a 40 px icon, with both dividers", JSON.stringify(rail)); }
+        ok(rail.collapsed && rail.side <= 64 && rail.items.length === 6 && rail.items.every(([, w]) => w === 40) && rail.seps === 2, "the collapsed sidebar shows each item as a 40 px icon, with both dividers", JSON.stringify(rail)); }
       await p.goto(`${base}/#/settings`); await p.waitForSelector("#labsToggle");
       ok(await p.locator('a.bb-set[href="#/doctor"]', { hasText: "Doctor" }).isVisible() && await p.locator('a[href="#/remote"]', { hasText: "Phone pairing" }).isVisible() && await p.locator('a[href="#/roadmap"]', { hasText: "Roadmap" }).isVisible() && await p.locator("label", { hasText: "Show labs" }).isVisible(), "settings holds Doctor, phone pairing, the roadmap and the Show labs switch");
       for (const r of LABS) { await p.goto(`${base}/#/${r}`); await p.waitForTimeout(150);
@@ -164,7 +170,7 @@ try {
       ok(await Promise.race([p.evaluate(() => new Promise((r) => setTimeout(() => r(!!document.querySelector('.nav-labs .nav-item[data-view="late"]')), 50))), new Promise((r) => setTimeout(() => r(false), 2000))]), "an item added later lands in labs and the page stays responsive");
       await p.evaluate(() => setLang("zh-TW")); await p.waitForTimeout(200);
       const zh = await p.$$eval(".nav > .nav-item[data-backbone] .nl", (ns) => ns.map((n) => n.textContent));
-      ok(JSON.stringify(zh) === JSON.stringify(["任務目標", "未歸檔", "Pull requests", "審查室", "終端機", "Firstmate", "收件匣", "設定"]), "switching to zh-TW relabels the backbone items and Settings", JSON.stringify(zh));
+      ok(JSON.stringify(zh) === JSON.stringify(["任務目標", "未歸檔", "Pull requests", "審查室", "終端機", "收件匣", "設定"]), "switching to zh-TW relabels the backbone items and Settings", JSON.stringify(zh));
       await p.goto(`${base}/#/missions`); await p.waitForTimeout(300); await p.screenshot({ path: join(shots, "backbone-sidebar-1440-light-zh-TW.png") });
       await p.goto(`${base}/#/settings`); await p.waitForSelector("[data-settings-studio] h2");
       ok((await p.textContent("[data-settings-studio] h2")) === "Studio 管理", "zh-TW: the Settings section reads Studio 管理");
