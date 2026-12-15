@@ -172,6 +172,20 @@ try {
   X.setSettings({ defaultSkill: BATON_PIN.id });
   ok(X.view(B.id).first === null && X.view(B.id).selected?.id === BATON_PIN.id, "a room made by no Mission has no such default");
 
+  // ---------- a Mission's instructions are its own: never another room's "last used" text ----------
+  { const last = (skill: string) => (X.prompts() as any).skills[skill]?.last ?? "", fill = (id: string, skill: string) => (X.offer(id, skill, "generate") as any).prompt;
+    /** the captain confirms a first page with this text (none given: the confirmation's own, unedited) */
+    const confirm = async (id: string, skill: string, text?: string) => { const o: any = X.offer(id, skill, "generate", undefined, text ?? null); script.push(baton("page")); const s: any = await X.generate(id, { skill, confirm: o.hash, prompt: o.prompt.text }, "captain"); return waitRun(id, s.running ?? X.view(id).runs.at(-1)?.n); };
+    const plain = await put("plain", "# Plain"), n1 = await confirm(plain, BATON_PIN.id, "My own words.");
+    ok(n1?.status === "done" && last(BATON_PIN.id) === "My own words.", "fixture: what the captain typed is remembered", JSON.stringify([n1?.error, last(BATON_PIN.id)]));
+    const m1 = await put("own-auto", "# Own", FIRST); script.push(baton("own v1")); const n2 = await auto(m1), other = await put("plain2", "# Plain 2");
+    ok(n2?.status === "done" && n2.prompt === FIRST.prompt && fill(other, BATON_PIN.id).text === "My own words." && fill(other, BATON_PIN.id).source === "last", "a Mission's instructions, started by itself, do not fill another room: the text remembered before stays", JSON.stringify([n2?.prompt, fill(other, BATON_PIN.id).text]));
+    const m2 = await put("own-deck", "# Deck 2", { mission: "M-01", skill: "slides", prompt: "Ten slides." }), n3 = await confirm(m2, "slides");
+    ok(n3?.status === "done" && n3.prompt === "Ten slides." && last("slides") === "" && fill(other, "slides").source === "none", "nor when the captain confirmed them unedited", JSON.stringify([n3?.status, n3?.error, n3?.prompt, last("slides")]));
+    const m3 = await put("own-edit", "# Deck 3", { mission: "M-01", skill: "slides", prompt: "Ten slides." }), n4 = await confirm(m3, "slides", "Ten slides, in two parts.");
+    ok(n4?.status === "done" && fill(other, "slides").text === "Ten slides, in two parts." && fill(other, "slides").source === "last", "what the captain edited is remembered, in a Mission's room too", JSON.stringify([n4?.status, last("slides")]));
+    const n5 = await confirm(m3, "slides", "Ten slides."); ok(n5?.status === "done" && last("slides") === "Ten slides.", "in a room that has a page the same words are the captain's, remembered as before", JSON.stringify([n5?.status, last("slides")])); }
+
   // ---------- an error that is no refusal is said once, never thrown ----------
   { const bid = await put("broken", "# Broken"), dir = join(docs, `${bid}-explain`); mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, "state.json"), '{"schema":1}');
     const R = install(), said: string[] = [], err = console.error; console.error = (...a: any[]) => { said.push(a.map(String).join(" ")); };

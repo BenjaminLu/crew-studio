@@ -326,7 +326,8 @@ export function installExplainer(d: ExplainerDeps) {
   const library = () => { try { return engine.skillLibrary().library() as any[]; } catch { return []; } };
   /** a skill as the room names it: the built-in baton is "baton (built in)", beside the captain's own "baton" */
   const nameOf = (s: any) => s.id === BATON_PIN.id ? BATON_PIN.name : String(s.name || s.id);
-  /** the last instructions each skill was run with (Studio-wide, per skill): what the next confirmation is prefilled with */
+  /** the last instructions each skill was run with (Studio-wide, per skill; a Mission's own, sent unedited, are not kept): what the
+   *  next confirmation is prefilled with */
   const promptsFile = () => join(d.dataDir, "review-room-explain-prompts.json");
   const prompts = (): Record<string, { text: string; at: string }> => { try { const j = JSON.parse(readFileSync(promptsFile(), "utf8")); return j && typeof j.prompts === "object" && j.prompts ? j.prompts : {}; } catch { return {}; } };
   const lastPrompt = (skill: string) => { const x = prompts()[skill]; return typeof x?.text === "string" ? clip(normPrompt(x.text), PROMPT_MAX) : ""; };
@@ -929,7 +930,9 @@ export function installExplainer(d: ExplainerDeps) {
       // recorded once the run is admitted; it is the version's decision from now on and stays even if this run then fails or is stopped
       pk.decide(pin.id, pin.v, decided, /^captain\b/i.test(by) ? by : "captain", "review-room", { card: k.id, run: s.run.id });
       plan = planOf(pin); }
-    if (kind === "generate") { st.selected = { id: pin.id, v: pin.v }; try { rememberPrompt(pin.id, prompt); } catch {} }
+    // a Mission's instructions sent unedited stay that Mission's: they never become the skill's last used ones, which fill other rooms
+    if (kind === "generate") { const first = firstOf(k, st), missions = !!first?.prompt && first.skill === pin.id && normPrompt(first.prompt) === prompt;
+      st.selected = { id: pin.id, v: pin.v }; if (!missions) try { rememberPrompt(pin.id, prompt); } catch {} }
     // "don't ask again" is for what the next follow-up's offer will be: after a pick, the offer with the decision in force
     if (kind === "ask" && a.consent === true && a.confirm === o0.hash) { let plan2 = o0.hash; if (decided) { const o1: any = offer(k, skill, kind, prompt, from); if (!o1.error) plan2 = o1.hash; }
       st.consent = { plan: plan2, by: clip(by || "captain", 80), at: now() }; }

@@ -367,8 +367,9 @@ Quality first: a skill's run is not one model round.
   warning past 90%); empty is the skill's own default. It is prefilled with the Mission's instructions for a
   room's first page, else the skill's **default instructions** when the captain set them, else the last instructions this skill
   was run with (remembered per skill, Studio-wide, in
-  `data/review-room-explain-prompts.json`, written when a run starts), or with a version's own when the captain generates again
-  from it; a line under the field says which (your default · what you last asked · edited for this run · empty). "Save as
+  `data/review-room-explain-prompts.json`, written when a run starts; a Mission's instructions sent unedited, by itself or
+  confirmed, are never kept there, so they fill no other room, while a text the captain edited is), or with a version's own
+  when the captain generates again from it; a line under the field says which (your default · what you last asked · edited for this run · empty). "Save as
   default for this skill" keeps the text as that skill's default ("Clear the default" when the field is empty), "Reset to
   default" brings it back after an edit, and "Insert a review checklist" adds Studio's built-in example below the text, never
   by itself (`PROMPT_EXAMPLE`, en and zh-TW: an architecture diagram, a sequence diagram, the database lifecycle, the state
@@ -925,7 +926,8 @@ Done when (each line proved by the named suite; `bun run test:review-room` runs 
     Library and the list keep it. — review-room-document (each rule); review-room-ui "the Review room's home takes a document
     …", "a document's room …".
 29. A Mission's material has a document room by its identity, never its name; a room keeps the start it was made with, and
-    its first page (none after it) is that skill with those instructions, started by itself only as rule 16 allows; its facts
+    its first page (none after it) is that skill with those instructions, started by itself only as rule 16 allows, and
+    those instructions, unedited, never become the skill's last used ones; its facts
     and questions are read without git, GitHub, a write, a read mark or a cost. — mission-rooms (each rule).
 
 Tests: `tests/review-baton.ts`; `tests/review-room.ts` (a real code-firstmate Task to its merge card, a scripted stub provider);
