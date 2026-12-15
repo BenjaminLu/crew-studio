@@ -3,7 +3,7 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 import { existsSync, mkdtempSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MissionStore, materialsOfRoom, missionPending, missionSummary, prCounts, prEntry, prMissed, prStage, prWatchOf, unfiled, type CardRef, type Mission } from "../src/missions";
+import { MissionStore, materialsOfRoom, missionPending, missionSummary, prCounts, prEntry, prMissed, prStage, prWatchOf, recordedLive, unfiled, type CardRef, type Mission } from "../src/missions";
 import { createMissionRoutes } from "../src/mission-routes";
 import { suite } from "./rt-harness";
 const { ok, end } = suite("missions");
@@ -350,6 +350,10 @@ for (const bad of [{ understood: "yes" }, { understood: { at: 5, head: null } },
   ok(!(k in got.materials[0]) && got.materials[0].ref === "text" && got.materials[1].room === "DOC-0123456789ab" && got.materials[1].understood!.at === "t" && require("node:fs").readFileSync(f, "utf8") === bytes, `${JSON.stringify(bad).slice(0, 50)} reads as absent`, JSON.stringify(got.materials[0]));
 }
 for (const bad of [{ skill: 5, prompt: "" }, { skill: "baton" }, "baton"]) { writeFileSync(f, JSON.stringify(mk({ id: "M-90", roomDefault: bad as any }))); ok(S.get("M-90")!.roomDefault === undefined && S.update("M-90", (m) => { m.goal = "g"; }).goal === "g", `a room default ${JSON.stringify(bad)} reads as absent and blocks no write`); }
+for (const bad of ["2026-12-01", ["2026-12-01"], { "acme/api#1": { at: "t" }, "acme/api#2": "2026-12-01" }]) { // a live record too: no PR reads live on a value that is no time
+  const bytes = JSON.stringify(mk({ id: "M-90", prs: ["acme/api#1", "acme/api#2"], prLive: bad as any })); writeFileSync(f, bytes);
+  const got = S.get("M-90")!, kept = !Array.isArray(bad) && typeof bad === "object";
+  ok(prEntry("acme/api#1", null, recordedLive(got, "acme/api#1")).stage === "unknown" && recordedLive(got, "acme/api#2") === (kept ? "2026-12-01" : null) && require("node:fs").readFileSync(f, "utf8") === bytes, `a live record ${JSON.stringify(bad)} reads as absent where it is wrong`, JSON.stringify(got.prLive)); }
 writeFileSync(f, JSON.stringify(mk({ id: "M-90", materials: [null as any] }))); ok(materialsOfRoom(S.list(), "DOC-0123456789ab").every((x) => x.mission.id !== "M-90"), "an empty entry in a hand-edited file trips nothing");
 }
 

@@ -14,7 +14,7 @@ One file per Mission: `data/missions/<id>.json` (ids `M-01`, `M-02`, ...). It st
 - `materials`: `{id, kind (link|pr|file|artifact|room|note), title, ref, source, addedAt, room?, understood?}`. `room` is the review room id the material opens (null or at most 120 characters); `understood` is `{at, head}` or null. A `room` that is no room id, or an `understood` of another shape, reads as absent: the rest of the material stays and reading rewrites no file. A note keeps its text in `ref` (1 to 2000 characters).
 - `roomDefault` (optional, on the Mission): `{skill, prompt}` or null, the skill and instructions its rooms start with. `skill` matches `[A-Za-z0-9][A-Za-z0-9._-]{0,119}` (else "unknown skill id"); `prompt` is cut to 2000 characters. A file without these fields reads as before.
 - `asks`: `{id, who, what, status (open|asked|answered|confirmed), answer, at}`.
-- `prLive`: linked PR → when it was first seen live (PR watch's live time). Kept only for a linked PR; unlinking drops it.
+- `prLive`: linked PR → when it was first seen live (PR watch's live time). Kept only for a linked PR; unlinking drops it. An entry that is no text reads as absent.
 
 Caps: 100 done items, 200 Tasks, 200 PRs, 500 materials, 500 asks. Writes are atomic (temp file, rename) and run under a per-Mission lock that re-reads the file inside the lock. A file of the wrong shape is skipped as corrupt, so no route trips over it.
 
@@ -41,7 +41,7 @@ Auth: a desktop read needs Studio's session, otherwise 401 `session`. Every writ
 | `POST /api/missions/<id>/asks` | `{add:{who, what}}`, `{remove}` or `{id, status?, answer?}` | the Mission |
 | `POST /api/missions/<id>/delete` | remove the file | `{ok:true}` |
 
-On the page object each material also has `facts` (its room's `RoomFacts`, or null) and `newer`. `rooms` and `unfiled` are reserved words where a Mission id goes. `createMissionRoutes(...).read(id)` gives the same page object without saving a done tick.
+On the page object each material also has `facts` (its room's `RoomFacts`, or null) and `newer`. `rooms` and `unfiled` are reserved words where a Mission id goes. `createMissionRoutes(...).read(id)` gives the same page object without saving a done tick or a live record (`prLive`).
 
 ## A material's room
 

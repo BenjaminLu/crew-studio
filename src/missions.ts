@@ -27,6 +27,8 @@ const cap = (s: unknown, n: number) => String(s ?? "").slice(0, n);
 /** An optional field of the wrong shape (a hand-edited file) reads as absent: the rest stays, and reading rewrites no file */
 function clean(m: Mission): Mission {
   const d: any = m.roomDefault; if (d != null && !(SKILL_ID.test(typeof d.skill === "string" ? d.skill : "") && typeof d.prompt === "string")) delete m.roomDefault;
+  const l: any = m.prLive; if (l !== undefined && !(l && typeof l === "object" && !Array.isArray(l))) delete m.prLive;
+  for (const [id, at] of Object.entries(m.prLive ?? {})) if (typeof at !== "string") delete m.prLive![id];
   for (const x of m.materials) {
     const u: any = x?.understood;
     if (x?.room != null && !(typeof x.room === "string" && ROOM_ID.test(x.room))) delete x.room;

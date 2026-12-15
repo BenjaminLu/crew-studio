@@ -1,5 +1,5 @@
 // Missions (mission:M-01): one Mission as its page reads it (src/mission-routes.ts read(id): nothing is saved, not even a done
-// tick), with what was asked in each material's review room (reviewRoom.qa) and whether the captain "got it". Reading never
+// tick or when a pull request went live), with what was asked in each material's review room (reviewRoom.qa) and whether the captain "got it". Reading never
 // opens a room, starts a page, asks a question or marks anything: those are the captain's clicks.
 // A room, Task, card or artifact whose text is withheld from Firstmate gives its counts and `withheld`, none of its words.
 import { homedir } from "node:os";
@@ -48,17 +48,22 @@ function taskData(s: Sources, t: MissionPage["tasks"][number]): Record<string, u
   return { id: t.id, status: t.status, found: t.found, ...(e?.withheld ? { withheld: e.withheld } : e?.data.externalTitle !== undefined ? { externalTitle: e.data.externalTitle } : e ? { title: e.data.title } : {}) };
 }
 
-/** The overview's counts (GET /api/missions); a Mission whose file is damaged says so and keeps its title. */
+/** The overview's counts (GET /api/missions), but not its pull requests by stage: those need PR watch's rows, which a list has
+ *  not; each pull request's stage is on the Mission itself. A Mission whose file is damaged says so and keeps its title. */
 function summary(s: Sources, m: Mission): Record<string, unknown> {
-  try { const { done, ...x } = missionSummary(m, s.engine.cards.list({ open: true }) as any, s.engine.list()); return { ...x, doneCount: done }; }
+  try { const { done, prs: _, ...x } = missionSummary(m, s.engine.cards.list({ open: true }) as any, s.engine.list()); return { ...x, doneCount: done }; }
   catch { return { id: m.id, title: m.title, problem: DAMAGED_MISSION }; }
 }
+/** the declared fields of each pull request, in the order they were linked: the page puts the captain's first, and fitMission
+ *  leaves out from the front of a list, so in the page's order those would be the first to go */
+const prData = (p: MissionPage) => { const at = new Map(p.mission.prs.map((id, i) => [id, i]));
+  return [...p.prs].sort((a, b) => at.get(a.id)! - at.get(b.id)!).map(({ id, title, url, stage, found }) => ({ id, title, url, stage, found })); };
 function missionData(s: Sources, p: MissionPage): Record<string, unknown> {
   const m = p.mission;
   return { ...summary(s, m), createdAt: m.createdAt, roomDefault: m.roomDefault ?? null,
     done: m.done.map((d) => ({ id: d.id, text: d.text, checked: d.checked, evidence: d.evidence })),
     waiting: { cards: p.pending.cards.map((c) => { const r = s.engine.get(c.run), withheld = r ? withheldOf(s.engine, r) : null; return { id: c.id, run: c.run, kind: c.kind, ...(withheld ? { withheld } : { title: c.title.en }) }; }), asks: p.pending.answers.map((a) => a.id) },
-    tasks: p.tasks.map((t) => taskData(s, t)), prs: p.prs, asks: m.asks, materials: p.materials.map((x) => materialData(s, x)) };
+    tasks: p.tasks.map((t) => taskData(s, t)), prs: prData(p), asks: m.asks, materials: p.materials.map((x) => materialData(s, x)) };
 }
 
 const bytes = (v: unknown) => Buffer.byteLength(JSON.stringify(v));

@@ -236,6 +236,21 @@ try {
     ok(ms[10].title === "No such room" && !("withheld" in ms[10]) && ms[11].title === "Plain room" && !("withheld" in ms[11]), "a room not opened yet that Studio does not have, or whose Task is not withheld, keeps its title", J(ms.slice(10)));
     ok(hid.data.tasks[0].withheld && !("title" in hid.data.tasks[0]) && hid.data.waiting.cards.length === 1 && hid.data.waiting.cards[0].withheld, "its Task and card are there, without their titles", J([hid.data.tasks, hid.data.waiting]));
 
+    // following a pull request to production: its stage as the page shows it, and no field this kind does not declare
+    { const rows = F.missionPrs, watched = rows.splice(0); try {
+        const of = (n: number) => `${REPO}#${n}`, row = (n: number, o: any) => ({ id: of(n), open: false, merged: true, live: false, next: null, envs: [], title: `Change ${n}`, url: `https://github.com/${of(n)}`, repo: REPO, number: n,
+          view: { repo: REPO, tab: o.live ? "live" : "merged", envs: [{ name: "prod", on: !!o.live, production: true }], ship: { live: !!o.live, waits: o.live ? null : "prod", liveAt: o.live ? at : null } }, ...o });
+        const follow = mk("Follow to production", (m) => { m.prs = [1, 2, 3, 4].map((n) => of(1700 + n)); m.prLive = { [of(1703)]: at }; m.done = [{ id: "d1", text: "Live", checked: false, evidence: { kind: "pr-live", pr: of(1702) } }]; });
+        rows.push(row(1701, {}), row(1702, { live: true }), row(1704, { open: true, merged: false, next: "fix", view: { repo: REPO, envs: [], next: { rule: "changes", kind: "fix", who: ["dev"], reason: INJECTION } } }));
+        const file = join(F.H.data, "missions", `${follow}.json`), was = readFileSync(file, "utf8"), r = await get(`mission:${follow}`), listed: any = (await O.call("studio_list", { kind: "mission" }) as any).data.entries.find((e: any) => e.id === follow);
+        ok(r.data.prs.map((p: any) => p.stage).join() === "rolling,live,live,fix" && r.data.done[0].checked === true && r.data.prs[2].found === false, "a pull request reads rolling, live, live after PR watch dropped it, or fix, in the order linked", J(r.data.prs));
+        ok(r.data.prs.every((p: any) => Object.keys(p).sort().join() === "found,id,stage,title,url") && !("prs" in listed), "with its declared fields only; a list gives no pull request counts it cannot know", J([r.data.prs[3], listed]));
+        ok(was === readFileSync(file, "utf8"), "and reading records neither the live time nor the tick");
+        const many = mk("Many pull requests", (m) => { m.prs = Array.from({ length: 200 }, (_, i) => of(2001 + i)); }); rows.push(row(2200, { open: true, merged: false, next: "merge" }));
+        const s = await get(`mission:${many}`, "summary"); ok(s.data.notShown.prs > 0 && s.data.prs.at(-1).id === of(2200) && s.data.prs.at(-1).stage === "merge", "more than fits: the newest pull request, ready to merge, is not the one left out", J([s.data.notShown, s.data.prs.at(-1)]));
+        S.remove(follow); S.remove(many);
+      } finally { rows.splice(0, rows.length, ...watched); } }
+
     // a room gone, an entry or a whole file damaged: still readable, and said
     const odd = mk("Odd ends", (m) => { m.materials = [mat("m1", "DOC-00000000dead"), mat("m2", null, { kind: "file", ref: `${homedir()}/notes/plan.md`, title: `${homedir()}/notes/plan.md` })]; }), oddFile = join(F.H.data, "missions", `${odd}.json`);
     const edit = (fn: (j: any) => void) => { const j = JSON.parse(readFileSync(oddFile, "utf8")); fn(j); writeFileSync(oddFile, JSON.stringify(j)); };
