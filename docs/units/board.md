@@ -597,4 +597,4 @@ and a connected project's page take a pull request's URL (`https://github.com/<o
 registered project connected to GitHub only; anything else is refused with the reason) and open its room
 (`#/room/PR-…`): its state on GitHub (open, draft, approved at this head and by whom, merged, closed, from a fork), how
 many commits came since the last page, "Check for new commits" (an explicit read, never a polling loop), and the
-reviewers' notes. Merged or closed, the room stays readable and takes no run. A pull request no Studio Task made runs on the project's approved crew reviewer (its first confirmed run makes a small host Task; no approved crew: "Approve this project's crew first"). Unit spec: [review-room.md](review-room.md), "Subjects".
+reviewers' notes. Merged or closed, the room stays readable and takes no turn; a merged one still makes paid pages, a closed one none. A pull request no Studio Task made runs on the project's approved crew reviewer (its first confirmed run makes a small host Task; no approved crew: "Approve this project's crew first"). Unit spec: [review-room.md](review-room.md), "Subjects".
