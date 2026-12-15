@@ -147,7 +147,9 @@ window.crewTeamSetup=(initial,onSaved)=>{
   const original=routes.settings;
   // Legacy quick tour stays manual in Settings. Only the native journey may auto-open; it never redirects Board.
   routes.settings=function(){const node=original.apply(this,arguments);const button=h('button',{class:'btn','data-ob-open':'',onclick:()=>window.crewOpenOnboarding(button)},tr('Open getting started guide','開啟入門導覽'));node.append(button,h('button',{class:'btn','data-ob-resume':'',onclick:async()=>{await postJ('/api/onboarding',{action:'resume'});store.set(JOURNEY_KEY,'');window.crewOpenFirstUse();}},tr('Resume first project guide','繼續第一個作品導覽')));return node;};
-  async function auto(){if(location.hash.startsWith('#/first-workflow'))return;if(!active&&!journey&&!checked&&!store.get(JOURNEY_KEY,'')&&S.route?.name){checked=true;try{const state=await getJ('/api/onboarding');if(state.paused||state.complete)return;if(state.started||S.route?.name==='board')window.crewOpenFirstUse?.();}catch{}}}
+  // the journey opens by itself on the home page: Missions now (#/), and the Board it used to be
+  const HOME=['missions','board'];
+  async function auto(){if(location.hash.startsWith('#/first-workflow'))return;if(!active&&!journey&&!checked&&!store.get(JOURNEY_KEY,'')&&S.route?.name){checked=true;try{const state=await getJ('/api/onboarding');if(state.paused||state.complete)return;if(state.started||HOME.includes(S.route?.name))window.crewOpenFirstUse?.();}catch{}}}
   addEventListener('hashchange',()=>{
     epoch++;
     // the first-workflow tutorial is its own guide: the journey panel would cover its goal input

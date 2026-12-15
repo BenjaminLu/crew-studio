@@ -1,0 +1,227 @@
+import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
+// Missions in the browser (Missions phase 1, task 3): Studio opens on the Missions overview; a Mission's page with its done
+// chips, what waits on the captain, its running Tasks and PRs, materials and asks; the Unfiled page that files work into a
+// Mission. The real server on temporary data (tests/missions-fixture.ts: two Tasks, one waiting at a card), PR watch off.
+//   node tests/missions-ui.mjs          (PLAYWRIGHT_MODULE may point at a playwright install)
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { freePort, waitUp, withSession } from './boot.mjs';
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+let pass = 0, fail = 0; const ok = (v, n, e = '') => { console.log(`${v ? 'ok' : 'FAIL'} ${n} ${v ? '' : e}`); v ? pass++ : fail++; };
+
+const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
+const seeded = spawnSync('bun', ['tests/missions-fixture.ts'], { cwd: root, encoding: 'utf8', timeout: 60000 });
+const seed = JSON.parse(seeded.stdout.trim().split('\n').filter((l) => l.startsWith('{')).pop() || 'null');
+if (!seed) { console.error('missions-ui: the fixture did not seed', seeded.stderr); process.exit(1); }
+const T1 = seed.runs.first, T2 = seed.runs.second;
+const port = await freePort(), base = `http://127.0.0.1:${port}`;
+process.env.CREW_SESSION_TOKEN = 'test-session';
+mkdirSync(join(seed.data, 'fm', 'state'), { recursive: true });
+const app = spawn('bun', ['src/server.ts'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CREW_DATA: seed.data, CREW_PORT: String(port), CREW_CHAT_PROVIDER: 'stub', CREW_GH: '0', CREW_PR_WATCH: '0', CREW_READONLY: '1', CREW_RETRO_AUTO: '0',
+  CREW_SESSION_TOKEN: 'test-session', CREW_FM_STATE: join(seed.data, 'fm', 'state'), CREW_CLAUDE_BIN: '/nonexistent', CREW_CODEX_BIN: '/nonexistent', CREW_CODEX_MODEL: '', CODEX_HOME: join(seed.data, 'codex-config'), CREW_TEAM_SEED: '0' } });
+const shots = join(root, 'tests/out/missions'); mkdirSync(shots, { recursive: true });
+const COST = /\$\s?\d|\bcost\b|\bUSD\b|\bprice\b|\btokens?\b|成本|費用|花費|付費|計費/i;
+const errors = [];
+let browser, app2;
+try {
+  await waitUp(base, app);
+  browser = withSession(await chromium.launch({ headless: true }), base);
+  const open = async (width, theme, lang = 'en') => { const ctx = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: theme }); const p = await ctx.newPage();
+    p.on('pageerror', (e) => errors.push(`${width}/${theme}/${lang}: ${e}`));
+    await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.abort());
+    await p.addInitScript(([t, l]) => { try { localStorage.setItem('crew.theme', t); localStorage.setItem('crew.lang', l); localStorage.setItem('crew.side', 'open'); localStorage.setItem('crew.chatOpen', '0'); localStorage.setItem('crew.onboarding.journey.dismissed.v1', '1'); } catch {} }, [theme, lang]); return { ctx, p }; };
+  const notice = (p) => p.locator('[data-unfiled-notice]').innerText().catch(() => '');
+  const pageReady = (p, id) => p.waitForSelector(`[data-mission-page="${id}"]:not([data-loading])`);
+
+  const { ctx, p } = await open(1440, 'light');
+  // ---- home ----
+  await p.goto(`${base}/`); await p.waitForSelector('[data-missions]', { timeout: 15000 });
+  ok(p.url().endsWith('#/missions'), 'home is Missions: / lands on #/missions', p.url());
+  ok(await p.locator('.nav > .nav-item[data-view]').first().getAttribute('data-view') === 'missions', 'Missions is the first sidebar item');
+  // ---- no Missions yet ----
+  await p.waitForSelector('[data-mission-new] input');
+  ok(/Start your first Mission/.test(await p.locator('[data-missions]').innerText()), 'with no Missions: one card says Start your first Mission');
+  ok(await p.waitForFunction(() => document.activeElement?.closest('[data-mission-new]') != null, null, { timeout: 3000 }).then(() => true, () => false), 'the new-Mission field has the focus');
+  await p.waitForFunction(() => /2 Tasks/.test(document.querySelector('[data-unfiled-notice]')?.textContent || ''));
+  const before = await notice(p);
+  ok(/Unfiled: 2 Tasks, 0 PRs/.test(before) && (await p.locator('[data-unfiled-notice]').getAttribute('href')) === '#/unfiled', 'the Unfiled notice counts both Tasks and links to #/unfiled', before);
+  await full(p); await p.screenshot({ path: join(shots, 'empty-1440-light.png'), fullPage: false });
+  await p.locator('[data-mission-new] input').fill('Payments migration'); await p.keyboard.press('Enter');
+  await p.waitForSelector('[data-mission-row="M-01"]');
+  ok(/Payments migration/.test(await p.locator('[data-mission-row="M-01"]').innerText()), 'typing a title and Enter adds the row M-01');
+  await p.waitForSelector('[data-missions-nav] [data-mission-nav="M-01"]');
+  ok(true, 'the sidebar lists the new Mission');
+  ok(await p.locator('[data-mission-add]').count() === 1, 'the sidebar has a + New Mission button');
+  { const fit = await p.evaluate(() => { const n = document.querySelector('.side .nav'); return { sh: n.scrollHeight, ch: n.clientHeight }; });
+    ok(fit.sh <= fit.ch + 1, 'at 1440x900 the Missions section leaves every backbone item showing', JSON.stringify(fit)); }
+
+  // ---- the Mission page: done items ----
+  await p.goto(`${base}/#/mission/M-01`); await pageReady(p, 'M-01');
+  for (const t of ['Dual-write on', 'Backfill done']) { await p.locator('[data-done-add]').fill(t); await p.locator('[data-done-add]').press('Enter'); await p.waitForFunction((x) => [...document.querySelectorAll('[data-done-chip]')].some((c) => c.textContent.includes(x)), t); }
+  ok(await p.locator('[data-done-chip]').count() === 2, 'two done items, two chips');
+  { const sent = p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/missions/M-01/done'));
+    await p.click('[data-done-chip="d1"]'); await p.waitForSelector('[data-done-chip="d1"].on');
+    ok(JSON.stringify(JSON.parse((await sent).postData())) === JSON.stringify({ set: 'd1', checked: true }), 'a chip click sends the state it sets ({set, checked}), never a toggle', (await sent).postData()); }
+  ok(await p.locator('[data-done-chip="d2"].on').count() === 0, 'clicking the first chip ticks only it');
+  // a typo is corrected by removing the item: its × takes it off
+  await p.locator('[data-done-add]').fill('Typo itme'); await p.locator('[data-done-add]').press('Enter'); await p.waitForSelector('[data-done-chip="d3"]');
+  await p.click('[data-done-remove="d3"]'); await p.waitForSelector('[data-done-chip="d3"]', { state: 'detached' });
+  ok(await p.locator('[data-done-chip]').count() === 2 && await p.locator('[data-done-chip="d1"].on').count() === 1, 'a done item\'s × removes it, the others keep their ticks');
+  await p.goto(`${base}/#/missions`); await p.waitForSelector('[data-mission-row="M-01"]');
+  const chips = p.locator('[data-mission-row="M-01"] [data-done-chips]');
+  ok(/1\/2/.test(await chips.innerText()) && await chips.locator('.chip.on').count() === 1 && await chips.locator('.chip').count() === 2, 'the overview shows 1/2 with one chip on', await chips.innerText());
+
+  // ---- Unfiled: file the Task waiting at a card ----
+  await p.goto(`${base}/#/unfiled`); await p.waitForSelector(`[data-unfiled] [data-unfiled-task="${T1}"] [data-file-to]`);
+  ok(await p.locator(`[data-unfiled-task="${T2}"]`).count() === 1 && await p.locator('[data-unfiled-card]').count() === 1, 'Unfiled lists both Tasks and the open card');
+  await p.locator(`[data-unfiled-task="${T1}"] [data-file-to]`).selectOption('M-01');
+  await p.waitForSelector(`[data-unfiled-task="${T1}"]`, { state: 'detached' });
+  ok(await p.locator('[data-unfiled-card]').count() === 0, 'the card of the filed Task leaves Unfiled with it');
+  await p.goto(`${base}/#/missions`); await p.waitForFunction(() => /1 Task\b/.test(document.querySelector('[data-unfiled-notice]')?.textContent || ''));
+  ok(/Unfiled: 1 Task, 0 PRs/.test(await notice(p)), 'the Unfiled notice count drops by one', await notice(p));
+  ok((await p.locator('[data-mission-row="M-01"] [data-pending-count]').innerText()).includes('1 waiting on you'), 'the overview row: 1 waiting on you');
+  await p.goto(`${base}/#/mission/M-01`); await pageReady(p, 'M-01');
+  ok(await p.locator(`[data-sec="running"] [data-task-row="${T1}"]`).count() === 1 && (await p.locator(`[data-task-row="${T1}"] a`).first().getAttribute('href')) === `#/run/${T1}`, 'the Mission page lists the Task, linked to its page');
+  ok(await p.locator('[data-sec="pending"] [data-pending-card]').count() === 1, 'the open card waits under Waiting on you');
+  ok((await p.locator('[data-pending-card] a[href]').first().getAttribute('href')) === `#/run/${T1}?card=${seed.card}`, 'the card links to its card view');
+  await p.waitForFunction(() => document.querySelector('[data-mission-nav="M-01"] .count')?.textContent === '1');
+  ok(true, 'the sidebar badge shows 1');
+
+  // ---- asks ----
+  await p.locator('[data-ask-who]').fill('Data team'); await p.locator('[data-ask-what]').fill('Is the backfill window fine?'); await p.locator('[data-ask-what]').press('Enter');
+  await p.waitForSelector('[data-sec="asks"] [data-ask="a1"]');
+  await p.locator('[data-ask="a1"] [data-ask-status]').selectOption('answered');
+  await p.waitForSelector('[data-sec="pending"] [data-pending-ask="a1"]');
+  ok(await p.locator('[data-sec="pending"] [data-pending-card], [data-sec="pending"] [data-pending-ask]').count() === 2, 'an answered ask waits on you, beside the card');
+  ok(await p.locator('[data-sec="pending"] .ms-pend.open').count() === 1 && await p.locator('[data-sec="pending"] .ms-pend').first().evaluate((e) => e.classList.contains('open')), 'the first item is open, the rest one line each');
+  await p.click('[data-pending-ask="a1"] [data-ask-confirm]');
+  await p.waitForSelector('[data-pending-ask="a1"]', { state: 'detached' });
+  ok((await p.locator('[data-ask="a1"] [data-ask-status]').inputValue()) === 'confirmed', 'Confirm takes it off the list and marks the ask confirmed');
+  await p.locator('[data-ask-who]').fill('Wrong team'); await p.locator('[data-ask-what]').fill('Sent by mistake'); await p.locator('[data-ask-what]').press('Enter');
+  await p.waitForSelector('[data-ask="a2"]'); await p.click('[data-ask-remove="a2"]'); await p.waitForSelector('[data-ask="a2"]', { state: 'detached' });
+  ok(await p.locator('[data-ask]').count() === 1 && await p.locator('[data-ask="a1"]').count() === 1, 'an ask\'s × removes it, the other ask stays');
+
+  // ---- materials ----
+  await p.locator('[data-material-ref]').fill('https://example.com/runbook'); await p.locator('[data-material-title]').fill('<img src=x onerror=alert(1)>'); await p.locator('[data-material-title]').press('Enter');
+  await p.waitForSelector('[data-sec="materials"] [data-material]');
+  const mat = p.locator('[data-material]').first();
+  ok((await mat.innerText()).includes('<img') && await mat.locator('img').count() === 0, 'a material title is literal text, never markup');
+  await p.locator('[data-material-ref]').fill('javascript:alert(1)'); await p.locator('[data-material-ref]').press('Enter');
+  await p.waitForSelector('[data-sec="materials"] [role="alert"]');
+  ok(await p.locator('[data-material]').count() === 1 && /Paste a link/.test(await p.locator('[data-sec="materials"] [role="alert"]').innerText()), 'a reference that is no link, path, PR or id is refused on the page', await p.locator('[data-sec="materials"] [role="alert"]').innerText());
+  await p.locator('[data-material-ref]').fill('http://'); await p.locator('[data-material-ref]').press('Enter');
+  await p.waitForFunction(() => /http\(s\) URL/.test(document.querySelector('[data-sec="materials"] [role="alert"]')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
+  ok(await p.locator('[data-material]').count() === 1 && /a link must be an http\(s\) URL/.test(await p.locator('[data-sec="materials"] [role="alert"]').innerText()), "the server's refusal (400) shows inline in the section", await p.locator('[data-sec="materials"] [role="alert"]').innerText());
+
+  // ---- a PR while PR watch is off ----
+  await p.locator('[data-link-ref]').fill('acme/api#12'); await p.locator('[data-link-ref]').press('Enter');
+  await p.waitForSelector('[data-pr-row="acme/api#12"]');
+  ok((await p.locator('[data-pr-row="acme/api#12"]').getAttribute('data-stage')) === 'unknown','a PR linked while PR watch is off: stage unknown');
+  ok(await p.locator('[data-pr-row="acme/api#12"] .ms-track i').count() === 5, 'its dot track has the five stages');
+  const txt = await p.locator('#view').innerText();
+  ok(!COST.test(txt), 'no cost words on the Mission page');
+  await full(p); await p.screenshot({ path: join(shots, 'mission-1440-light.png'), fullPage: true });
+  await p.goto(`${base}/#/missions`); await p.waitForSelector('[data-mission-row="M-01"]'); await p.waitForTimeout(300);
+  ok(!COST.test(await p.locator('#view').innerText()), 'no cost words on the overview');
+  await p.screenshot({ path: join(shots, 'overview-1440-light.png'), fullPage: false });
+  await p.goto(`${base}/#/unfiled`); await p.waitForSelector('[data-unfiled]'); await p.waitForTimeout(300);
+  await p.screenshot({ path: join(shots, 'unfiled-1440-light.png'), fullPage: false });
+  await ctx.close();
+
+  // ---- a second Mission, done: folded under Done ----
+  { const r = await fetch(`${base}/api/missions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ title: 'Search v2 launch', goal: 'Ship the new ranking to everyone', emoji: '🔎' }) });
+    const m = await r.json(); ok(r.status === 201, 'a second Mission over the API', JSON.stringify(m));
+    await fetch(`${base}/api/missions/${m.id}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ status: 'done' }) }); }
+
+  // ---- three active Missions at 1440x900: every row shows in the sidebar, Projects folds first ----
+  for (const title of ['Billing cleanup', 'Docs refresh']) await fetch(`${base}/api/missions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ title }) });
+  { const o = await open(1440, 'light'); await o.p.goto(`${base}/#/missions`); await o.p.waitForFunction(() => document.querySelectorAll('[data-missions-nav] [data-mission-nav]').length === 3); await o.p.waitForTimeout(300);
+    const fit = await o.p.evaluate(() => { const list = document.querySelector('[data-missions-nav] .nav-proj-list'), lr = list.getBoundingClientRect(), nav = document.querySelector('.side .nav');
+      const rows = [...list.querySelectorAll('[data-mission-nav]')].map((r) => { const b = r.getBoundingClientRect(); return b.height > 0 && b.top >= lr.top - 0.5 && b.bottom <= lr.bottom + 0.5 && b.bottom <= innerHeight; });
+      const badge = list.querySelector('[data-mission-nav="M-01"] .count')?.getBoundingClientRect();
+      return { rows, badge: !!badge && badge.height > 0 && badge.bottom <= lr.bottom + 0.5, nav: { sh: nav.scrollHeight, ch: nav.clientHeight }, proj: document.querySelector('[data-projects-nav]').getBoundingClientRect().height }; });
+    ok(fit.rows.length === 3 && fit.rows.every(Boolean) && fit.badge, 'at 1440x900 with three active Missions every Mission row and its waiting count show in the sidebar', JSON.stringify(fit));
+    // the menu above may scroll at this height (13 items, the footer); the Mission rows and Projects' heading never go
+    ok(fit.proj <= 40, 'Projects folds first, down to its heading', JSON.stringify(fit));
+    await o.p.screenshot({ path: join(shots, 'sidebar-three-1440-light.png') }); await o.ctx.close(); }
+
+  // ---- widths, themes, languages ----
+  for (const [width, theme, lang] of [[1440, 'dark', 'en'], [390, 'light', 'en'], [390, 'dark', 'en'], [1440, 'light', 'zh-TW'], [390, 'dark', 'zh-TW']]) {
+    const o = await open(width, theme, lang);
+    await o.p.goto(`${base}/#/missions`); await o.p.waitForSelector('[data-mission-row="M-01"]'); await o.p.waitForTimeout(400);
+    if (lang === 'zh-TW') ok((await o.p.locator('[data-missions] h1').innerText()).trim() === '任務目標', `zh-TW: the overview heading reads 任務目標 at ${width} ${theme}`, await o.p.locator('[data-missions] h1').innerText());
+    else ok(await o.p.locator('[data-missions-done] [data-mission-row]').count() === 1, `a done Mission is folded under Done at ${width} ${theme}`);
+    ok(await o.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll on the overview at ${width} ${theme} ${lang}`);
+    await o.p.screenshot({ path: join(shots, `overview-${width}-${theme}-${lang}.png`), fullPage: false });
+    await o.p.goto(`${base}/#/mission/M-01`); await pageReady(o.p, 'M-01'); await o.p.waitForTimeout(400);
+    ok(await o.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll on the Mission page at ${width} ${theme} ${lang}`);
+    ok(!COST.test(await o.p.locator('#view').innerText()), `no cost words at ${width} ${theme} ${lang}`);
+    await full(o.p); await o.p.screenshot({ path: join(shots, `mission-${width}-${theme}-${lang}.png`), fullPage: true });
+    await o.p.goto(`${base}/#/unfiled`); await o.p.waitForSelector('[data-unfiled]'); await o.p.waitForTimeout(300);
+    ok(await o.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll on Unfiled at ${width} ${theme} ${lang}`);
+    await o.p.screenshot({ path: join(shots, `unfiled-${width}-${theme}-${lang}.png`), fullPage: false });
+    await o.ctx.close();
+  }
+  // ---- 简体中文: the fixed words convert, what the captain typed stays as typed ----
+  { const add = await fetch(`${base}/api/missions/M-01/asks`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ add: { who: '臺灣團隊', what: '確認臺灣時區與發佈視窗' } }) }).then((r) => r.json());
+    const aid = add.asks[add.asks.length - 1].id;
+    await fetch(`${base}/api/missions/M-01/asks`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ id: aid, status: 'answered', answer: '臺灣這邊沒問題' }) });
+    const o = await open(1440, 'light', 'zh-CN');
+    await o.p.goto(`${base}/#/mission/M-01`); await pageReady(o.p, 'M-01'); await o.p.waitForSelector(`[data-pending-ask="${aid}"]`);
+    const t = await o.p.locator(`[data-pending-ask="${aid}"] .ms-pend-t`).innerText();
+    ok(t.includes('臺灣團隊') && t.includes('確認臺灣時區與發佈視窗') && t.includes('回复了') && !t.includes('台湾'), 'zh-CN: an answered ask keeps the captain\'s who and what as typed (臺灣), only 回复了 converts', t);
+    ok((await o.p.locator(`[data-ask="${aid}"] .ms-ask-t`).innerText()).includes('臺灣團隊'), 'zh-CN: the asks list shows who as typed');
+    await o.ctx.close();
+    await fetch(`${base}/api/missions/M-01/asks`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ remove: aid }) }); }
+
+  // ---- a paired phone reads Missions; no write control is drawn (every write is the Mac's: 403 desktopOnly) ----
+  { const o = await open(390, 'light'); await o.ctx.route(/\/api\/remote\/me$/, (r) => r.fulfill({ json: { kind: 'phone', device: { name: 'test phone' }, allowDrive: false } }));
+    await o.p.goto(`${base}/#/mission/M-01`); await pageReady(o.p, 'M-01'); await o.p.waitForSelector('[data-mission-readonly]');
+    const writes = await o.p.evaluate(() => ['[data-done-add]', '[data-done-remove]', '[data-link-ref]', '[data-material-ref]', '[data-ask-who]', '[data-ask-remove]', '[data-ask-confirm]', '.ms-x', '[data-mission-add]']
+      .filter((sel) => document.querySelector(sel)));
+    const locked = await o.p.evaluate(() => [...document.querySelectorAll('[data-done-chip], [data-mission-status], [data-ask-status]')].every((e) => e.disabled) && document.querySelector('[data-mission-title]').readOnly && document.querySelector('[data-mission-goal]').readOnly);
+    ok(!writes.length && locked && await o.p.locator('[data-done-chip]').count() === 2, 'phone: the Mission page reads, with no write control (chips, status and fields locked)', JSON.stringify({ writes, locked }));
+    await o.p.goto(`${base}/#/missions`); await o.p.waitForSelector('[data-mission-row="M-01"]');
+    ok(await o.p.locator('[data-mission-new]').count() === 0 && await o.p.locator('[data-mission-add]').count() === 0, 'phone: no new-Mission form or + button');
+    await o.p.goto(`${base}/#/unfiled`); await o.p.waitForSelector('[data-unfiled]:not([data-loading])');
+    ok(await o.p.locator('[data-file-to]').count() === 0 && await o.p.locator('[data-unfiled] [data-mission-readonly]').count() === 1, 'phone: Unfiled has no Add-to-Mission picker, and says why');
+    await o.p.screenshot({ path: join(shots, 'mission-390-phone.png'), fullPage: false });
+    await o.ctx.close(); }
+
+  // ---- an answer of another shape ({} from a stub server) reads as unreadable, never a page error ----
+  { const o = await open(1440, 'light'); await o.ctx.route(/\/api\/missions(\/[^?]*)?(\?.*)?$/, (r) => r.fulfill({ json: {} }));
+    for (const [hash, sel] of [['#/missions', '[data-missions] [role="alert"]'], ['#/mission/M-01', '[data-mission-page] [role="alert"]'], ['#/unfiled', '[data-unfiled] [role="alert"]']]) {
+      await o.p.goto(`${base}/${hash}`); ok(await o.p.waitForSelector(sel, { timeout: 8000 }).then(() => true, () => false), `an answer of another shape shows "cannot be read" on ${hash}`); }
+    await o.ctx.close(); }
+
+  // ---- a fresh Studio (no Firstmate yet): the first-run welcome greets / on Missions, once, and stays on the Board ----
+  { const tmp = mkdtempSync(join(tmpdir(), 'crew-missions-welcome-')), home = join(tmp, 'home'), port2 = await freePort(), base2 = `http://127.0.0.1:${port2}`;
+    mkdirSync(join(home, '.codex'), { recursive: true });
+    const env = { ...process.env, HOME: home, CODEX_HOME: join(home, '.codex'), CREW_DATA: join(tmp, 'data'), CREW_PORT: String(port2), CREW_SESSION_TOKEN: 'test-session', CREW_GH: '0', CREW_PR_WATCH: '0', CREW_CHAT_PROVIDER: 'stub',
+      CREW_INSTALL_RUNNER: 'mock', CREW_HOST_CODEX_BIN: '/nonexistent/codex', CREW_HOST_CLAUDE_BIN: '/nonexistent/claude', CREW_CODEX_BIN: '/nonexistent/codex', CREW_CLAUDE_BIN: '/nonexistent/claude' };
+    delete env.CREW_FM_STATE; delete env.CREW_MAIN_PROJECT;
+    app2 = spawn('bun', ['src/server.ts'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    await waitUp(base2, app2);
+    const b2 = withSession(await chromium.launch({ headless: true }), base2);
+    try { const ctx2 = await b2.newContext({ viewport: { width: 1440, height: 900 } }); const q = await ctx2.newPage(); q.on('pageerror', (e) => errors.push(`welcome: ${e}`));
+      await q.addInitScript(() => { try { localStorage.setItem('crew.lang', 'en'); localStorage.setItem('crew.chatOpen', '0'); localStorage.setItem('crew.onboarding.journey.dismissed.v1', '1'); } catch {} });
+      await q.goto(`${base2}/`); const seen = await q.waitForSelector('[data-missions] [data-firstmate-welcome]', { timeout: 15000 }).then(() => true, () => false);
+      ok(seen && q.url().endsWith('#/missions') && await q.locator('[data-firstmate-welcome]').count() === 1, 'a fresh / lands on Missions with the first-run welcome above it, once', q.url());
+      ok(await q.locator('[data-missions] [data-mission-new] input').isVisible(), 'the empty state is still there under the welcome');
+      ok(await q.waitForFunction(() => !/Loading your workspace/.test(document.querySelector('[data-firstmate-welcome]')?.textContent || 'Loading your workspace'), null, { timeout: 10000 }).then(() => true, () => false),
+        'the welcome on Missions follows its own state: the workspace it was loading replaces "Loading your workspace"', await q.locator('[data-firstmate-welcome]').innerText().catch(() => ''));
+      await q.screenshot({ path: join(shots, 'welcome-1440-light.png') });
+      await q.goto(`${base2}/#/board`); await q.waitForSelector('[data-firstmate-welcome]', { timeout: 15000 });
+      ok(await q.locator('[data-firstmate-welcome]').count() === 1, 'the Board keeps its welcome, once');
+    } finally { await b2.close(); }
+  }
+  ok(!errors.length, 'no page errors', errors.join('\n'));
+} catch (e) { ok(false, 'the suite ran to the end', String(e?.stack || e)); }
+finally { await browser?.close(); for (const a of [app, app2].filter(Boolean)) { a.kill(); await new Promise((r) => (a.exitCode !== null ? r() : a.once('exit', r))); } }
+console.log(`\nmissions-ui: ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
+
+function full(p) { return p.evaluate(() => { const f = document.querySelector('#chatFab'); if (f) f.style.visibility = 'hidden'; document.body.style.overflow = 'visible'; const s = document.querySelector('.shell'); if (s) s.style.height = 'auto'; const m = document.querySelector('#main'); if (m) m.style.overflow = 'visible'; }); }

@@ -106,8 +106,8 @@ export type KindDef = {
 /** Kinds no external CLI grant may ever reach (the grant list and focus are no kind, and never reachable either). */
 export const NEVER_GRANTABLE = ["settings", "grant", "peer", "terminal", "focus"] as const;
 /** Board pages that are no entity's but a read tool's: the board and the Firstmate panel (studio_now), the activity log, one
- *  event and the retro (studio_events), the roadmap (a static page: the manual). The coverage test reads these too. */
-export const TOOL_PAGES: Record<string, string> = { board: "studio_now", firstmate: "studio_now", activity: "studio_events", event: "studio_events", retro: "studio_events", roadmap: "studio_manual" };
+ *  event and the retro (studio_events), the roadmap (a static page: the manual), and Missions, a Mission and Unfiled (the manual until Firstmate reads a Mission live). The coverage test reads these too. */
+export const TOOL_PAGES: Record<string, string> = { board: "studio_now", firstmate: "studio_now", activity: "studio_events", event: "studio_events", retro: "studio_events", roadmap: "studio_manual", missions: "studio_manual", mission: "studio_manual", unfiled: "studio_manual" };
 
 /** studio_logs' and studio_events' `since`: a cursor they gave ("seq:42"), or a time (ISO 8601). */
 export function sinceOf(since: string | null): { seq: number | null; at: number | null } {

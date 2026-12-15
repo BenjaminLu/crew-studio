@@ -5,7 +5,8 @@ the Board, the Inbox and the Crew page changed shape.
 
 ## Briefing
 
-- **Board** (`#/board`, home): a task overview, one row per Task, ordered Waiting for you, Stuck, Running, Done
+- **Missions** (`#/missions`, home): the captain's goals, each with its Tasks, pull requests, materials and asks; `#/mission/<id>` is one Mission and `#/unfiled` the work no Mission claims. Read `studio/pages/missions`.
+- **Board** (`#/board`): a task overview, one row per Task, ordered Waiting for you, Stuck, Running, Done
   today, with filter tabs and their counts. A row shows the status, the title with its workflow and project, a
   milestone track with its round, Now (who is working, or which card waits) and the elapsed time. Selecting a row
   opens the path that Task took and its recent events. The Board shows no decision card, no crew on duty and no

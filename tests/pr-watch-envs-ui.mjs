@@ -174,6 +174,20 @@ try {
     const pc = await o.p.locator('[data-prs-envsum="production"]').innerText();
     ok(pc.includes(`checkout-worker · ${cfg} · ${workerPath} · ${old}`) && /checkout-api · .* · v1\.4\.0-[0-9a-f]{12}/.test(pc), 'the settings card lists each service with the tag it runs', pc);
     await o.ctx.close(); }
+  // a Mission's PR link (#/prs?pr=<id>, public/missions.js) lands on that row: its tab opens, the row is marked, in view and focused
+  { const o = await open(1440, 'light'), q = o.p, v = (await api('/api/prs')).body;
+    const land = async (id, row) => { await q.waitForSelector(`${row}[data-prs-target]`, { timeout: 10000 });
+      return q.evaluate((sel) => { const e = document.querySelector(sel), r = e.getBoundingClientRect(); return { focused: document.activeElement === e, inView: r.top >= 0 && r.bottom <= innerHeight, marked: e.classList.contains('pw-target'), n: document.querySelectorAll('[data-prs-target]').length, active: (document.activeElement?.outerHTML || '').slice(0, 160) }; }, row); };
+    const live = 'northwind/checkout-api#23';
+    await q.goto(`${base}/#/prs?pr=${encodeURIComponent(live.toUpperCase())}`); await q.waitForSelector('[data-prs-page]:not([data-loading])');
+    const a = await land(live, `[data-prs-merged="${live}"]`);
+    ok(await q.locator('[data-prs-tab="live"]').getAttribute('aria-pressed') === 'true' && a.focused && a.inView && a.marked && a.n === 1, 'a link to a live pull request (any case) opens the Live tab, marks the row, scrolls it into view and focuses it', J(a));
+    const openId = v.rows[v.rows.length - 1].id;
+    await q.goto(`${base}/#/prs?pr=${encodeURIComponent(openId)}`);
+    const b = await land(openId, `[data-prs-row="${openId}"]`);
+    ok(await q.locator('[data-prs-tab="all"]').getAttribute('aria-pressed') === 'true' && b.focused && b.inView && b.marked && b.n === 1, 'a link to an open pull request switches back to the open list and lands on its row', J(b));
+    await q.screenshot({ path: join(shots, 'prs-deep-link-1440-light.png') });
+    await o.ctx.close(); }
   ok(!gh.unknown.length, 'every GitHub request was one the fixture knows', JSON.stringify(gh.unknown));
 } catch (e) { ok(false, 'the suite ran to its end', String(e?.stack || e)); }
 finally { await browser?.close().catch(() => {}); app.kill(); gh.stop(); }
