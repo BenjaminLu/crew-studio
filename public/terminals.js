@@ -318,7 +318,7 @@ const inField = () => { const a = document.activeElement; return !!a && (/^(INPU
 function focusTerm() { if (!TM.canWrite || sheetOpen() || document.activeElement?.matches?.("[data-lt-q], [data-lt-fq], [data-sl-q]")) return; const id = focusPane()?.term, go = () => { if (!sheetOpen()) TM.panes.get(id)?.term?.focus(); }; go(); requestAnimationFrame(() => { if (!inField()) go(); }); }
 // after a ⋯ item: the keys go back to the terminal, unless what it did took them (a sheet, the launcher's field, a link)
 function keysBack() { const a = document.activeElement; if (!a || a === document.body || !a.isConnected || a.closest?.(".wt-more")) focusTerm(); }
-const redo = () => { saveLay(); syncHash(); render(); focusTerm(); };
+const redo = () => { TM.showNew = false; saveLay(); syncHash(); render(); focusTerm(); };
 // a click in a pane moves the focus without rebuilding the page (xterm keeps its focus and selection)
 function markFocus() { syncHash(); const tab = curTab(), t = termOf(focusPane(tab)), sec = document.querySelector("[data-term-detail]"); if (!tab || !t || !sec) return;
   sec.dataset.termDetail = t.id; document.querySelectorAll(".wt-pane").forEach((e) => e.classList.toggle("focus", e.dataset.pane === tab.focus)); patchPage(); }
@@ -355,8 +355,8 @@ function run(act, arg) {
     case "menu": TM.ui.menu = !TM.ui.menu; menuSync(TM.ui.menu ? 0 : null); if (!TM.ui.menu) focusTerm(); return true;
     // with a pane open: the launcher as a popover over the panes, and again closes it; with none: the empty area's own
     // launcher, its command field focused
-    case "launch": { if (!TM.canWrite) return false; if (!tab) { TM.showNew = false; document.getElementById("termCmd")?.focus(); return true; }
-      TM.showNew = !TM.showNew; if (TM.showNew) TM.openIn = "tab"; render(); if (TM.showNew) document.getElementById("termCmd")?.focus(); else focusTerm(); return true; }
+    case "launch": { if (!TM.canWrite) return false; if (!document.querySelector("[data-term-detail]")) { TM.showNew = false; document.getElementById("termCmd")?.focus(); return true; }
+      TM.showNew = !TM.showNew; if (TM.showNew) { TM.openIn = "tab"; TM.popIn = false; } render(); if (TM.showNew) document.getElementById("termCmd")?.focus(); else focusTerm(); return true; }
     case "kill": if (!TM.canWrite || !t?.running) return false; termOp(t.id, "kill"); return true;
     // a terminal from before Studio restarted has no command to run again here: start a new one
     case "restart": if (!TM.canWrite || !t || t.restored) return false; termOp(t.id, "restart"); return true;
@@ -369,7 +369,7 @@ function run(act, arg) {
     case "splitRight": case "splitDown": if (!TM.canWrite || !pn) return false; startShell(act === "splitRight" ? "row" : "col"); return true;
     case "tabN": if (arg - 1 >= n) return false; TM.lay.cur = arg - 1; break;
     case "nextTab": case "prevTab": if (n < 2) return false; TM.lay.cur = (TM.lay.cur + (act === "nextTab" ? 1 : -1) + n) % n; break;
-    case "renameTab": if (!tab) return true; TM.ui.naming = { tab: tab.id }; break;
+    case "renameTab": if (!tab) return false; TM.ui.naming = { tab: tab.id }; break;
     case "focus": if (!moveFocus(arg)) return false; break;
     case "swap": if (!moveFocus(arg, true)) return false; break;
     case "nextPane": if (!cyclePane(arg)) return false; break;
@@ -403,7 +403,11 @@ addEventListener("keydown", (e) => {
   const hit = K.lookup(e, plat(), inTab());
   if (ui.help) { if (e.key === "Escape" || hit?.act === "help") { stop(); ui.help = false; redo(); } return; }
   // the launcher's popover: Esc closes it and gives the keys back to the terminal
-  if (TM.showNew && e.key === "Escape" && !hit && document.activeElement?.closest?.(".wt-launchpop")) { stop(); TM.showNew = false; redo(); return; }
+  if (TM.showNew && document.querySelector(".wt-launchpop")) {
+    if (e.key === "Escape" && !hit) { stop(); TM.showNew = false; redo(); return; }
+    if (e.key === "Tab") { const xs = [...document.querySelectorAll(".wt-launchpop :is(button, select, input):not([disabled])")], i = xs.indexOf(document.activeElement);
+      if (xs.length && (i < 0 || (e.shiftKey && i === 0) || (!e.shiftKey && i === xs.length - 1))) { stop(); xs[e.shiftKey ? xs.length - 1 : 0].focus(); } return; }
+  }
   // the open menu has the focus: arrows move through its items, Enter is the focused item's own, ? is the key table, Esc
   // gives the keys back to the terminal; a chord closes it and does what it says
   if (ui.menu && !document.activeElement?.closest?.(".wt-more")) menuClose(); // the focus left it (Tab): it closes
@@ -488,9 +492,10 @@ function sessionBody(ft) {
       h("a", { class: "wt-slink", href: `#/terminals/${encodeURIComponent(t.id)}`, "data-term-row": t.id, "aria-current": ft?.id === t.id ? "true" : null,
         title: `${t.label} · ${stateText(t)}${tabNo.has(t.id) ? "" : T(" · in no tab", " · 沒在分頁裡")}${b ? `\n${b}` : ""}\n${t.command}` },
         markEl(t), glyph(t), h("span", { class: "wt-st" }, t.label), right(t)),
-      b || pr || withProject || t.restored ? h("div", { class: "wt-smeta", "data-sl-branch": b ?? "" }, withProject ? h("span", { class: "wt-sproj-n" }, t.project?.name || "") : null,
-        b ? [icon("branch", "ic xs"), h("span", { class: "wt-sb" }, b)] : null, pr ? prChip(pr) : null,
-        t.restored ? h("span", { class: "wt-srest", "data-term-row-restored": t.id }, T(t.stopped ? "stopped by Studio's restart" : "before the restart", t.stopped ? "Studio 重啟時停掉" : "重啟前")) : null) : null); };
+      b || withProject || t.restored ? h("div", { class: "wt-smeta", "data-sl-branch": b ?? "" }, withProject ? h("span", { class: "wt-sproj-n" }, t.project?.name || "") : null,
+        b ? [icon("branch", "ic xs"), h("span", { class: "wt-sb", title: b }, b)] : null,
+        t.restored ? h("span", { class: "wt-srest", "data-term-row-restored": t.id }, T(t.stopped ? "stopped by Studio's restart" : "before the restart", t.stopped ? "Studio 重啟時停掉" : "重啟前")) : null) : null,
+      pr ? h("div", { class: "wt-smeta wt-spr" }, prChip(pr)) : null); };
   const asks = list.filter(asking);
   const needs = asks.length ? h("div", { class: "wt-needs", "data-sl-needs": String(asks.length) },
     h("div", { class: "wt-sgrp" }, h("i", { class: "wt-dot waiting", "aria-hidden": "true" }), T(`Waiting on you · ${asks.length}`, `等你處理 · ${asks.length}`)),
@@ -520,11 +525,19 @@ function patchList() { const old = document.querySelector(".wt-sl-body"); if (!o
 function sessionList(ft) {
   const n = (TM.list || []).length, ended = (TM.list || []).filter((t) => !t.running).length, p = plat(), inT = inTab();
   // the search box: it filters the list as it is typed (state:, project:); Enter opens the first match, Esc clears it
-  const q = h("input", { type: "search", class: "wt-sl-q", "data-sl-q": "1", value: TM.slQ, autocomplete: "off", spellcheck: "false",
+  const q = h("input", { type: "text", role: "searchbox", class: "wt-sl-q", "data-sl-q": "1", value: TM.slQ, autocomplete: "off", spellcheck: "false",
     "aria-label": T("Search terminals", "搜尋終端機"), placeholder: T("Search… state: project:", "搜尋…  state: project:"),
-    oninput: (e) => { TM.slQ = e.target.value; patchList(); },
-    onkeydown: (e) => { if (e.key === "Escape" && TM.slQ) { e.preventDefault(); e.stopPropagation(); TM.slQ = ""; e.target.value = ""; patchList(); }
-      else if (e.key === "Enter") { const first = (TM.list || []).find((t) => matches(t, TM.slQ)); if (first) { e.preventDefault(); choose(first.id); } } } });
+    oninput: (e) => { if (!composing(e)) typed(e.target); },
+    onkeydown: (e) => { if (composing(e)) return;
+      if (e.key === "Escape" && TM.slQ) { e.preventDefault(); e.stopPropagation(); TM.slQ = ""; e.target.value = ""; patchList(); }
+      else if (e.key === "Enter" && TM.slQ.trim()) { const first = document.querySelector(".wt-sl-body [data-sl-row]")?.dataset.slRow; if (first) { e.preventDefault(); choose(first); } } } });
+  // while an input method composes (compositionstart … compositionend) the list does not filter, and Enter and Esc are the
+  // input method's (list-tools.js's guard): the committed text filters once, on compositionend
+  let composingNow = false; const composing = (e) => e.isComposing || e.keyCode === 229 || composingNow;
+  const typed = (el) => { TM.slQ = el.value; patchList(); };
+  q.addEventListener("compositionstart", () => { composingNow = true; });
+  q.addEventListener("compositionend", (e) => { composingNow = false; typed(e.target); });
+  q.addEventListener("blur", () => { composingNow = false; });
   return h("aside", { class: "wt-sl", "aria-label": T("Terminal sessions", "終端機 session") },
     h("div", { class: "wt-sl-h" }, h("h1", {}, T("Terminals", "終端機")),
       h("button", { type: "button", class: "wt-tbtn", "data-sl-goto": "1", "aria-label": T("Go to any terminal", "跳到任一終端機"),
@@ -637,10 +650,10 @@ function menuItems(t, tab) {
   const it = (act, en, zh, more = {}) => ({ act, en, zh, ...more });
   // the harmless first (the menu opens on its first item: ⌘. ↓ ↩ must never stop an agent); Stop and Remove last, apart
   return [
-    [w && it("newTab", "New tab", "新分頁"), w && it("splitRight", "Split right", "向右分割"), w && it("splitDown", "Split down", "向下分割"),
+    [w && it("newTab", "New tab", "新分頁"), w && t && it("splitRight", "Split right", "向右分割"), w && t && it("splitDown", "Split down", "向下分割"),
       it("goto", "Go to a terminal…", "跳到終端機…"),
-      tab && it("zoom", "Zoom", "放大", { attrs: { role: "menuitemcheckbox", "aria-checked": String(!!tab.zoom) }, disabled: !tab.zoom && panesOf(tab.root).length < 2 }),
-      it("clear", "Clear the screen", "清畫面"), it("renameTab", "Rename tab…", "分頁改名…"), it("closePane", "Close pane", "關閉窗格"), it("closeTab", "Close tab", "關閉分頁")],
+      tab && t && it("zoom", "Zoom", "放大", { attrs: { role: "menuitemcheckbox", "aria-checked": String(!!tab.zoom) }, disabled: !tab.zoom && panesOf(tab.root).length < 2 }),
+      t && it("clear", "Clear the screen", "清畫面"), tab && t && it("renameTab", "Rename tab…", "分頁改名…"), tab && t && it("closePane", "Close pane", "關閉窗格"), tab && t && it("closeTab", "Close tab", "關閉分頁")],
     [w && it("launch", "Launch…", "啟動…", { attrs: { "data-term-new": "1", role: "menuitemcheckbox", "aria-checked": String(!!showNew) } }),
       w && rv && !t.review && it("review", "Send for review", "送審", { attrs: { "data-term-send": t.id }, disabled: !!rv.why }),
       t?.review && it("inReview", `In review: ${t.review.run}`, `審查中：${t.review.run}`, { href: `#/run/${encodeURIComponent(t.review.run)}`, attrs: { "data-term-review-run": t.review.run } }),
@@ -679,6 +692,10 @@ function menuClose(back = false) { if (!TM.ui.menu) return; TM.ui.menu = false; 
 addEventListener("pointerdown", (e) => { if (TM.ui.menu && !e.target.closest?.(".wt-more")) menuClose(); }, true);
 // Tab out of the open menu (or any focus that lands outside it) closes it, so its keys never act from elsewhere
 addEventListener("focusin", (e) => { if (TM.ui.menu && !e.target.closest?.(".wt-more")) menuClose(); });
+// a focus that lands outside the launcher's popover (a click in the list, the strip, a field) closes it, in place
+// (only once the focus has been in it: while the page draws it, a terminal may take the focus back for a moment)
+addEventListener("focusin", (e) => { if (!TM.showNew) return; if (e.target.closest?.(".wt-launchpop")) { TM.popIn = true; return; } const pop = document.querySelector(".wt-launchpop"); if (!pop || !TM.popIn) return;
+  TM.showNew = false; pop.remove(); document.querySelector("[data-term-menu-pop] [data-term-new]")?.setAttribute("aria-checked", "false"); });
 function helpSheet() {
   const p = TM.ui.helpPlat || plat(), tab = inTab(); let group = null; const kids = [];
   for (const [g, act, label, mac, win] of K.KEYMAP) {
@@ -743,7 +760,7 @@ function focusView(arg) {
       TM.err ? h("p", { class: "faint wt-err" }, TM.err) : null,
       open ? h("section", { class: "wt-detail", "data-term-detail": t.id }, ...detailHead(t), h("div", { class: "wt-stage" }, drawNode(tab.zoom ? panesOf(tab.root).find((p) => p.id === tab.zoom) || tab.root : tab.root, tab)))
         : voidArea(gone),
-      TM.canWrite && open && TM.showNew ? h("div", { class: "wt-launchpop", "data-term-launchpop": "1", onclick: (e) => { if (e.target === e.currentTarget) { TM.showNew = false; redo(); } } }, launcher(true)) : null,
+      TM.canWrite && open && TM.showNew ? h("div", { class: "wt-launchpop", "data-term-launchpop": "1", role: "dialog", "aria-modal": "true", "aria-label": T("Launch an agent or a command", "啟動 agent 或指令"), onclick: (e) => { if (e.target === e.currentTarget) { TM.showNew = false; redo(); } } }, launcher(true)) : null,
       statusBar()),
     TM.ui.help ? helpSheet() : null, TM.ui.picker ? pickerSheet() : null, TM.ui.naming ? namingSheet() : null);
 }
@@ -755,8 +772,8 @@ function voidArea(gone) {
     h("div", { class: "wt-void-in" },
       h("div", { class: "wt-void-t" }, h("b", {}, gone ? T("This terminal is gone (Studio restarted, or it was removed).", "這個終端機已不在（Studio 重新啟動過，或已移除）。") : T("No terminal open", "沒有開著的終端機")),
         h("p", { class: "faint" }, !n ? T("Start an agent or a command.", "啟動一個 agent 或指令。")
-          : running ? T(`${running} running in the background: open one from the list, or start another.`, `${running} 個在背景執行：從左邊的列表打開，或再啟動一個。`)
-          : T("Every terminal has ended; they stay in the list. Start another.", "終端機都已結束，仍留在左邊的列表裡。再啟動一個吧。"))),
+          : running ? T(`${running} running in the background: open one from the session list or Go to, or start another.`, `${running} 個在背景執行：從 session 列表或「跳到」打開，或再啟動一個。`)
+          : T("Every terminal has ended; they stay in the session list. Start another.", "終端機都已結束，仍留在 session 列表裡。再啟動一個吧。"))),
       launcher(false)));
 }
 
@@ -776,7 +793,7 @@ function launcher(pop) {
   const cmd = h("input", { id: "termCmd", type: "text", placeholder: T("Custom command, e.g. npm run dev", "自訂指令，例如 npm run dev"), value: TM.cmd, autocomplete: "off", spellcheck: "false",
     oninput: (e) => { TM.cmd = e.target.value; }, onkeydown: (e) => { if (e.key === "Enter" && TM.cmd.trim()) { e.preventDefault(); start({ command: TM.cmd }, placeOf(pop)); } } });
   const lbl = (en, zh, f) => h(f ? "label" : "div", { class: "wt-lab", for: f || null }, T(en, zh));
-  return h("div", { class: `card wt-new${pop ? " wt-popped" : ""}`, role: pop ? "dialog" : null, "aria-label": T("Launch an agent or a command", "啟動 agent 或指令") },
+  return h("div", { class: `card wt-new${pop ? " wt-popped" : ""}`, "aria-label": T("Launch an agent or a command", "啟動 agent 或指令") },
     h("div", { class: "wt-new-h" }, icon("play", "ic sm"), h("b", {}, T("Launch an agent or a command", "啟動 agent 或指令")), h("kbd", {}, K.useNow("launch", plat(), inTab()))),
     lbl("Agent", "Agent"),
     h("div", { class: "wt-presets" }, TM.presets.map((p) => { const a = AGENT[p.kind] || AGENT[p.id] || AGENT[String(p.id).split("-")[0]];

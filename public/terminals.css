@@ -97,7 +97,7 @@ body[data-focus="terminal"] #view{height:100%}
 .wt-smeta{padding-left:44px;display:flex;align-items:center;gap:4px 6px;min-width:0;font:11px var(--f-mono);color:var(--text-3)}
 .wt-smeta .ic{flex:none}
 .wt-sb{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wt-smeta .wt-prchip{flex:none;margin-left:auto}
+.wt-spr .wt-prchip{flex:none;max-width:100%}
 .wt-st{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wt-sr{font-size:11px;color:var(--text-3);white-space:nowrap;font-variant-numeric:tabular-nums}
 .wt-tabno{font:600 10px/1 var(--f-mono);border:1px solid var(--border-strong);border-radius:4px;padding:2px 4px;color:var(--text-3)}

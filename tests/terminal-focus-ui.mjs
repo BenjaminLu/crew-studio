@@ -108,14 +108,18 @@ try {
   await check("at 1000 x 700");
   await p.setViewportSize({ width: 1360, height: 900 }); await p.waitForTimeout(400);
 
-  // New opens the launcher in place and closes it again; the state lives in the page's model, not the DOM
+  // Launch… opens the launcher as a popover over the terminal and closes it again; the state lives in the page's model, not
+  // the DOM; it is a dialog, so a focus that leaves it (the ⋯ menu opened) closes it too
   await menu(p); await p.locator("[data-term-menu-pop] [data-term-new]").click();
-  ok(await seen(p.locator(".wt-new #termCmd")) && (await menu(p), await p.locator("[data-term-menu-pop] [data-term-new]").getAttribute("aria-checked")) === "true", "Launch opens the launcher above the terminal");
-  await unmenu(p);
+  ok(await seen(p.locator("[data-term-launchpop] .wt-new #termCmd")) && await p.evaluate(() => document.activeElement?.id === "termCmd" && window.crewTerminals.showNew === true), "Launch opens the launcher over the terminal, its command field focused");
   await p.evaluate(() => render());
   ok(await p.locator(".wt-new #termCmd").isVisible(), "an open launcher survives render()");
-  await menu(p); await p.locator("[data-term-menu-pop] [data-term-new]").click();
+  await p.evaluate(() => window.crewTerminals.run("launch")); // Launch… again (its chord is the platform's)
   ok(await until(async () => !(await p.locator(".wt-new").count())), "Launch again closes it");
+  await menu(p); await p.locator("[data-term-menu-pop] [data-term-new]").click(); await seen(p.locator("[data-term-launchpop]"));
+  await menu(p);
+  ok(await until(async () => !(await p.locator("[data-term-launchpop]").count())) && await p.locator("[data-term-menu-pop] [data-term-new]").getAttribute("aria-checked") === "false", "opening the ⋯ menu (the focus leaves it) closes it");
+  await unmenu(p);
 
   // leaving (a sidebar click: Missions, since the Board left the sidebar) gives back what the captain had
   await p.locator('.nav > .nav-item[data-view="missions"]').click(); await p.waitForTimeout(300);

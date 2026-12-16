@@ -119,6 +119,31 @@ try {
   await p.emulateMedia({ reducedMotion: "reduce" }); const still = await runMark(); await p.emulateMedia({ reducedMotion: "no-preference" });
   ok(still.anim === "none" && still.halo !== "none", "asked for less motion, the dot stands still with a halo instead", JSON.stringify(still));
   ok(JSON.stringify(chrome.listed) === JSON.stringify([t1]) && /^\d+ \d+ \d+ \d+$/.test(chrome.counts || ""), "the session list lists it; the status bar counts the states", JSON.stringify(chrome));
+  // the session list's search box and an input method (Chrome's IME layer over CDP): nothing filters while it composes, the
+  // committed text filters once; Enter and Esc while composing are the input method's; a live redraw never replaces the box
+  { const cdp = await ctx.newCDPSession(p), box = p.locator("[data-sl-q]"), shown = () => p.locator(".wt-sl [data-sl-row]").count();
+    const tagged = () => p.$eval("[data-sl-q]", (e) => e.__ime === 1 && document.activeElement === e);
+    await box.focus(); await p.$eval("[data-sl-q]", (e) => { e.__ime = 1; }); const n0 = await shown(), mid = [];
+    for (const st of ["x", "xu", "xuy"]) { await cdp.send("Input.imeSetComposition", { text: st, selectionStart: st.length, selectionEnd: st.length }); await p.waitForTimeout(150);
+      const c = await shown(), v = await box.inputValue(); if (c !== n0 || v !== st) mid.push({ st, c, v }); }
+    ok(!mid.length, "while xuy composes in the list's search box, the list does not filter", JSON.stringify(mid));
+    await cdp.send("Input.insertText", { text: "Shell" }); await p.waitForTimeout(300);
+    ok(await tagged() && await box.inputValue() === "Shell" && await shown() === 1, "the committed word filters once: Shell finds the shell (a free word), the box the same element with the focus");
+    await box.fill(""); await p.waitForTimeout(100); await box.focus();
+    await cdp.send("Input.imeSetComposition", { text: "sh", selectionStart: 2, selectionEnd: 2 }); await p.waitForTimeout(100);
+    const url0 = p.url();
+    for (const key of ["Enter", "Escape"]) await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code: key, windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+    await p.waitForTimeout(250);
+    ok(await box.inputValue() === "sh" && await tagged() && p.url() === url0, "Enter and Esc while composing open nothing and clear nothing (the focus stays in the box)", JSON.stringify({ v: await box.inputValue(), url: p.url(), url0, focus: await p.evaluate(() => document.activeElement?.className) }));
+    await cdp.send("Input.insertText", { text: "sh" }); await p.waitForTimeout(150); await box.fill(""); await p.keyboard.press("Enter"); await p.waitForTimeout(150);
+    ok(await tagged() && p.url() === url0, "Enter in an empty box opens nothing");
+    // a live redraw while the captain types: a terminal starts elsewhere, the list takes it in, the box stays the same
+    await box.focus(); await p.keyboard.type("she");
+    const extra = await p.evaluate(() => fetch("/api/terminals", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project: "orbit", command: "exit 0", cols: 80, rows: 24 }) }).then((r) => r.json()).then((j) => j.terminal.id));
+    await until(async () => (await p.evaluate(() => crewTerminals.list.length)) >= 2, 6000); await p.waitForTimeout(400);
+    ok(await tagged() && await box.inputValue() === "she", "a live redraw while typing in the box keeps the box, its text and its focus");
+    await p.evaluate(async (id) => { await fetch(`/api/terminals/${id}/dismiss`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }); }, extra);
+    await box.fill(""); await p.keyboard.press("Escape"); await p.locator(".wt-xterm").click(); }
   ok(chrome.project === "orbit" && chrome.checkouts === 0 && chrome.branch === "main", "the list groups by project only (no worktree level), the branch as the row's own metadata", JSON.stringify(chrome));
   ok(chrome.live === 0, "only the counts are a live region, not the whole bar", JSON.stringify(chrome));
 
@@ -274,6 +299,30 @@ try {
     await p.keyboard.press("Meta+KeyW"); await until(async () => (await panes(p)).length === before);
     await p.keyboard.press("Alt+Meta+KeyN"); await seen(p.locator("[data-term-launch-cancel]"), 3000); await p.locator("[data-term-launch-cancel]").click();
     ok(await until(async () => !(await p.locator("[data-term-launchpop]").count())), "Cancel closes the popover"); }
+  // the popover never outlives a move elsewhere: a session row, a tab chord, Go to; Tab stays inside it; Esc closes it
+  // wherever the focus is, and never reaches the terminal
+  { const isOpen = () => p.locator("[data-term-launchpop]").count();
+    const openPop = async () => { if (!(await isOpen())) await p.keyboard.press("Alt+Meta+KeyN"); await seen(p.locator("[data-term-launchpop] #termCmd"), 3000); };
+    const shut = async () => { if (await isOpen()) await p.locator("[data-term-launch-cancel]").click(); await until(async () => !(await isOpen())); };
+    await p.keyboard.press("Meta+KeyT"); await until(async () => (await tabs(p)).length >= 2, 8000); await p.waitForTimeout(400);
+    const other = (await tabs(p)).length;
+    await openPop();
+    const cur0 = (await focused(p)).term, rowId = (await list(p)).find((t) => t.running && t.id !== cur0)?.id;
+    await p.locator(`.wt-sl [data-sl-row="${rowId}"] .wt-st`).click();
+    ok(await until(async () => !(await isOpen()), 3000), "a click on a session row closes the popover"); await shut();
+    await openPop();
+    await p.keyboard.press(`Meta+Digit${other}`);
+    ok(await until(async () => !(await isOpen()), 3000), "a tab chord (⌘1–9) closes it"); await shut();
+    await openPop();
+    await p.keyboard.press("Shift+Meta+KeyO");
+    ok(await until(async () => !(await isOpen()) && (await p.locator("[data-term-picker]").count()) === 1, 3000), "Go to closes it"); await p.keyboard.press("Escape"); await shut();
+    await p.locator(".wt-xterm").first().click(); await spy(p);
+    await openPop();
+    await p.locator("[data-term-launchpop] [data-preset]").first().focus(); await p.keyboard.press("Shift+Tab");
+    ok(await p.evaluate(() => !!document.activeElement?.closest(".wt-launchpop")) && await isOpen() === 1 && await p.locator("[data-term-launchpop][aria-modal=true]").count() === 1, "Shift+Tab from its first control stays inside it (a modal dialog)");
+    await p.keyboard.press("Escape");
+    ok(await until(async () => !(await isOpen()), 3000) && !(await reached(p)).some((k) => /^Escape/.test(k)), "Esc closes it and never reaches the terminal", JSON.stringify(await reached(p))); await shut();
+    await p.keyboard.press("Alt+Shift+Meta+KeyW"); await until(async () => (await tabs(p)).length === other - 1, 5000); }
   await viaMenu(p, "launch");
   ok(await until(async () => (await p.locator(".wt-new #termCmd").count()) && await p.evaluate(() => document.activeElement?.id === "termCmd")), "launch: ⋯ › launch opens it too");
   const GC = "git -c user.name=A -c user.email=a@example.invalid";
@@ -386,8 +435,16 @@ try {
     const one = all.find((t) => !t.running).id;
     await e.locator(`.wt-sl [data-sl-row="${one}"] .wt-st`).click();
     ok(await until(async () => (await panes(e)).some((x) => x.term === one && x.focus) && !(await e.locator("[data-term-void]").count())), "a click on an ended row opens it in a pane");
+    // a link to a terminal that is gone, with a tab stored: the empty area says so, and Launch… is its launcher
+    await e.evaluate(() => { location.hash = "#/terminals/T-gone-0000"; }); await seen(e.locator('[data-term-void="gone"]'), 5000);
+    await e.keyboard.press("Alt+Meta+KeyN");
+    ok(await until(async () => e.evaluate(() => !!document.activeElement?.closest("[data-term-void]") && document.activeElement?.id === "termCmd")), "at a gone terminal's address, with a tab stored, ⌥⌘N takes the empty area's launcher");
+    await e.evaluate(() => { location.hash = "#/terminals"; }); await seen(e.locator(".wt-stage .wt-pane"), 5000);
     // launching from the empty state (every tab closed again): the inline launcher starts a terminal in a tab of its own
     await e.keyboard.press("Alt+Shift+Meta+KeyW"); await seen(e.locator("[data-term-void]"), 5000);
+    await e.locator("[data-term-menu]").click(); await seen(e.locator("[data-term-menu-pop]"), 3000);
+    const noPane = await e.$$eval("[data-term-menu-pop] [data-term-mi]", (xs) => xs.map((x) => x.dataset.termMi)); await e.keyboard.press("Escape");
+    ok(!["splitRight", "splitDown", "zoom", "clear", "renameTab", "closePane", "closeTab"].some((a) => noPane.includes(a)) && noPane.includes("newTab") && noPane.includes("launch"), "with no pane open the ⋯ menu offers no pane or tab action", JSON.stringify(noPane));
     await e.locator("[data-term-void] #termCmd").fill("echo from-empty; exec cat"); await e.locator("[data-term-void] [data-term-run]").click();
     ok(await until(async () => (await panes(e)).length === 1 && !(await e.locator("[data-term-void]").count()) && /from-empty/.test(await rows(e, (await focused(e)).term)), 10000), "from the empty state the inline launcher starts a terminal in a tab of its own");
     await ctxE.close();

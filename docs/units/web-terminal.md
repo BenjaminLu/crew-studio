@@ -30,7 +30,7 @@ The state is on `<body>` and in `PAGE_FOCUS`, outside `#view`, so a `render()` c
 The page has one layout in every state, as Orca lays out its agents (the captain approved the look, 2026-12-16): the
 **session list** beside the **work area**, which is one slim strip of tabs, the tab's panes, each under a slim header (or,
 with no pane open, the empty pane area and its launcher), and a **status bar**. There is no other page state: no separate
-launcher page and no paginated card list (until 2026-12-17 the page fell back to both whenever no tab was open, and showed
+launcher page and no paginated card list (until 2026-12-16 the page fell back to both whenever no tab was open, and showed
 the card list under Launch…). Each pane's fit addon follows every resize, and its PTY gets the new size (`…/resize`). At 1440 x 900 the
 terminal is the window's height less at most 104 px (the strip, its pane's header, the status bar) and the width beside the
 rail and the list.
@@ -40,7 +40,8 @@ rail and the list.
   terminal carries its Mission**, a link that comes with that feature. Until then it groups by project only, with no
   worktree level. A terminal's row is its mark, its agent's glyph, its label, and its tab's number while another tab shows
   it (its age while this tab does; "not shown" while no tab does; its end once it ended), and under it, as small
-  metadata, its branch (`git.end`, else `git.start`; a detached head's short id; none outside git) and, when the Pull
+  metadata, its branch on a line of its own (`git.end`, else `git.start`; a detached head's short id; none outside git)
+  and, on the line under it when the Pull
   requests page follows a pull request whose head is that branch in that project (`GET /api/prs`: its open rows and merged
   ones, Studio's last read of GitHub; the page asks GitHub nothing), a chip with its number and that page's word for what
   it waits for, linking to its row there. The focused row carries the ink bar; a row in no tab, or ended, has its
@@ -54,7 +55,9 @@ rail and the list.
   terminal's name, id, project, command, branch and question, and `state:` (working, waiting, idle, done, exited, ended,
   in either language) and `project:` as the old list's filters did (a value matches from its start, in either Chinese
   script; `crewListTools.parse`); a search shows every match, ended ones too, where it belongs; Enter opens the first
-  match, Esc clears it. The head has Go to (its chord, ⇧⌘O) and Launch (+); the foot counts the sessions and how many
+  row shown (never with an empty box), Esc clears it. While an input method composes in it (Zhuyin, Pinyin) the list does
+  not filter and Enter and Esc are the input method's (`list-tools.js`'s guard: `isComposing`, keyCode 229, its own
+  composing flag); the committed text filters once, on `compositionend`. A live redraw never replaces the box. The head has Go to (its chord, ⇧⌘O) and Launch (+); the foot counts the sessions and how many
   ended. The strip's first button folds the list away
   and back (in place, kept in `crew.term.list`); at 760 px and below there is no list (Go to finds a terminal).
 - **The strip** (38 px): the list's button, the tabs (each a title and one mark for its state, the panes' most pressing
@@ -97,8 +100,11 @@ title), and a command of the captain's own with Run. With no pane open (nothing 
 tab closed, or a link names a terminal that is gone) the pane area says so in one line and holds the launcher itself; a
 first visit opens a tab for every running terminal and, with none running, opens none. With panes open, **Launch…**
 (⌥⌘N, the ⋯ menu's item, the list's +) opens the same launcher as a popover over the panes with its command field
-focused; Launch… again, Esc or a click beside it closes it, and the keys go back to the terminal; starting a terminal
-closes it. The popover also asks where the new terminal opens, **Open in**: a new tab (each time it opens), split right
+focused. It is a modal dialog (`aria-modal`): Tab and Shift+Tab stay inside it, and Esc closes it wherever the focus
+is, never reaching the terminal. Launch… again, a click beside it, a focus that leaves it, and any move to another tab,
+pane or terminal (a session row, a tab, ⌘1–9, Go to) close it, and the keys go back to the terminal; starting a terminal
+closes it. With no pane open the ⋯ menu leaves out the pane and tab actions (split, zoom, clear, rename, close).
+The popover also asks where the new terminal opens, **Open in**: a new tab (each time it opens), split right
 or split down beside the focused pane; its foot says that closing a pane never stops a terminal, with Cancel. With no pane
 open, Launch… focuses the empty area's command field. A phone sees the
 same strip, headers and status bar; a phone allowed to drive keeps every item, and a view-only device's menu leaves out what starts, stops or sends (and its headers the splits); at 760 px and below the sidebar stays the top bar (its theme

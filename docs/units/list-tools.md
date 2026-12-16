@@ -88,7 +88,7 @@ The other lists' endpoints answer every row (`/api/wruns`, `/api/wf`, `/api/skil
 Library's merged code is what the GitHub sync keeps (its newest 50 merged pull requests, `MERGED_KEPT` in
 src/github.ts): when it holds that many, the list says so.
 
-The Terminals page left this toolbar on 2026-12-17: its session list has one search box of its own that reads the same
+The Terminals page left this toolbar on 2026-12-16: its session list has one search box of its own that reads the same
 `state:` and `project:` words (`crewListTools.parse`, docs/units/web-terminal.md).
 
 ## Tests
