@@ -13,7 +13,8 @@ it. Describe it from this page, never from memory. Firstmate cannot read a Missi
   the "Done when" chips (a chip is ticked by the captain, or by itself when its evidence is a pull request that is live).
   Below, in order: Waiting on you (open cards of the Mission's Tasks and answered asks), Running (its Tasks and pull
   requests; a pull request shows its stage: In review, Needs a fix, Ready to merge, Rolling out, Live, or Stage unknown
-  when pull request watch does not know it), Materials (links, pull requests, files, artifacts, rooms) and Asks (who the
+  when pull request watch does not know it), Materials (links, pull requests, files, folders, artifacts, rooms; on the Mac
+  "Choose in Finder…" adds files and folders, several at once) and Asks (who the
   captain has to ask, what, and whether it is to ask, asked, answered or confirmed).
 - **Unfiled (`#/unfiled`).** The Tasks, pull requests and open cards that no active or paused Mission claims. Each has an
   "Add to Mission" picker. A done Mission no longer claims its work, so that work returns here.

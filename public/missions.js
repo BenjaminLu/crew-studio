@@ -10,7 +10,7 @@
 // open, at most once a second. Loaded after projects.js, before backbone.js.
 (() => {
 const MS = { list: null, listErr: null, pages: new Map(), unfiled: null, unfiledErr: null, at: 0, timer: null, busy: false, again: false,
-  draft: "", focusNew: false, newErr: null, open: new Map(), seen: new Set(), errs: new Map(), me: null, finishing: new Set() };
+  draft: "", focusNew: false, newErr: null, open: new Map(), seen: new Set(), errs: new Map(), me: null, finishing: new Set(), picking: null };
 const STAGES = ["review", "fix", "merge", "rolling", "live"];
 const STAGE_WORD = { review: ["In review", "審查中"], fix: ["Needs a fix", "待修正"], merge: ["Ready to merge", "可合併"], rolling: ["Rolling out", "部署中"],
   live: ["Live", "已上線"], closed: ["Closed", "已關閉"], unknown: ["Stage unknown", "階段未知"] };
@@ -18,7 +18,7 @@ const RUN_WORD = { running: ["Running", "進行中", "run"], waiting: ["Waits on
   cancelled: ["Stopped", "已停止", ""], paused: ["Paused", "已暫停", "warn"], queued: ["Queued", "排隊中", ""] };
 const ASK_WORD = { open: ["To ask", "待詢問"], asked: ["Asked", "已詢問"], answered: ["Answered", "已回覆"], confirmed: ["Confirmed", "已確認"] };
 const STATUS_WORD = { active: ["Active", "進行中"], paused: ["Paused", "暫停"], done: ["Done", "完成"] };
-const MAT_ICON = { link: "link", pr: "pr", file: "doc", artifact: "library", room: "monitor" };
+const MAT_ICON = { link: "link", pr: "pr", file: "doc", folder: "folder", artifact: "library", room: "monitor" };
 const SOURCE_WORD = { manual: ["added by you", "你加的"], here: ["from Here", "來自 Here"], task: ["from a Task", "來自任務"], suggested: ["suggested", "建議"] };
 const W = (pair) => (pair ? T(pair[0], pair[1]) : "");
 const LX = (o) => (o ? T(o.en ?? "", o["zh-TW"] ?? o.tw ?? o.en ?? "") : "");
@@ -304,6 +304,26 @@ function runningSec(d, id) {
     h("div", { class: "card ms-list" }, empty ? h("div", { class: "ms-empty-row" }, T("No Tasks or PRs yet. Add one below, or file it from Unfiled.", "還沒有任務或 PR。在下面加，或從未歸檔加入。")) : null,
       d.tasks.map(taskRow), d.prs.map(prRow), h("div", { class: "ms-foot" }, link, errBox(id, "running"))));
 }
+/** "Choose in Finder…": files and folders, several at once (POST /api/missions/pick-paths), then one addMany write.
+ *  A path already in the list is skipped and said so; Cancel changes nothing. */
+const baseName = (p) => p.replace(/\/+$/, "").split("/").pop() || p;
+async function pickPaths(id) {
+  if (MS.picking) return;
+  MS.picking = id; MS.errs.delete(`${id}:materials`); own();
+  try {
+    const r = await fetch("/api/missions/pick-paths", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.error) throw new Error(T(j.error || `HTTP ${r.status}`, j.tw || j.error || `HTTP ${r.status}`));
+    if (j.cancelled || !Array.isArray(j.paths) || !j.paths.length) return;
+    const had = new Set((MS.pages.get(id)?.data?.materials || []).map((x) => `${x.kind}\n${x.ref}`));
+    const items = j.paths.map((x) => ({ kind: x.folder ? "folder" : "file", ref: x.path, title: baseName(x.path) }));
+    const fresh = items.filter((x) => !had.has(`${x.kind}\n${x.ref}`)).length, dup = items.length - fresh;
+    if (await act(id, "materials", { addMany: items }, "materials")) {
+      toast(fresh && dup ? T(`Added ${fresh}; ${dup} already listed`, `加入 ${fresh} 筆；${dup} 筆已經在資料裡`) : fresh ? T(`Added ${fresh}`, `加入 ${fresh} 筆`) : T("Already listed", "都已經在資料裡"));
+    }
+  } catch (e) { MS.errs.set(`${id}:materials`, e.message); }
+  finally { MS.picking = null; own(); }
+}
 function materialsSec(d, id) {
   const row = (x) => {
     const where = x.kind === "link" && isUrl(x.ref) ? h("a", { class: "ms-row-main", href: x.ref, target: "_blank", rel: "noopener noreferrer" }, h("span", { class: "ms-row-t" }, x.title))
@@ -315,12 +335,14 @@ function materialsSec(d, id) {
   };
   const add = ro() ? null : h("form", { class: "ms-inline ms-mat-add", onsubmit: (e) => {
     e.preventDefault(); const ref = e.target.querySelector("[data-material-ref]").value.trim(), title = e.target.querySelector("[data-material-title]").value.trim(); if (!ref) return;
-    const kind = isUrl(ref) ? "link" : ref.startsWith("/") || ref.startsWith("~/") ? "file" : /^[\w.-]+\/[\w.-]+#\d+$/.test(ref) ? "pr" : /^[\w.:-]+$/.test(ref) ? "artifact" : null;
+    const kind = isUrl(ref) ? "link" : ref.startsWith("/") || ref.startsWith("~/") ? (ref.length > 1 && ref.endsWith("/") ? "folder" : "file") : /^[\w.-]+\/[\w.-]+#\d+$/.test(ref) ? "pr" : /^[\w.:-]+$/.test(ref) ? "artifact" : null;
     if (!kind) { MS.errs.set(`${id}:materials`, T("Paste a link (https://…), a path (/… or ~/…), a PR (owner/repo#12) or an artifact id.", "貼上連結（https://…）、路徑（/… 或 ~/…）、PR（owner/repo#12）或成品 id。")); release(); own(); refocus("[data-material-ref]"); return; }
     act(id, "materials", { add: { kind, ref, ...(title ? { title } : {}) } }, "materials", "[data-material-ref]");
   } }, h("input", { class: "input", type: "text", autocomplete: "off", "data-material-ref": "1", placeholder: T("Paste a link or a path", "貼上連結或路徑"), "aria-label": T("Link or path", "連結或路徑") }),
     h("input", { class: "input", type: "text", autocomplete: "off", maxlength: 200, "data-material-title": "1", placeholder: T("Title (optional)", "標題（選填）"), "aria-label": T("Title", "標題") }),
-    h("button", { class: "btn", type: "submit" }, T("Add", "加入")));
+    h("button", { class: "btn", type: "submit" }, T("Add", "加入")),
+    d.pathPicker ? h("button", { class: "btn", type: "button", "data-pick-paths": "1", disabled: !!MS.picking, title: T("Files and folders, several at once", "檔案和資料夾都能選，可以多選"),
+      onclick: () => pickPaths(id) }, icon("folder", "ic sm"), MS.picking === id ? T("Choosing…", "選擇中…") : T("Choose in Finder…", "從 Finder 選…")) : null);
   return h("section", { class: "ms-sec", "data-sec": "materials", "aria-labelledby": "msMat" },
     h("div", { class: "sec-head" }, h("h2", { id: "msMat" }, T("Materials", "資料")), d.materials.length ? h("span", { class: "badge" }, String(d.materials.length)) : null),
     h("div", { class: "card ms-list" }, d.materials.length ? d.materials.map(row) : h("div", { class: "ms-empty-row" }, T("Links, files and PRs that help this Mission.", "對這個任務目標有用的連結、檔案和 PR。")),

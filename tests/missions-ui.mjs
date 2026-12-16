@@ -115,6 +115,31 @@ try {
   await p.locator('[data-material-ref]').fill('http://'); await p.locator('[data-material-ref]').press('Enter');
   await p.waitForFunction(() => /http\(s\) URL/.test(document.querySelector('[data-sec="materials"] [role="alert"]')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
   ok(await p.locator('[data-material]').count() === 1 && /a link must be an http\(s\) URL/.test(await p.locator('[data-sec="materials"] [role="alert"]').innerText()), "the server's refusal (400) shows inline in the section", await p.locator('[data-sec="materials"] [role="alert"]').innerText());
+  // "Choose in Finder…": the dialog is stubbed (it would open a real one on this Mac); the page offers it only when the read says so
+  let picks = 0, offer = false;
+  await p.route('**/api/missions/M-01', async (route) => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, pathPicker: offer } }); });
+  await p.reload(); await pageReady(p, 'M-01');
+  ok(await p.locator('[data-pick-paths]').count() === 0, 'no Finder button when the read does not offer it (a phone, or not macOS)');
+  offer = true;
+  await p.route('**/api/missions/pick-paths', (route) => { picks++; return route.fulfill({ json: picks === 1
+    ? { paths: [{ path: '/Users/you/specs', folder: true }, { path: '/Users/you/notes.md', folder: false }] }
+    : picks === 2 ? { paths: [{ path: '/Users/you/notes.md', folder: false }, { path: '/Users/you/plan.md', folder: false }] } : { cancelled: true } }); });
+  await p.reload(); await pageReady(p, 'M-01');
+  await p.waitForSelector('[data-pick-paths]');
+  ok(/Choose in Finder/.test(await p.locator('[data-pick-paths]').innerText()), 'the Mac\'s page offers Choose in Finder…');
+  await p.click('[data-pick-paths]');
+  await p.waitForFunction(() => document.querySelectorAll('[data-material]').length === 3, null, { timeout: 5000 }).catch(() => {});
+  const rows = await p.locator('[data-material]').allInnerTexts();
+  ok(rows.length === 3 && rows.some((t) => /specs/.test(t) && /\/Users\/you\/specs/.test(t)) && rows.some((t) => /notes\.md/.test(t)), 'a folder and a file come in at once, each titled by its name with the path beside it', JSON.stringify(rows));
+  ok(await p.locator('[data-material]').filter({ hasText: '/Users/you/specs' }).locator('svg').first().evaluate((e) => e.innerHTML.includes('M3 7a2')), 'the folder shows the folder icon');
+  await p.click('[data-pick-paths]');
+  await p.waitForFunction(() => document.querySelectorAll('[data-material]').length === 4, null, { timeout: 5000 }).catch(() => {});
+  ok(await p.locator('[data-material]').count() === 4 && await p.locator('[data-material]').filter({ hasText: '/Users/you/notes.md' }).count() === 1, 'choosing a path already listed adds only the new one');
+  ok(/1 already listed/.test(await p.locator('.toast').last().innerText().catch(() => '')), 'and says one was already listed', await p.locator('.toast').last().innerText().catch(() => ''));
+  await p.click('[data-pick-paths]'); await p.waitForTimeout(400);
+  ok(await p.locator('[data-material]').count() === 4 && await p.locator('[data-sec="materials"] [role="alert"]').count() === 0, 'Cancel changes nothing and shows no error');
+  await p.unroute('**/api/missions/pick-paths'); await p.unroute('**/api/missions/M-01');
+  await p.screenshot({ path: join(shots, 'materials-finder.png') });
 
   // ---- a PR while PR watch is off ----
   await p.locator('[data-link-ref]').fill('acme/api#12'); await p.locator('[data-link-ref]').press('Enter');
