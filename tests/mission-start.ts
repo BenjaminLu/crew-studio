@@ -1,0 +1,100 @@
+import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
+import { checkedTempDir } from "./lib/git-hygiene.mjs"; // temp folders only through the checked helper
+// Starting a Task on a Mission (docs/superpowers/specs/2026-12-16-mission-start-task-design.md §4): POST /api/wruns with
+// `mission` is the same start as without it, and the Task joins the Mission in the same request.
+//   - a usable Mission (active or paused) takes the Task: it is in tasks[], never in Unfiled; `mission` never becomes a param
+//   - a missing, done or malformed Mission is refused (409 mission_unavailable, typed) before any Task id is allocated
+//   - a phone cannot start one (403 desktopOnly), as it cannot write a Mission
+//   - without `mission` nothing changes; a link that fails (the Mission deleted meanwhile) keeps the Task: missionLinked false
+//   - staffing: an own workflow with agent nodes asks staffing_confirmation_required first, exactly the plan it asks
+//     without `mission`; only the confirmed start allocates the Task and links it (tests/crew-own-run.ts's fixture)
+//      bun tests/mission-start.ts
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { suite, until } from "./rt-harness";
+import { MissionStore, missionStart, unfiled } from "../src/missions";
+import { taskAlias } from "../src/tasks-api";
+const { ok, end } = suite("mission-start");
+const { createRuntime } = await import("../src/runtime");
+const { Agents } = await import("../src/agent");
+const { StudioLog } = await import("../src/rawlog");
+const C = await import("../src/domain/crew");
+const pin = (id: string) => ({ id, v: 1, sha256: createHash("sha256").update(readFileSync(join(import.meta.dir, "..", `packs/core/skills/${id}/SKILL.md`), "utf8")).digest("hex") });
+const dir = checkedTempDir("mission-start-");
+const store = new MissionStore(dir), hooks = missionStart(store);
+// the Mission is deleted between the check and the link when this is set (a second tab's Delete)
+let deleteBeforeLink = false;
+const rt: any = createRuntime({ dataDir: dir, agents: new Agents(dir, () => ""), provider: () => { throw new Error("no provider"); }, defaultProvider: () => ({ provider: "stub", model: null }), log: new StudioLog(join(dir, "events")), send() {}, fmRoot: join(dir, "fm"), readiness: false,
+  missions: { usable: hooks.usable, onStarted: (run: string, m: string) => { if (deleteBeforeLink) store.remove(m); hooks.onStarted(run, m); } } } as any);
+const post = async (body: any, who = "desktop") => { const r = await rt.handle(new Request("http://x/api/wruns", { method: "POST", body: JSON.stringify(body) }), new URL("http://x/api/wruns"), { kind: who }, true); return { status: r.status, j: await r.json() }; };
+const ids = () => rt.engine.list().map((r: any) => r.id);
+const num = (id: string) => Number(id.replace(/\D/g, ""));
+try {
+  const plainDef = rt.defs.createDrafted("plain-hooks", { id: "plain", name: "Plain", version: 1, roles: [], nodes: [{ id: "a", kind: "hook", do: "note", label: "Start", x: 0, y: 0 }, { id: "b", kind: "hook", do: "note", label: "Done", x: 1, y: 0 }], edges: [{ from: "a", to: "b" }] }, "captain", { schema: 1, source: "firstmate-draft", draft: "d-000000000002", revision: 1, definition: "y" });
+  const wf = plainDef.id;
+  const active = store.create({ title: "Ledger cutover", goal: "Both ledgers agree for a week" });
+  const paused = store.create({ title: "Search v2" }); store.update(paused.id, (m) => { m.status = "paused"; });
+  const done = store.create({ title: "Old launch" }); store.update(done.id, (m) => { m.status = "done"; });
+
+  // ---- a usable Mission takes the Task, in the same request ----
+  const a = await post({ workflow: wf, text: "Dry-run the cut-over", mission: active.id });
+  ok(a.status === 200 && /^R-\d+$/.test(a.j.id) && a.j.mission === active.id && a.j.missionLinked === true, "a start with an active Mission answers the run, linked", JSON.stringify(a.j).slice(0, 300));
+  ok(store.get(active.id)!.tasks.join() === a.j.id, "the Task is in the Mission's tasks[]", JSON.stringify(store.get(active.id)!.tasks));
+  ok(!unfiled(store.list(), [{ id: a.j.id }], [], []).tasks.includes(a.j.id), "so it never lands in Unfiled");
+  ok(!("mission" in (rt.engine.get(a.j.id)?.params ?? {})) && !Object.keys(rt.engine.get(a.j.id)?.params ?? {}).some((k) => /mission/i.test(k)), "mission never becomes a workflow param", JSON.stringify(rt.engine.get(a.j.id)?.params));
+  const p = await post({ workflow: wf, text: "Index the catalogue", mission: paused.id });
+  ok(p.status === 200 && p.j.missionLinked === true && store.get(paused.id)!.tasks.includes(p.j.id), "a paused Mission takes a Task too", JSON.stringify(p.j).slice(0, 200));
+
+  // ---- refused before a Task exists ----
+  const before = ids();
+  for (const [why, mission] of [["a missing Mission", "M-99"], ["a done Mission", done.id], ["a malformed id", "../M-01"], ["a number", 7], ["an empty id", ""]] as const) {
+    const r = await post({ workflow: wf, text: "Should not start", mission });
+    ok(r.status === 409 && r.j.code === "mission_unavailable" && r.j.failure?.code === "invalid-input.params" && r.j.failure?.class === "invalid-input", `${why} is refused: 409 mission_unavailable with its typed failure`, JSON.stringify(r.j).slice(0, 300));
+  }
+  ok(JSON.stringify(ids()) === JSON.stringify(before), "no refused start created a Task", JSON.stringify(ids()));
+  ok(store.get(done.id)!.tasks.length === 0, "the done Mission gained nothing");
+  // a phone reads Missions but never writes one: the start is the Mac's (the run routes refuse a phone's write)
+  const ph = await post({ workflow: wf, text: "From the phone", mission: active.id }, "phone");
+  ok(ph.status === 403 && ph.j.code === "desktopOnly" && JSON.stringify(ids()) === JSON.stringify(before) && store.get(active.id)!.tasks.length === 1, "a phone's start on a Mission is refused (403 desktopOnly), no Task, no link", JSON.stringify(ph.j).slice(0, 200));
+  // the next start takes the very next id: the refusals allocated none
+  const n = await post({ workflow: wf, text: "Plain start, no Mission" });
+  ok(n.status === 200 && num(n.j.id) === Math.max(...before.map(num)) + 1, "the refusals allocated no Task id (the next start takes the next id)", `${n.j.id} after ${before.join()}`);
+  ok(!("missionLinked" in n.j) && !("mission" in n.j) && store.list().every((m) => !m.tasks.includes(n.j.id)), "without mission the answer and every Mission are as before");
+
+  // ---- a link that fails keeps the Task ----
+  deleteBeforeLink = true;
+  const gone = store.create({ title: "Deleted meanwhile" });
+  const g = await post({ workflow: wf, text: "Started as the Mission goes", mission: gone.id });
+  deleteBeforeLink = false;
+  ok(g.status === 200 && g.j.missionLinked === false && !!rt.engine.get(g.j.id), "the Mission deleted between check and link: the Task still runs, missionLinked false", JSON.stringify(g.j).slice(0, 200));
+  await until(() => [a.j.id, p.j.id, n.j.id, g.j.id].every((id) => !rt.engine.busy(id)));
+
+  // ---- /api/tasks is the same route ----
+  ok(taskAlias("/api/tasks", true) === "/api/wruns", "POST /api/tasks is served by the same handler (src/tasks-api.ts alias)");
+
+  // ---- staffing: the same confirmation, with or without mission ----
+  const writer = "bundled:workflows/skills/v2/writer.md";
+  const def: any = { id: "draft", name: "Own newsletter", version: 1, roles: [{ id: "writer", label: "Writer", skill: writer, seat: "maker" }, { id: "checker", label: "Checker", skill: writer, seat: "reviewer" }],
+    nodes: [{ id: "make", kind: "agent", label: "Write it", role: "writer", mode: "deliver", args: { format: "document" }, provider: "claude", model: "sonnet-5.5", x: 0, y: 0 },
+      { id: "check", kind: "agent", label: "Check it", role: "checker", mode: "deliver", args: { format: "document" }, provider: "claude", model: "sonnet-5.5", x: 1, y: 0 }, { id: "done", kind: "hook", label: "Done", x: 2, y: 0 }],
+    edges: [{ from: "make", to: "check" }, { from: "check", to: "done" }] };
+  const own = rt.defs.createDrafted("own-newsletter", def, "captain", { schema: 1, source: "firstmate-draft", draft: "d-000000000001", revision: 1, definition: "x" });
+  const crew = new C.CrewStore(dir);
+  const m = (provider: "codex" | "claude", model: string, effort: string | null, skills: any[] = []) => ({ provider, model, effort, skills });
+  crew.write({ schema: 1, members: { maker: m("codex", "gpt-6.1-sol", "high", [pin("plain-writing")]), reviewer: m("claude", "opus-5.5", "high"), coordinator: m("codex", "gpt-6-astra", "medium") }, seats: {}, workflows: {} }, null, { by: "captain", via: "page" });
+  const staffedMission = store.create({ title: "Newsletter" });
+  const plain = await post({ workflow: own.id, text: "this week's issue" });
+  const before2 = ids();
+  const ask = await post({ workflow: own.id, text: "this week's issue", mission: staffedMission.id });
+  ok(ask.status === 409 && ask.j.code === "staffing_confirmation_required" && ask.j.failure?.code === "env.staffing", "with mission, Run first asks for the staffing confirmation", JSON.stringify(ask.j).slice(0, 300));
+  ok(plain.j.code === "staffing_confirmation_required" && ask.j.staffing.hash === plain.j.staffing.hash && JSON.stringify(ask.j.staffing.plan) === JSON.stringify(plain.j.staffing.plan), "it is the very plan the start without mission asks to confirm");
+  ok(JSON.stringify(ids()) === JSON.stringify(before2) && store.get(staffedMission.id)!.tasks.length === 0, "asking allocates no Task and links nothing");
+  const started = await post({ workflow: own.id, text: "this week's issue", mission: staffedMission.id, staffingConfirm: ask.j.staffing.hash, claudeVerification: ask.j.staffing.claudeVerification });
+  ok(started.status === 200 && started.j.missionLinked === true && store.get(staffedMission.id)!.tasks.join() === started.j.id, "confirming starts the Task and links it to the Mission", JSON.stringify(started.j).slice(0, 300));
+  const rec = rt.engine.trusted(started.j.id).entries.find((e: any) => e.record === "crew-resolved")?.data;
+  ok(!!rec && ["make", "check"].every((id) => { const r = ask.j.staffing.plan.find((x: any) => x.node === id), n2 = rec.nodes[id]; return n2.provider === r.provider && n2.model === r.model && n2.effort === r.effort; }), "the Task records exactly the crew confirmed, as any start does", JSON.stringify(rec?.nodes));
+  ok(rt.engine.get(started.j.id)?.params?._ownStaffing === ask.j.staffing.hash, "and carries the confirmed staffing pin");
+  try { rt.engine.cancel(started.j.id, "test", "done"); } catch {}
+} catch (e: any) { ok(false, "mission-start threw", e?.stack ?? String(e)); }
+end();

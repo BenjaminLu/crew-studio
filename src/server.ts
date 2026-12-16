@@ -76,6 +76,7 @@ import { Workflows } from "./workflows";
 import { createImprove } from "./improve";
 import { createChanges } from "./changes";
 import { createMissionRoutes } from "./mission-routes";
+import { MissionStore, missionStart } from "./missions";
 import { createFolderPicker } from "./folder-picker";
 import { createProjectOverview } from "./project-overview";
 import { createPrWatch, FOLLOW_WORKFLOW } from "./pr-watch";
@@ -519,6 +520,8 @@ const gateLogins = () => {
 
 const verifyOnboardingTeam=teamVerifier({dataDir:DATA,agents,select:pick=>nativeSelection({role:'worker',host:null,explicit:true,provider:pick.provider,model:pick.model,effort:pick.effort,configured:{[pick.provider]:{model:pick.model,effort:pick.effort}},fallback:[],known:[pick.provider]})});
 const runtime = createRuntime({prs:()=>prWatch,focus,
+  // a Task started on a Mission (POST /api/wruns with mission) is linked to it in the same request (src/missions.ts)
+  missions:missionStart(new MissionStore(DATA)),
   // what Studio's read tools read that only the server holds (src/observe/registry.ts Sources): each the page's own reads
   observe:{terminals:()=>terminals,doctor:()=>doctorCache.length?doctorCache:doctor(),projects:()=>projectOverview,
     settings:()=>{const c=chatInfo(),k=keyStatus() as any;return {language:null,chat:{provider:c.provider,model:c.model,cli:c.cli},keys:{anthropic:!!k.anthropic,openai:!!k.openai,compatible:!!k.compatBaseUrl&&!!k.compatKey},sharing:focus.on,phoneDrive:remote.allowDrive,lan:{on:!!lan}};},
