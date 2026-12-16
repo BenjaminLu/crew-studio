@@ -4,7 +4,7 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // Mission. The real server on temporary data (tests/missions-fixture.ts: two Tasks, one waiting at a card), PR watch off.
 //   node tests/missions-ui.mjs          (PLAYWRIGHT_MODULE may point at a playwright install)
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,9 +49,13 @@ try {
   const before = await notice(p);
   ok(/^2 Tasks and 1 card waiting on you are in no Mission$/.test(before.trim()) && (await p.locator('[data-unfiled-notice]').getAttribute('href')) === '#/unfiled', 'one line at the top: both Tasks and the card in no Mission (no PR part while none is waiting), linked to #/unfiled', before);
   await full(p); await p.screenshot({ path: join(shots, 'empty-1440-light.png'), fullPage: false });
-  await p.locator('[data-mission-new] input').fill('Payments migration'); await p.keyboard.press('Enter');
+  ok(await p.locator('[data-mission-new] [data-intake-ref]').count() === 1 && /Start from a document/.test(await p.locator('[data-mission-new]').innerText()), 'the new-Mission card starts from a document by default');
+  // "Just a name" keeps the quick create
+  await p.click('[data-mission-quick]'); await p.waitForSelector('[data-mission-name]');
+  ok(await p.waitForFunction(() => document.activeElement?.matches('[data-mission-name]') === true, null, { timeout: 3000 }).then(() => true, () => false), 'Just a name opens the name field, focused');
+  await p.locator('[data-mission-name]').fill('Payments migration'); await p.keyboard.press('Enter');
   await p.waitForSelector('[data-mission-row="M-01"]');
-  ok(/Payments migration/.test(await p.locator('[data-mission-row="M-01"]').innerText()), 'typing a title and Enter adds the row M-01');
+  ok(/Payments migration/.test(await p.locator('[data-mission-row="M-01"]').innerText()), 'Just a name: typing a title and Enter adds the row M-01');
   await p.waitForSelector('[data-missions-nav] [data-mission-nav="M-01"]');
   ok(true, 'the sidebar lists the new Mission');
   ok(await p.locator('[data-mission-add]').count() === 1, 'the sidebar has a + New Mission button');
@@ -244,6 +248,78 @@ try {
     for (const [hash, sel] of [['#/missions', '[data-missions] [role="alert"]'], ['#/mission/M-01', '[data-mission-page] [role="alert"]'], ['#/unfiled', '[data-unfiled] [role="alert"]']]) {
       await o.p.goto(`${base}/${hash}`); ok(await o.p.waitForSelector(sel, { timeout: 8000 }).then(() => true, () => false), `an answer of another shape shows "cannot be read" on ${hash}`); }
     await o.ctx.close(); }
+
+  // ---- a new Mission from a document (docs/superpowers/specs/2026-12-16-mission-from-document-design.md §6) ----
+  { const DOC = ['# Ledger migration', '', '## Goal', 'Run the old and new ledger side by side for a week with no differences.', '', '## Acceptance criteria',
+      '- New path live', '- Reconciliation clean for a week', '- [x] Backfill done', '', 'Runbook: https://example.com/runbook'].join('\n');
+    const o = await open(1440, 'light'), q = o.p;
+    await q.goto(`${base}/#/missions`); await q.waitForSelector('[data-mission-new] [data-intake-ref]');
+    // a field that is no issue, path or link is refused on the page
+    await q.locator('[data-intake-ref]').fill('just some words'); await q.click('[data-intake-read]');
+    await q.waitForSelector('[data-intake-err]');
+    ok(/Paste a GitHub issue or PR/.test(await q.locator('[data-intake-err]').innerText()) && await q.locator('[data-intake-draft]').count() === 0, 'a field that is no issue, path or link says what to paste, and drafts nothing');
+    await q.locator('[data-intake-ref]').fill('');
+    // pasted text → Read → a draft
+    await q.click('[data-intake-paste]'); await q.locator('[data-intake-text]').fill(DOC);
+    await q.click('[data-intake-read]'); await q.waitForSelector('[data-intake-draft]');
+    ok(await q.locator('[data-draft-title]').inputValue() === 'Ledger migration' && /side by side for a week/.test(await q.locator('[data-draft-goal]').inputValue()), 'the draft has the title and the goal from the text');
+    const dones = await q.locator('[data-draft-done-text]').evaluateAll((els) => els.map((e) => e.value));
+    ok(JSON.stringify(dones) === JSON.stringify(['New path live', 'Reconciliation clean for a week', 'Backfill done']) && await q.locator('[data-draft-done="2"] .badge').count() === 1, 'the done items from Acceptance criteria, the ticked one marked done', JSON.stringify(dones));
+    ok(await q.locator('[data-draft-mat]').count() === 1 && /example\.com\/runbook/.test(await q.locator('[data-draft-mat="0"]').innerText()) && /pasted text/.test(await q.locator('[data-draft-from]').innerText()), 'its link is a material; the draft says it came from pasted text');
+    ok(await q.locator('[data-draft-notes]').count() === 0, 'no note when everything was found');
+    // edit: a new title, one done item left out, one added
+    await q.locator('[data-draft-title]').fill('Ledger cutover');
+    await q.uncheck('[data-draft-done-keep="1"]');
+    await q.locator('[data-draft-done-add]').fill('Old path removed'); await q.locator('[data-draft-done-add]').press('Enter');
+    await q.waitForSelector('[data-draft-done="3"]');
+    ok(await q.locator('[data-draft-title]').inputValue() === 'Ledger cutover' && !(await q.locator('[data-draft-done-keep="1"]').isChecked()), 'adding a done item keeps the edits made before it');
+    const sent = q.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/missions');
+    await q.click('[data-draft-create]');
+    const body = JSON.parse((await sent).postData());
+    await q.waitForFunction(() => /^#\/mission\/M-\d+$/.test(location.hash), null, { timeout: 8000 });
+    const nid = decodeURIComponent((await q.evaluate(() => location.hash)).split('/').pop());
+    ok(body.title === 'Ledger cutover' && JSON.stringify(body.done) === JSON.stringify([{ text: 'New path live', checked: false }, { text: 'Backfill done', checked: true }, { text: 'Old path removed', checked: false }]) && body.materials.length === 1 && body.prs.length === 0,
+      'Create sends the edited draft in one write: the left-out item stays out', JSON.stringify(body));
+    await pageReady(q, nid);
+    ok(await q.locator('[data-mission-title]').inputValue() === 'Ledger cutover' && /side by side/.test(await q.locator('[data-mission-goal]').inputValue()), `after Create the new Mission's page opens (${nid}) with its title and goal`);
+    const chipsNow = await q.locator('[data-done-chip]').allInnerTexts();
+    ok(chipsNow.length === 3 && chipsNow.join('|').includes('Backfill done') && !chipsNow.join('|').includes('Reconciliation') && await q.locator('[data-done-chip].on').count() === 1, 'its done items are the kept ones, the ticked one ticked', JSON.stringify(chipsNow));
+    ok(await q.locator('[data-sec="materials"] [data-material]').count() === 1 && /example\.com\/runbook/.test(await q.locator('[data-sec="materials"] [data-material]').innerText()), 'its materials are the draft\'s');
+    // a link Studio does not read: a link material and a note to paste the text; Cancel goes back with the field kept
+    await q.goto(`${base}/#/missions`); await q.waitForSelector('[data-intake-ref]');
+    ok(await q.locator('[data-intake-text]').count() === 0 && await q.locator('[data-intake-ref]').inputValue() === '', 'after Create the card is fresh again');
+    await q.locator('[data-intake-ref]').fill('https://wiki.example.com/display/ENG/Ledger'); await q.locator('[data-intake-ref]').press('Enter');
+    await q.waitForSelector('[data-intake-draft]');
+    ok(await q.locator('[data-note="urlNotRead"]').count() === 1 && await q.locator('[data-draft-mat]').count() === 1 && await q.locator('[data-draft-title]').inputValue() === '', 'a link is not read: one link material, a note to paste the text, no invented title');
+    await q.click('[data-draft-create]'); await q.waitForSelector('[data-intake-draft] [data-intake-err]');
+    ok(/title/i.test(await q.locator('[data-intake-err]').innerText()) && /#\/missions$/.test(q.url()), 'Create without a title says so on the page and creates nothing');
+    await q.click('[data-draft-cancel]'); await q.waitForSelector('[data-intake-ref]');
+    ok(await q.locator('[data-intake-ref]').inputValue() === 'https://wiki.example.com/display/ENG/Ledger', 'Cancel goes back to the field, still holding the link');
+    // Finder (stubbed: a real dialog would open on this Mac): a folder is refused, a file is read at once
+    const docDir = join(seed.data, 'intake-docs'); mkdirSync(docDir, { recursive: true });
+    writeFileSync(join(docDir, 'search.md'), '# Search v2\n\nShip the new ranking.\n\n- [ ] p95 under 200 ms\n');
+    await q.route(/\/api\/missions$/, async (route) => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, pathPicker: true } }); });
+    let picks = 0;
+    await q.route('**/api/missions/pick-paths', (route) => { picks++; return route.fulfill({ json: picks === 1 ? { paths: [{ path: docDir, folder: true }] } : { paths: [{ path: join(docDir, 'search.md'), folder: false }] } }); });
+    await q.reload(); await q.waitForSelector('[data-intake-pick]');
+    await q.click('[data-intake-pick]'); await q.waitForSelector('[data-intake-err]');
+    ok(/folder/i.test(await q.locator('[data-intake-err]').innerText()) && await q.locator('[data-intake-draft]').count() === 0, 'Finder: a folder is refused with "choose one file"');
+    await q.click('[data-intake-pick]'); await q.waitForSelector('[data-intake-draft]');
+    ok(await q.locator('[data-draft-title]').inputValue() === 'Search v2' && /search\.md/.test(await q.locator('[data-draft-from]').innerText()) && /search\.md/.test(await q.locator('[data-draft-mat="0"]').innerText()), 'Finder: a chosen file is read at once; it is the first material');
+    await q.click('[data-draft-cancel]'); await q.unroute('**/api/missions/pick-paths'); await q.unroute(/\/api\/missions$/);
+    await q.screenshot({ path: join(shots, 'intake-1440-light.png') });
+    await o.ctx.close();
+    // the draft at phone width, both themes, and in 繁體中文: no sideways scroll
+    for (const [width, theme, lang] of [[390, 'light', 'en'], [390, 'dark', 'zh-TW']]) {
+      const w = await open(width, theme, lang); await w.p.goto(`${base}/#/missions`); await w.p.waitForSelector('[data-intake-ref]');
+      if (lang === 'zh-TW') ok(/從文件開始/.test(await w.p.locator('[data-mission-new]').innerText()) && /只取個名字/.test(await w.p.locator('[data-mission-quick]').innerText()), 'zh-TW: 從文件開始, with 只取個名字 beside it');
+      await w.p.click('[data-intake-paste]'); await w.p.locator('[data-intake-text]').fill(DOC + '\n\nSee https://example.com/a-very-long-path/that/keeps/going/and/going/without/any/break/at/all/' + 'x'.repeat(80));
+      await w.p.click('[data-intake-read]'); await w.p.waitForSelector('[data-intake-draft]'); await w.p.waitForTimeout(200);
+      ok(await w.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll on the draft at ${width} ${theme} ${lang}`);
+      await w.p.locator('[data-intake-draft]').screenshot({ path: join(shots, `intake-draft-${width}-${theme}-${lang}.png`) });
+      await w.ctx.close();
+    }
+  }
 
   // ---- a fresh Studio (no Firstmate yet): the first-run welcome greets / on Missions, once, and stays on the Board ----
   { const tmp = mkdtempSync(join(tmpdir(), 'crew-missions-welcome-')), home = join(tmp, 'home'), port2 = await freePort(), base2 = `http://127.0.0.1:${port2}`;

@@ -1,5 +1,6 @@
 // Missions (phase 1): a goal the captain is driving, with the Tasks, PRs, materials and asks that serve it. Studio opens here.
-//   #/missions         the overview: one row per Mission, done ones folded; the Unfiled notice; the new-Mission form
+//   #/missions         the overview: one row per Mission, done ones folded; the Unfiled notice; the new-Mission card (from a
+//                      document by default: read, edit the draft, create; or just a name)
 //   #/mission/<id>     one Mission: title, status and done chips; Waiting on you first; Running (Tasks, PRs with their
 //                      stage, what each waits on, its environments, a service a release may have missed); Materials; Asks
 //   #/unfiled          the work no active or paused Mission claims, each with an "Add to Mission" picker
@@ -10,7 +11,8 @@
 // open, at most once a second. Loaded after projects.js, before backbone.js.
 (() => {
 const MS = { list: null, listErr: null, pages: new Map(), unfiled: null, unfiledErr: null, at: 0, timer: null, busy: false, again: false,
-  draft: "", focusNew: false, newErr: null, open: new Map(), seen: new Set(), errs: new Map(), me: null, finishing: new Set(), picking: null, deleting: null };
+  draft: "", focusNew: false, newErr: null, open: new Map(), seen: new Set(), errs: new Map(), me: null, finishing: new Set(), picking: null, deleting: null,
+  intake: { ref: "", text: "", pasting: false, busy: null, err: null, draft: null, quick: false } };
 const STAGES = ["review", "fix", "merge", "rolling", "live"];
 const STAGE_WORD = { review: ["In review", "審查中"], fix: ["Needs a fix", "待修正"], merge: ["Ready to merge", "可合併"], rolling: ["Rolling out", "部署中"],
   live: ["Live", "已上線"], closed: ["Closed", "已關閉"], unknown: ["Stage unknown", "階段未知"] };
@@ -115,23 +117,146 @@ function unfiledNotice() {
   return h("a", { class: "ms-unfiled", href: "#/unfiled", "data-unfiled-notice": "1", "data-unfiled-prs": String(prs), "data-unfiled-tasks": String(tasks), "data-unfiled-cards": String(cards) },
     icon(prs ? "pr" : "inbox", "ic sm"), h("span", {}, T(enLine, `${tw.join("、")}${/[A-Za-z0-9]$/.test(tw.at(-1)) ? " " : ""}沒有歸到任何任務目標`)), icon("chev", "ic sm"));
 }
-function newForm(first) {
-  if (ro()) return first ? h("div", { class: "card ms-first" }, h("span", { class: "ms-first-ic" }, icon("flag")), h("h2", {}, T("No Mission yet", "還沒有任務目標")), roNote()) : null;
-  const input = h("input", { class: "input", id: "ms-new-title", type: "text", name: "title", maxlength: 120, autocomplete: "off", value: MS.draft,
-    placeholder: first ? T("e.g. Payments migration", "例如：付款系統遷移") : T("Name a new Mission", "替新任務目標命名"), "aria-label": T("Mission title", "任務目標名稱"),
-    oninput: (e) => { MS.draft = e.target.value; } });
-  if (MS.focusNew) { MS.focusNew = false; refocus("[data-mission-new] input"); }
-  const form = h("form", { class: "ms-newform", "data-mission-new": "1", onsubmit: async (e) => {
+// ---------- a new Mission: from a document by default, or just a name ----------
+// The captain gives a GitHub issue or PR, a path (or Finder), pasted text or a link; Studio reads it and answers a draft
+// (POST /api/missions/intake, which creates nothing). Every field of the draft is the captain's to change, any item can be
+// left out, and Create sends it all in one write (POST /api/missions). Every edit is kept in MS.intake as it is typed, so a
+// redraw never loses it. "Just a name" is the quick form as before.
+const IN = () => MS.intake;
+const GH_REF = /^[\w.-]+\/[\w.-]+#\d+$/, GH_URL = /^https?:\/\/(?:www\.)?github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull)\/\d+/i;
+/** what the field holds, as the intake route's source; null when it is none of them */
+function sourceOf(v) {
+  v = v.trim(); if (!v) return null;
+  if (GH_REF.test(v) || GH_URL.test(v)) return { kind: "github", ref: v };
+  if ((v.startsWith("/") && !v.startsWith("//")) || v.startsWith("~/")) return { kind: "file", path: v };
+  if (isUrl(v)) return { kind: "url", url: v };
+  return null;
+}
+const inErr = (en, tw) => { IN().err = T(en, tw); IN().busy = null; release(); own(); };
+async function readSource(src) {
+  const st = IN(); if (st.busy) return;
+  st.busy = "read"; st.err = null; release(); own();
+  try {
+    const r = await fetch("/api/missions/intake", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ source: src }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.error) throw new Error(T(j.error || `HTTP ${r.status}`, j.tw || j.error || `HTTP ${r.status}`));
+    const d = Array.isArray(j.done) && Array.isArray(j.materials) ? j : null; if (!d) throw new Error(T("Studio answered something unexpected.", "Studio 的回覆不對。"));
+    st.draft = { from: j.from || { kind: src.kind, label: "" }, title: String(d.title || ""), goal: String(d.goal || ""), prs: Array.isArray(d.prs) ? d.prs : [],
+      done: d.done.map((x) => ({ text: String(x.text || ""), checked: x.checked === true, keep: true })),
+      materials: d.materials.map((x) => ({ kind: x.kind, ref: x.ref, title: x.title || x.ref, keep: true })),
+      notes: Array.isArray(d.notes) ? d.notes : [], add: "" };
+    st.busy = null; own(); refocus("[data-draft-title]");
+  } catch (e) { st.busy = null; st.err = e.message; own(); refocus("[data-intake-ref]"); }
+}
+function readNow() {
+  const st = IN();
+  if (st.pasting && st.text.trim()) return readSource({ kind: "text", text: st.text });
+  const src = sourceOf(st.ref);
+  if (!src) return st.ref.trim() || !st.pasting ? inErr("Paste a GitHub issue or PR (owner/repo#12 or its link), a path (/… or ~/…) or a link, or paste the text.", "貼上 GitHub issue 或 PR（owner/repo#12 或它的連結）、路徑（/… 或 ~/…）或連結，或直接貼上文字。")
+    : inErr("Paste the text first.", "請先貼上文字。");
+  readSource(src);
+}
+/** Finder: the first thing chosen, which must be a file; it is read at once */
+async function pickDoc() {
+  const st = IN(); if (st.busy || MS.picking) return;
+  st.busy = "pick"; st.err = null; own();
+  try {
+    const r = await fetch("/api/missions/pick-paths", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.error) throw new Error(T(j.error || `HTTP ${r.status}`, j.tw || j.error || `HTTP ${r.status}`));
+    st.busy = null;
+    if (j.cancelled || !Array.isArray(j.paths) || !j.paths.length) return own();
+    const f = j.paths.find((x) => !x.folder);
+    if (!f) return inErr("That is a folder. Choose one file.", "這是資料夾，請選一個檔案。");
+    st.ref = f.path; st.pasting = false; readSource({ kind: "file", path: f.path });
+  } catch (e) { st.busy = null; st.err = e.message; own(); }
+}
+async function createDraft() {
+  const st = IN(), d = st.draft; if (!d || st.busy) return;
+  const title = d.title.trim();
+  if (!title) { st.err = T("Give the Mission a title.", "替任務目標取個名字。"); release(); own(); refocus("[data-draft-title]"); return; }
+  const mats = d.materials.filter((x) => x.keep);
+  // a PR is linked only while its material is kept
+  const prs = d.prs.filter((p) => mats.some((x) => x.kind === "pr" && x.ref === p));
+  st.busy = "create"; st.err = null; release(); own();
+  try {
+    const m = await postJ("/api/missions", { title, goal: d.goal.trim(), done: d.done.filter((x) => x.keep && x.text.trim()).map((x) => ({ text: x.text.trim(), checked: x.checked })),
+      materials: mats.map((x) => ({ kind: x.kind, ref: x.ref, title: x.title })), prs });
+    MS.intake = freshIntake(); await loadList(); location.hash = `#/mission/${enc(m.id)}`;
+  } catch (e) { st.busy = null; st.err = e.message; own(); }
+}
+const freshIntake = () => ({ ref: "", text: "", pasting: false, busy: null, err: null, draft: null, quick: false });
+const fromWord = (f) => (f.kind === "text" ? T("pasted text", "貼上的文字") : f.label);
+
+function intakeForm() {
+  const st = IN();
+  const ref = h("input", { class: "input", type: "text", autocomplete: "off", spellcheck: "false", "data-intake-ref": "1", value: st.ref, maxlength: 2000,
+    placeholder: T("Paste a GitHub issue or PR, a file path or a link", "貼上 GitHub issue/PR、檔案路徑或網址"), "aria-label": T("Document", "文件"),
+    oninput: (e) => { st.ref = e.target.value; } });
+  const pick = MS.list?.pathPicker ? h("button", { class: "btn", type: "button", "data-intake-pick": "1", disabled: !!st.busy, onclick: pickDoc },
+    icon("folder", "ic sm"), st.busy === "pick" ? T("Choosing…", "選擇中…") : T("Finder", "Finder 選")) : null;
+  const text = st.pasting ? h("textarea", { class: "input ms-intake-text", rows: 6, "data-intake-text": "1", "aria-label": T("Pasted text", "貼上的文字"),
+    placeholder: T("Paste the page's text here (a Confluence page, a PRD, notes)", "把頁面的文字貼在這裡（Confluence 頁面、PRD、筆記）"), oninput: (e) => { st.text = e.target.value; } }, st.text) : null;
+  if (text) text.value = st.text;
+  const form = h("form", { class: "ms-intake", "data-intake-form": "1", onsubmit: (e) => { e.preventDefault(); readNow(); } },
+    h("div", { class: "ms-intake-row" }, ref, pick),
+    text,
+    h("div", { class: "ms-intake-row ms-intake-foot" },
+      h("button", { class: "btn ghost sm", type: "button", "data-intake-paste": "1", "aria-expanded": String(st.pasting),
+        onclick: () => { st.pasting = !st.pasting; release(); own(); if (st.pasting) refocus("[data-intake-text]"); } }, st.pasting ? T("Hide the text box", "收起文字框") : T("or paste text…", "或 貼上文字…")),
+      h("span", { class: "x-grow" }),
+      h("button", { class: "btn primary", type: "submit", "data-intake-read": "1", disabled: !!st.busy }, icon("doc", "ic sm"), st.busy === "read" ? T("Reading…", "讀取中…") : T("Read", "讀取"))));
+  return [form, st.err ? h("div", { class: "err", role: "alert", "data-intake-err": "1" }, st.err) : null,
+    h("button", { class: "ms-quick-link", type: "button", "data-mission-quick": "1", onclick: () => { st.quick = true; st.err = null; release(); own(); refocus("[data-mission-name]"); } }, T("Just a name →", "只取個名字 →"))];
+}
+function quickForm() {
+  const input = h("input", { class: "input", id: "ms-new-title", type: "text", name: "title", maxlength: 120, autocomplete: "off", value: MS.draft, "data-mission-name": "1",
+    placeholder: T("e.g. Payments migration", "例如：付款系統遷移"), "aria-label": T("Mission title", "任務目標名稱"), oninput: (e) => { MS.draft = e.target.value; } });
+  const form = h("form", { class: "ms-newform", "data-mission-quick-form": "1", onsubmit: async (e) => {
     e.preventDefault(); const title = MS.draft.trim(); if (!title) return;
     try { await postJ("/api/missions", { title }); MS.draft = ""; MS.newErr = null; release(); await after(null); }
-    catch (err) { MS.newErr = err.message; release(); own(); refocus("[data-mission-new] input"); }
+    catch (err) { MS.newErr = err.message; release(); own(); refocus("[data-mission-name]"); }
   } }, input, h("button", { class: "btn primary", type: "submit" }, icon("plus", "ic sm"), T("Start", "開始")));
-  const err = MS.newErr ? h("div", { class: "err", role: "alert" }, MS.newErr) : null;
-  if (first) return h("div", { class: "card ms-first" }, h("span", { class: "ms-first-ic" }, icon("flag")),
+  return [form, MS.newErr ? h("div", { class: "err", role: "alert" }, MS.newErr) : null,
+    h("button", { class: "ms-quick-link", type: "button", "data-intake-back": "1", onclick: () => { IN().quick = false; MS.newErr = null; release(); own(); refocus("[data-intake-ref]"); } }, T("← Start from a document", "← 從文件開始"))];
+}
+function draftView() {
+  const st = IN(), d = st.draft, busy = !!st.busy;
+  const keep = (x, attr, i, label) => h("input", { type: "checkbox", [attr]: String(i), checked: x.keep, "aria-label": label, onchange: (e) => { x.keep = e.target.checked; e.target.closest(".ms-dr-item")?.classList.toggle("off", !x.keep); } });
+  const doneRows = d.done.map((x, i) => h("div", { class: `ms-dr-item${x.keep ? "" : " off"}`, "data-draft-done": String(i) },
+    keep(x, "data-draft-done-keep", i, T("Keep this done item", "保留這條完成條件")),
+    h("input", { class: "input", type: "text", maxlength: 200, value: x.text, "data-draft-done-text": String(i), "aria-label": T("Done item", "完成條件"), oninput: (e) => { x.text = e.target.value; } }),
+    x.checked ? h("span", { class: "badge ok", title: T("Ticked in the document", "文件裡已打勾") }, T("done", "已完成")) : null));
+  const addDone = h("input", { class: "input", type: "text", maxlength: 200, autocomplete: "off", value: d.add, "data-draft-done-add": "1", placeholder: T("+ Done when…", "+ 完成條件…"), "aria-label": T("Add a done item", "加一個完成條件"),
+    oninput: (e) => { d.add = e.target.value; },
+    onkeydown: (e) => { if (e.key !== "Enter") return; e.preventDefault(); const v = d.add.trim(); if (!v) return; d.done.push({ text: v, checked: false, keep: true }); d.add = ""; own(); refocus("[data-draft-done-add]"); } });
+  const matRows = d.materials.map((x, i) => h("label", { class: `ms-dr-item ms-dr-mat${x.keep ? "" : " off"}`, "data-draft-mat": String(i) },
+    keep(x, "data-draft-mat-keep", i, T("Keep this material", "保留這份資料")), icon(MAT_ICON[x.kind] || "doc", "ic sm"),
+    h("span", { class: "ms-dr-mat-t" }, x.title), x.title !== x.ref ? h("code", { class: "ms-id" }, x.ref) : null));
+  const sec = (label, ...kids) => h("div", { class: "ms-dr-sec" }, h("span", { class: "ms-dr-h" }, label), h("div", { class: "ms-dr-body" }, ...kids));
+  return h("div", { class: "ms-draft", "data-intake-draft": "1" },
+    h("div", { class: "ms-dr-head" }, h("b", {}, T("Draft", "草稿")), h("span", { class: "faint" }, " · ", T("from ", "來自 "), h("span", { "data-draft-from": "1" }, fromWord(d.from)))),
+    sec(T("Title", "標題"), h("input", { class: "input", type: "text", maxlength: 120, value: d.title, "data-draft-title": "1", "aria-label": T("Mission title", "任務目標名稱"), oninput: (e) => { d.title = e.target.value; } })),
+    sec(T("Goal", "目標"), (() => { const t = h("textarea", { class: "input", rows: 2, maxlength: 400, "data-draft-goal": "1", "aria-label": T("Goal", "目標"), placeholder: T("What does done look like?", "做到什麼程度算完成？"), oninput: (e) => { d.goal = e.target.value; } }); t.value = d.goal; return t; })()),
+    sec(T("Done when", "完成條件"), ...doneRows, addDone),
+    d.materials.length ? sec(T("Materials", "資料"), ...matRows) : null,
+    d.notes.length ? h("ul", { class: "ms-dr-notes", "data-draft-notes": "1" }, d.notes.map((n) => h("li", { "data-note": n.code || "" }, icon("alert", "ic sm"), h("span", {}, T(n.en || "", n.tw || n.en || ""))))) : null,
+    st.err ? h("div", { class: "err", role: "alert", "data-intake-err": "1" }, st.err) : null,
+    h("div", { class: "ms-dr-acts" },
+      h("button", { class: "btn ghost", type: "button", "data-draft-cancel": "1", disabled: busy, onclick: () => { MS.intake = { ...freshIntake(), ref: st.ref }; release(); own(); refocus("[data-intake-ref]"); } }, T("Cancel", "取消")),
+      h("button", { class: "btn primary", type: "button", "data-draft-create": "1", disabled: busy, onclick: createDraft }, icon("flag", "ic sm"), st.busy === "create" ? T("Creating…", "建立中…") : T("Create Mission", "建立任務目標"))));
+}
+function newForm(first) {
+  if (ro()) return first ? h("div", { class: "card ms-first" }, h("span", { class: "ms-first-ic" }, icon("flag")), h("h2", {}, T("No Mission yet", "還沒有任務目標")), roNote()) : null;
+  const st = IN();
+  if (MS.focusNew) { MS.focusNew = false; refocus("[data-mission-new] input"); }
+  const body = st.draft ? draftView() : st.quick ? quickForm() : intakeForm();
+  const lead = st.draft ? null : st.quick ? T("Name a new Mission", "替新任務目標命名") : T("Start from a document", "從文件開始");
+  if (first && !st.draft) return h("div", { class: "card ms-first", "data-mission-new": "1" }, h("span", { class: "ms-first-ic" }, icon("flag")),
     h("h2", {}, T("Start your first Mission", "開始你的第一個任務目標")),
-    h("p", { class: "faint" }, T("A Mission is a goal you are driving. Studio keeps its Tasks, PRs and notes together, and shows what waits on you first.", "任務目標是你正在推動的一件事。Studio 把它的任務、PR 和資料放在一起，先告訴你哪些在等你。")),
-    form, err);
-  return h("div", { class: "ms-card ms-new" }, h("b", {}, T("New Mission", "新任務目標")), form, err);
+    h("p", { class: "faint" }, T("A Mission is a goal you are driving. Start it from the issue, PRD or notes that describe it: Studio drafts the title, goal and done items for you to check.", "任務目標是你正在推動的一件事。從描述它的 issue、PRD 或筆記開始：Studio 先起草標題、目標和完成條件，給你確認。")),
+    h("div", { class: "ms-first-body" }, lead ? h("b", {}, lead) : null, body));
+  return h("div", { class: `ms-card ms-new${st.draft ? " drafting" : ""}`, "data-mission-new": "1" }, h("b", {}, T("New Mission", "新任務目標")), lead && !first ? h("span", { class: "faint ms-new-lead" }, lead) : null, body);
 }
 function pips(m) {
   const d = m.done || { checked: 0, total: 0 };
