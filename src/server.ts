@@ -79,6 +79,7 @@ import { createMissionRoutes } from "./mission-routes";
 import { artifactDocument } from "./mission-rooms";
 import { MissionStore, missionStart } from "./missions";
 import { createFolderPicker } from "./folder-picker";
+import { missionPort } from "./terminal-missions";
 import { createProjectOverview } from "./project-overview";
 import { createPrWatch, FOLLOW_WORKFLOW } from "./pr-watch";
 import { modelJudge } from "./pr-watch-missed";
@@ -686,6 +687,10 @@ const missionRoutes = createMissionRoutes({ dataDir: DATA, session: SESSION, pic
   prRows: () => { try { const v: any = prWatch.view(); if (v.enabled === false) return null;
     return [...(v.rows ?? []).map((r: any) => ({ id: r.id, open: true, merged: false, next: r.next?.kind ?? null, envs: r.envs ?? [], title: r.title, url: r.url, repo: r.repo, number: r.number, view: r })),
       ...(v.merged ?? []).map((r: any) => ({ id: r.id, open: false, merged: true, live: r.ship?.live === true || r.tab === "live", next: null, envs: r.envs ?? [], title: r.title, url: r.url, repo: r.repo, number: r.number, view: r }))]; } catch { return null; } } });
+// a terminal belongs to a Mission and runs in a folder that Mission knows (src/terminal-missions.ts): its folder materials and
+// the checkouts of its PRs' repositories; the launcher's Finder pick shares the one dialog slot
+terminals.o.missions = missionPort({ store: missionRoutes.store, home: homedir(), picker: folderPicker,
+  projects: () => new Projects(DATA).list().filter((p) => p.enabled !== false && typeof p.path === "string" && p.path).map((p) => ({ id: p.id, name: p.name || p.id, path: p.path as string, base: p.base, repo: p.github?.repository ?? null })) });
 /** The only reads that answer without Studio's session: the launch challenge (its proof needs the token anyway). */
 const PUBLIC_READS = new Set(["/api/instance", "/api/session"]);
 async function handle(req: Request, via: "loopback" | "lan"): Promise<Response> {

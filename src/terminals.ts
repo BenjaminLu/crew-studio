@@ -41,6 +41,8 @@ function spansSecret(a: string, b: string, cut: boolean): boolean {
 }
 import { readScreen, SCREEN_INPUT_MAX } from "./terminal-screen";
 import { rowBreaks } from "./terminal-rows";
+import { realOf, type MissionInfo, type MissionPort } from "./terminal-missions";
+import { FolderPickerError } from "./folder-picker";
 /** A line as text only: no C0 or C1 control (a tab stays) and no bidi control, which could show it in another order. */
 const plainText = (l: string) => l.replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
 
@@ -59,7 +61,10 @@ export type TermProject = { id: string; name: string; path: string; base?: strin
 export type TermGit = { branch: string | null; head: string; commits: number | null; base: string | null };
 /** Send for review (docs/units/branch-intake.md): what the terminal hands to code-firstmate's "From existing branch". */
 export type ReviewRequest = { terminal: string; project: string; commit: string; branch: string | null; label: string; command: string; by: string };
-export type TermView = { id: string; project: TermProject; preset: string | null; kind: AgentKind; label: string; command: string; by: string;
+/** A terminal's Mission (an id) and the folder it runs in (cwd): a Mission's folder or repository checkout, or, for a terminal
+ *  started before terminals had Missions, its project's folder. `project` is the registered project at that folder (Send for
+ *  review needs one), else a stand-in named after the folder (id ""). */
+export type TermView = { id: string; mission: string | null; cwd: string; project: TermProject; preset: string | null; kind: AgentKind; label: string; command: string; by: string;
   startedAt: string; endedAt: string | null; exitCode: number | null; signal: string | null; state: TermState; reason: StateReason; ask: string | null;
   cols: number; rows: number; running: boolean; git: { start: TermGit | null; end: TermGit | null }; review: { run: string; at: string } | null; transcriptTruncated: boolean;
   /** listed from its record after Studio restarted (it ended before, or Studio stopped it); `stopped`: Studio stopped it */
@@ -225,12 +230,16 @@ type Term = TermView & { proc: any; ring: Ring; tail: string; rawTail: string; l
   line: string; lineAt: { state: TermState; reason: StateReason } | null; inputs: string[];
   /** the transcript's file name in the record: kept for a terminal listed after a restart (it writes no more to it) */
   transcriptName: string | null; reviewing?: boolean };
-export type CreateSpec = { project: string; preset?: string | null; command?: string | null; args?: string[]; cols?: number; rows?: number };
+/** A launch: `mission` and `cwd` (a folder that Mission knows); `from` (a terminal: its Mission and folder, for a new tab or a
+ *  split); or the older `project` (its folder, no Mission), still taken from an older page or a script. */
+export type CreateSpec = { mission?: string; cwd?: string; from?: string; project?: string; preset?: string | null; command?: string | null; args?: string[]; cols?: number; rows?: number };
 export class TermError extends Error { constructor(readonly status: number, message: string, readonly code: string) { super(message); } }
 
 export type TerminalsOpts = {
   dataDir: string;
   projects: () => TermProject[];
+  /** the Missions a terminal belongs to and the folders each knows (src/terminal-missions.ts); absent: no Mission launch */
+  missions?: MissionPort;
   /** CREW_TERMINAL_TRANSCRIPTS=0 turns transcripts off (the record still keeps who, what, when and the exit) */
   transcripts?: boolean;
   /** Studio's own secret values that must never reach a child under any name (its session token, its ledger key). */
@@ -260,11 +269,11 @@ export function gitFacts(path: string, base?: string | null): TermGit | null {
  * (no change, staged, unstaged or untracked) with no commits beyond a base that resolves. Whenever git cannot show it (the
  * tree unreadable, a base that does not resolve, so the count is unknown) there may be work: the shell stays.
  */
-function nothingToReview(t: { project: TermProject; git: { end: TermGit | null } }): boolean {
-  const inside = git(t.project.path, ["rev-parse", "--is-inside-work-tree"]);
+function nothingToReview(t: { cwd: string; git: { end: TermGit | null } }): boolean {
+  const inside = git(t.cwd, ["rev-parse", "--is-inside-work-tree"]);
   if (!inside.ok || inside.out !== "true") return true;
   // the tree is read even without a HEAD (a repository with no commit yet): a new file there is work
-  const st = git(t.project.path, ["status", "--porcelain"]); if (!st.ok || st.out.trim()) return false;
+  const st = git(t.cwd, ["status", "--porcelain"]); if (!st.ok || st.out.trim()) return false;
   const g = t.git.end; if (!g) return true; // a clean repository with no commit yet
   return g.commits === 0;
 }
@@ -297,8 +306,8 @@ export class Terminals {
     return [...found, { id: "shell", label: "Shell", bin: this.shell(), kind: "shell" as AgentKind, path: this.shell() }];
   }
   view(t: Term, _desktop = true): TermView {
-    const { id, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, state, reason, ask, cols, rows, running, transcriptTruncated, git, review, restored, stopped } = t;
-    return { id, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, state, reason, ask, cols, rows, running, transcriptTruncated, git, review, restored, stopped };
+    const { id, mission, cwd, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, state, reason, ask, cols, rows, running, transcriptTruncated, git, review, restored, stopped } = t;
+    return { id, mission, cwd, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, state, reason, ask, cols, rows, running, transcriptTruncated, git, review, restored, stopped };
   }
   list(desktop = true): TermView[] { return [...this.terms.values()].sort((a, b) => a.startedAt.localeCompare(b.startedAt)).map((t) => this.view(t, desktop)); }
   get(id: string) { return this.terms.get(id) ?? null; }
@@ -337,13 +346,71 @@ export class Terminals {
     return lines.map(plainText).filter((l) => l.trim()).slice(-Math.max(1, Math.min(200, n))).map((l) => l.slice(0, 400));
   }
   projects(): TermProject[] { return this.o.projects().map((p) => ({ id: p.id, name: p.name, path: p.path, base: p.base })); }
+  /** The Missions, each with the folders it knows (none: no Missions here). */
+  missions(): MissionInfo[] { try { return this.o.missions?.list() ?? []; } catch { return []; } }
+  /** A Mission that takes new terminals: it exists and is not done. */
+  private usableMission(id: unknown): MissionInfo {
+    if (typeof id !== "string" || !MISSION_ID.test(id)) throw new TermError(400, "mission: a Mission id (M-01)", "mission");
+    if (!this.o.missions) throw new TermError(501, "Missions are not available here", "mission");
+    const m = this.missions().find((x) => x.id === id);
+    if (!m) throw new TermError(404, `no such Mission: ${id}`, "mission");
+    if (m.status === "done") throw new TermError(409, `${id} is done: reopen it to start or file terminals there`, "missionDone");
+    return m;
+  }
+  /** The project registered at a folder (Send for review needs one), else a stand-in named after the folder. */
+  private projectAt(cwd: string): TermProject {
+    const real = realOf(cwd), p = real ? this.o.projects().find((x) => realOf(x.path) === real) : null;
+    return p ? { id: p.id, name: p.name, path: p.path, base: p.base } : { id: "", name: cwd.replace(/\/+$/, "").split("/").pop() || cwd, path: cwd };
+  }
+  /**
+   * Where a launch runs, and for which Mission:
+   *   {mission, cwd}  the folder must be one the Mission knows (its folder materials, its PRs' repository checkouts, a folder
+   *                   picked in Finder for it, which became a material): compared by real path, so a link cannot slip in;
+   *   {from}          another terminal's Mission and folder (a new tab, a split);
+   *   {project}       the older launch: the project's folder, no Mission.
+   */
+  private place(spec: CreateSpec): { project: TermProject; cwd: string; mission: string | null } {
+    if (spec.from !== undefined) {
+      const src = typeof spec.from === "string" ? this.terms.get(spec.from) : null; if (!src) throw new TermError(404, "from: no such terminal", "from");
+      return { project: src.project, cwd: src.cwd, mission: src.mission };
+    }
+    if (spec.mission !== undefined || spec.cwd !== undefined) {
+      const m = this.usableMission(spec.mission), c = spec.cwd;
+      if (typeof c !== "string" || !c.trim() || c.length > 4096 || c.includes("\0")) throw new TermError(400, "cwd: the folder to run in", "cwd");
+      const real = realOf(c.trim());
+      const hit = real ? m.folders.find((f) => realOf(f.path) === real) : null;
+      if (!hit) throw new TermError(403, `${c} is not a folder of ${m.id}: add it to the Mission's materials, or choose it in Finder from the launcher`, "folderNotInMission");
+      return { project: this.projectAt(hit.path), cwd: hit.path, mission: m.id };
+    }
+    const project = this.o.projects().find((p) => p.id === spec?.project);
+    if (!project) throw new TermError(404, "choose a Mission and a folder (or a registered, enabled project)", "project");
+    return { project, cwd: project.path, mission: null };
+  }
+  /** File a terminal under a Mission (an active or paused one), or take it out (null): Unfiled. Its record keeps it. */
+  setMission(id: string, mission: unknown): TermView {
+    const t = this.need(id);
+    t.mission = mission === null ? null : this.usableMission(mission).id;
+    if (t.spec) t.spec = again(t.spec, t, t.spec.cols ?? t.cols, t.spec.rows ?? t.rows);
+    this.saveMeta(t); this.changed(); return this.view(t, true);
+  }
+  /** The launcher's "Choose folder…": Finder (one dialog at a time, shared with the other pickers); the folders picked join
+   *  the Mission's materials, so a launch there is one of its folders. Files picked are left out. */
+  async pickFolder(mission: unknown, signal?: AbortSignal): Promise<{ cancelled: true } | { folders: string[]; mission: MissionInfo }> {
+    const m = this.usableMission(mission), pk = this.o.missions?.picker;
+    if (!pk?.supported) throw new TermError(501, "Choosing a folder is available on macOS only: add the folder to the Mission's materials", "unsupported");
+    let r; try { r = await pk.pickMany(signal); } catch (e: any) { if (e instanceof FolderPickerError) throw new TermError(e.status, e.message, e.code); throw e; }
+    if ("cancelled" in r) return { cancelled: true };
+    const folders = r.paths.filter((x) => x.folder).map((x) => x.path);
+    if (!folders.length) throw new TermError(400, "choose a folder (a file is not a place to run in)", "notFolder");
+    let after: MissionInfo; try { after = this.o.missions!.addFolders(m.id, folders); } catch (e: any) { throw new TermError(409, String(e?.message ?? e), "mission"); }
+    this.changed(); return { folders, mission: after };
+  }
   private changed() { try { this.o.changed?.(this.list(false)); } catch {} }
 
   async create(spec: CreateSpec, by = "desktop"): Promise<TermView> {
     if ([...this.terms.values()].filter((t) => t.running).length >= this.max) throw new TermError(429, `at most ${this.max} terminals run at once: stop one first`, "tooMany");
-    const project = this.o.projects().find((p) => p.id === spec?.project);
-    if (!project) throw new TermError(404, "choose a registered, enabled project", "project");
-    try { if (!statSync(project.path).isDirectory()) throw 0; } catch { throw new TermError(409, `the project's folder is missing: ${project.path}`, "folder"); }
+    const { project, cwd, mission } = this.place(spec ?? ({} as CreateSpec));
+    try { if (!statSync(cwd).isDirectory()) throw 0; } catch { throw new TermError(409, `the folder is missing: ${cwd}`, "folder"); }
     const cols = Math.max(20, Math.min(500, Math.floor(Number(spec.cols) || 100))), rows = Math.max(5, Math.min(200, Math.floor(Number(spec.rows) || 30)));
     let argv: string[], kind: AgentKind, label: string, preset: string | null = null;
     const args = spec.args ?? [];
@@ -364,19 +431,19 @@ export class Terminals {
     const id = `T-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
     const command = spec.preset ? [preset === "shell" ? this.shell() : PRESETS.find((p) => p.id === preset)!.bin, ...argv.slice(1)].join(" ") : String(spec.command).trim();
     const shown = new LinkRedactor().whole(command);
-    const t: Term = { id, project, preset, kind, label, command: shown, by, startedAt: new Date().toISOString(), endedAt: null, exitCode: null, signal: null,
-      state: "working", reason: "starting", ask: null, cols, rows, running: true, transcriptTruncated: false, restored: false, stopped: null, git: { start: gitFacts(project.path, project.base), end: null }, review: null, line: "", lineAt: null, inputs: [],
+    const t: Term = { id, mission, cwd, project, preset, kind, label, command: shown, by, startedAt: new Date().toISOString(), endedAt: null, exitCode: null, signal: null,
+      state: "working", reason: "starting", ask: null, cols, rows, running: true, transcriptTruncated: false, restored: false, stopped: null, git: { start: gitFacts(cwd, project.base), end: null }, review: null, line: "", lineAt: null, inputs: [],
       proc: null, ring: new Ring(this.cap), tail: "", rawTail: "", lastChunk: "", lastOutAt: Date.now(), sawOutput: false, subs: new Set(),
-      decoder: new TextDecoder(), redactor: new SecretWindow(false), tFile: this.keepTranscripts ? join(this.dir, `${id}.log`) : null, tBytes: 0, timer: null, spec: { ...spec, cols, rows }, seen: new Set(), linkSeen: false, transcriptName: null };
+      decoder: new TextDecoder(), redactor: new SecretWindow(false), tFile: this.keepTranscripts ? join(this.dir, `${id}.log`) : null, tBytes: 0, timer: null, spec: again(spec, { mission, cwd, project }, cols, rows), seen: new Set(), linkSeen: false, transcriptName: null };
     if (t.tFile) writeFileSync(t.tFile, "", { mode: 0o600 });
     try {
       // the Claude preset never updates the installed CLI under the captain's other sessions (src/providers/no-self-update.ts)
       const env = terminalEnv(this.env(), this.o.secrets?.() ?? []);
-      t.proc = Bun.spawn(argv, { cwd: project.path, env: kind === "claude" ? cliEnv(env) : env,
+      t.proc = Bun.spawn(argv, { cwd, env: kind === "claude" ? cliEnv(env) : env,
         terminal: { cols, rows, data: (_term: any, d: Uint8Array) => this.onData(t, d) } } as any);
     } catch (e: any) { if (t.tFile) rmSync(t.tFile, { force: true }); throw new TermError(500, `could not start ${label}: ${e?.message ?? e}`, "spawn"); }
     this.terms.set(id, t); this.saveMeta(t);
-    this.o.log?.("terminal.start", `terminal ${id} started ${label} in ${project.name}`, { id, project: project.id, preset, command: shown, by, unsandboxed: true });
+    this.o.log?.("terminal.start", `terminal ${id} started ${label} in ${cwd}${mission ? ` for ${mission}` : ""}`, { id, mission, cwd, project: project.id || null, preset, command: shown, by, unsandboxed: true });
     t.proc.exited.then((code: number) => setTimeout(() => this.onExit(t, code), 60));
     this.trimEnded(); this.changed();
     return this.view(t, true);
@@ -454,7 +521,7 @@ export class Terminals {
     this.writeTranscript(t, t.redactor.push(t.decoder.decode()) + t.redactor.flush());
     const sig = t.proc?.signalCode ?? null;
     t.exitCode = sig ? null : (typeof code === "number" ? code : null); t.signal = sig; t.endedAt = new Date().toISOString();
-    t.git.end = gitFacts(t.project.path, t.project.base);
+    t.git.end = gitFacts(t.cwd, t.project.base);
     try { t.proc.terminal?.close?.(); } catch {}
     this.evaluate(t); this.saveMeta(t);
     for (const s of t.subs) this.emit(t, s, this.ev(s, t, "exit", JSON.stringify({ exitCode: t.exitCode, signal: t.signal })));
@@ -466,8 +533,8 @@ export class Terminals {
     this.changed();
   }
   private saveMeta(t: Term, extra: Record<string, unknown> = {}) {
-    const { id, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, cols, rows, transcriptTruncated, git, review } = t;
-    try { writeFileSync(join(this.dir, `${id}.json`), JSON.stringify({ id, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, cols, rows, git, review,
+    const { id, mission, cwd, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, cols, rows, transcriptTruncated, git, review } = t;
+    try { writeFileSync(join(this.dir, `${id}.json`), JSON.stringify({ id, mission, cwd, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, cols, rows, git, review,
       transcript: t.tFile ? `${id}.log` : t.transcriptName, transcriptBytes: t.tBytes, transcriptTruncated,
       sandboxed: false, evidence: false, ...(t.stopped ? { reason: t.stopped } : {}), ...(t.dismissedAtShutdown ? { dismissed: true } : {}), ...extra }, null, 1), { mode: 0o600 }); } catch {}
   }
@@ -499,7 +566,9 @@ export class Terminals {
       if (m.transcript) { try { const b = readFileSync(join(this.dir, `${m.id}.log`)); const tail = b.subarray(Math.max(0, b.length - this.cap)); ring.push(new Uint8Array(tail)); ring.dropped = b.length - tail.length; text = tail.toString("utf8"); } catch {} }
       let inputs: string[] = []; try { const j = JSON.parse(readFileSync(join(this.dir, `${m.id}.inputs.json`), "utf8")); if (Array.isArray(j?.lines)) inputs = j.lines.map(String).slice(-40); } catch {}
       // a record written while Studio still turned Remote Control on carries remoteControl: it is ignored
-      const t: Term = { id: m.id, project, preset: m.preset ?? null, kind: m.kind ?? "custom", label: String(m.label ?? "terminal"), command: String(m.command ?? ""), by: String(m.by ?? "desktop"),
+      // a record from before terminals had Missions: no Mission (Unfiled), its project's folder
+      const mission = typeof m.mission === "string" && MISSION_ID.test(m.mission) ? m.mission : null, cwd = typeof m.cwd === "string" && m.cwd.startsWith("/") ? m.cwd : project.path;
+      const t: Term = { id: m.id, mission, cwd, project, preset: m.preset ?? null, kind: m.kind ?? "custom", label: String(m.label ?? "terminal"), command: String(m.command ?? ""), by: String(m.by ?? "desktop"),
         startedAt: String(m.startedAt ?? m.endedAt), endedAt: m.endedAt, exitCode: typeof m.exitCode === "number" ? m.exitCode : null, signal: m.signal ?? null,
         state: m.exitCode === 0 && !stopped ? "done" : "exited", reason: "exit", ask: null, cols: Number(m.cols) || 100, rows: Number(m.rows) || 30, running: false,
         transcriptTruncated: !!m.transcriptTruncated, git: { start: facts(m.git?.start), end: facts(m.git?.end) }, review: m.review ?? null, restored: true, stopped, line: "", lineAt: null, inputs,
@@ -553,7 +622,8 @@ export class Terminals {
     if (t.reviewing) throw new TermError(409, "Send for review is already in progress for this terminal", "pending");
     // the head this terminal ended on: the checkout may have moved since (another terminal, the captain's own Terminal), and
     // Send for review on this terminal must not hand that other work over under this terminal's intent
-    const end = t.git.end, live = gitFacts(t.project.path, t.project.base);
+    if (!t.project.id) throw new TermError(409, "this folder is no registered project: Send for review needs one (register it on the Projects page)", "noProject");
+    const end = t.git.end, live = gitFacts(t.cwd, t.project.base);
     if (!end && t.stopped) throw new TermError(409, "Studio stopped while this terminal ran and did not record where its checkout ended: start a new terminal for the work there", "noEnd");
     if (!end || !live) throw new TermError(409, "the project's folder is not a git checkout with a commit", "noGit");
     if (live.head !== end.head) throw new TermError(409, `the project's checkout moved since this terminal ended (it ended on ${end.head.slice(0, 10)}, it is now on ${live.head.slice(0, 10)}): start a new terminal for the work now there`, "moved");
@@ -584,7 +654,7 @@ export class Terminals {
   // Its record gets its end and where the checkout stood (Studio's own git, sync), so after the restart it is listed as
   // studio-stopped and Send for review's guard (the checkout moved since) has a head to compare with.
   shutdown() { for (const t of this.terms.values()) if (t.running) { for (const s of ["SIGHUP", "SIGKILL"] as const) { try { process.kill(-t.proc.pid, s); } catch { try { t.proc.kill(s); } catch {} } }
-    t.stopped = "studio-stopped"; t.endedAt ??= new Date().toISOString(); try { t.git.end = gitFacts(t.project.path, t.project.base); } catch {}
+    t.stopped = "studio-stopped"; t.endedAt ??= new Date().toISOString(); try { t.git.end = gitFacts(t.cwd, t.project.base); } catch {}
     // a shell with nothing to send for review is not listed again after the restart (the page says once that it ended)
     // (kept on the terminal: its own exit, seen after this while Studio finishes stopping, writes the record again)
     if (t.kind === "shell" && nothingToReview(t)) t.dismissedAtShutdown = true;
@@ -638,6 +708,13 @@ export class Terminals {
 const enc = new TextEncoder();
 const APP_WINDOW_GAP_MS = 5000;
 const RECORD = /^T-[\w-]{1,60}\.json$/;
+const MISSION_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** What Restart starts again: the same command where this one ran (its Mission and folder, checked again then; a terminal
+ *  of no Mission, its project), not the terminal it was opened from, which may be gone by then. */
+function again(spec: CreateSpec, at: { mission: string | null; cwd: string; project: TermProject }, cols: number, rows: number): CreateSpec {
+  const { from: _f, mission: _m, cwd: _c, project: _p, ...rest } = spec;
+  return { ...rest, ...(at.mission ? { mission: at.mission, cwd: at.cwd } : { project: at.project.id }), cols, rows };
+}
 /** A record's git facts, read back: a commit id as head, else none (a hand-edited or damaged record never reaches git or the page). */
 const facts = (g: any): TermGit | null => g && typeof g.head === "string" && /^[0-9a-f]{40,64}$/.test(g.head)
   ? { head: g.head, branch: typeof g.branch === "string" ? g.branch : null, commits: Number.isInteger(g.commits) && g.commits >= 0 ? g.commits : null, base: typeof g.base === "string" ? g.base : null } : null;
@@ -659,10 +736,13 @@ export async function terminalRoutes(svc: Terminals, req: Request, url: URL, who
       if (!cookie || req.headers.get("origin") !== url.origin || req.headers.get("sec-fetch-site") !== "same-origin") return json({ error: "terminals take input only from Studio's own page on this Mac (its session cookie, same origin); a script's x-crew-session is not enough", code: "pageOnly" }, 403);
     }
     if (p === "/api/terminals" && !writing) {
-      return json({ terminals: svc.list(desktop), canWrite: desktop && cookie, idleMs: svc.idleMs, boot: svc.boot, restartEnded: [...svc.restartEnded],
-        ...(desktop ? { presets: svc.presets().map(({ id, label, kind, path }) => ({ id, label, kind, path })), projects: svc.projects() } : {}) });
+      // the Missions: their names for the list's groups; on the Mac also the folders each knows (the launcher) and whether
+      // Finder can pick another
+      const missions = svc.missions().map((m) => (desktop ? m : { id: m.id, title: m.title, emoji: m.emoji, status: m.status }));
+      return json({ terminals: svc.list(desktop), missions, canWrite: desktop && cookie, idleMs: svc.idleMs, boot: svc.boot, restartEnded: [...svc.restartEnded],
+        ...(desktop ? { presets: svc.presets().map(({ id, label, kind, path }) => ({ id, label, kind, path })), projects: svc.projects(), pathPicker: !!svc.o.missions?.picker?.supported } : {}) });
     }
-    if (p === "/api/terminals" && writing) { const b = await req.json().catch(() => null); return json({ terminal: await svc.create(b ?? {}, "desktop") }); }
+    if (p === "/api/terminals" && writing && req.method === "POST") { const b = await req.json().catch(() => null); return json({ terminal: await svc.create(b ?? {}, "desktop") }); }
     // the page opens Studio again as an app window, where the browser keeps no key for itself (the new-tab, close and
     // new-window chords reach the terminal): the desktop page's own request only (the guard above), the same launch as
     // crew-studio launch
@@ -676,7 +756,20 @@ export async function terminalRoutes(svc: Terminals, req: Request, url: URL, who
       if (used) svc.appWindowAt = Date.now();
       return used ? json({ ok: true, used }) : json({ error: "No browser accepted the Studio window. Studio is still here, in this tab.", code: "noWindow" }, 502);
     }
+    if (p === "/api/terminals/pick-folder") {
+      if (!writing || req.method !== "POST") return json({ error: "POST" }, 405);
+      const b: any = await req.json().catch(() => null);
+      return json(await svc.pickFolder(b?.mission, req.signal));
+    }
     if (p === "/api/terminals/mux" && !writing) return svc.attachMany((url.searchParams.get("ids") ?? "").split(",").filter((x) => /^[\w-]{1,64}$/.test(x)), !desktop, who.device?.id);
+    // PATCH /api/terminals/<id> {mission}: file it under a Mission, or (null) take it out
+    const one = /^\/api\/terminals\/([\w-]{1,64})$/.exec(p);
+    if (one) {
+      if (req.method !== "PATCH") return json({ error: "PATCH" }, 405);
+      const b: any = await req.json().catch(() => null);
+      if (!b || typeof b !== "object" || Array.isArray(b) || !("mission" in b)) return json({ error: "send {mission}: a Mission id, or null", code: "mission" }, 400);
+      return json({ terminal: svc.setMission(one[1], b.mission) });
+    }
     const m = /^\/api\/terminals\/([\w-]{1,64})\/(stream|input|resize|kill|restart|dismiss|review)$/.exec(p);
     if (!m) return json({ error: "not found" }, 404);
     const [, id, op] = m;
