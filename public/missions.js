@@ -2,7 +2,8 @@
 //   #/missions         the overview: one row per Mission, done ones folded; the Unfiled notice; the new-Mission card (from a
 //                      document by default: read, edit the draft, create; or just a name)
 //   #/mission/<id>     one Mission: title, status and done chips; Waiting on you first; Running (Tasks, PRs with their
-//                      stage, what each waits on, its environments, a service a release may have missed); Materials; Asks
+//                      stage, what each waits on, its environments, a service a release may have missed); Terminals (its
+//                      web terminals, and Open a terminal); Materials; Asks
 //   #/unfiled          the work no active or paused Mission claims, each with an "Add to Mission" picker
 // A PR's words and chips are the Pull requests page's own (public/prs.js window.crewPrView), from the same PR watch row.
 // Also the sidebar's Missions section (under the Missions item) and the Unfiled count. Data: GET /api/missions, /api/missions/<id>, /api/missions/unfiled
@@ -686,6 +687,22 @@ async function pickPaths(id) {
   } catch (e) { MS.errs.set(`${id}:materials`, e.message); }
   finally { MS.picking = null; own(); }
 }
+// ---------- Terminals: the Mission's web terminals (public/terminals.js holds the list; docs/units/web-terminal.md) ----------
+// Each row its state mark, label and folder; opening one goes to the Terminals page focused on it. Open a terminal opens
+// the launcher there, preset to this Mission. Small on purpose: the cockpit with a lead agent is a later phase.
+function terminalsSec(d, id) {
+  const TM = window.crewTerminals; if (!TM) return null;
+  if (TM.list === null && !MS.termLoad) { MS.termLoad = true; TM.load?.(); }
+  const ts = (TM.list || []).filter((t) => t.mission === id).sort((a, b) => String(b.startedAt || "").localeCompare(String(a.startedAt || "")));
+  const open = !ro() && d.mission.status !== "done" ? h("a", { class: "btn sm", href: `#/terminals?mission=${enc(id)}`, "data-mission-term-open": id, title: T("Open a terminal on this Mission", "在這個任務目標開終端機") },
+    icon("terminal", "ic sm"), T("Open a terminal", "開終端機")) : null;
+  const row = (t) => h("a", { class: "ms-row ms-term", href: `#/terminals/${enc(t.id)}`, "data-mission-term": t.id, title: `${t.label} · ${TM.stateText?.(t) || t.state}\n${t.cwd || ""}` },
+    TM.markEl ? TM.markEl(t) : null, h("span", { class: "ms-row-t" }, t.label), h("code", { class: "ms-term-f", title: t.cwd || "" }, TM.folderName ? TM.folderName(t) : t.cwd),
+    TM.branchOf?.(t) ? h("span", { class: "ms-term-b" }, icon("branch", "ic xs"), TM.branchOf(t)) : null);
+  return h("section", { class: "ms-sec", "data-sec": "terminals", "aria-labelledby": "msTerm" },
+    h("div", { class: "sec-head" }, h("h2", { id: "msTerm" }, T("Terminals", "終端機")), ts.length ? h("span", { class: "badge" }, String(ts.length)) : null, h("span", { class: "x-grow" }), open),
+    h("div", { class: "card ms-list" }, ts.length ? ts.map(row) : h("div", { class: "ms-empty-row", "data-mission-term-none": "1" }, T("No terminal on this Mission yet.", "這個任務目標還沒有終端機。"))));
+}
 function materialsSec(d, id) {
   loadRoomChoices();
   const add = ro() ? null : h("form", { class: "ms-inline ms-mat-add", onsubmit: (e) => {
@@ -736,7 +753,8 @@ function viewMission(id) {
   }
   const d = st.data, m = d.mission, anim = enter(`mission/${id}`);
   const sec = (el) => { const a = anim(); if (a) { el.classList.add(a.class); el.style.cssText += a.style; } return el; };
-  return h("div", { class: "page ms-page", "data-mission-page": id }, back, sec(hero(m, id)), sec(pendingSec(d, id)), sec(runningSec(d, id)),
+  const terms = terminalsSec(d, id);
+  return h("div", { class: "page ms-page", "data-mission-page": id }, back, sec(hero(m, id)), sec(pendingSec(d, id)), sec(runningSec(d, id)), terms ? sec(terms) : null,
     h("div", { class: "ms-cols" }, sec(materialsSec(d, id)), sec(asksSec(m, id))));
 }
 
@@ -793,6 +811,8 @@ routes.unfiled = viewUnfiled;
 
 // ---------- freshness ----------
 for (const t of ["wrun", "scard", "prs"]) window.liveListen?.(t, () => refresh());
+// a terminal started, filed, ended or removed: the Mission page's Terminals section (public/terminals.js takes the list first)
+window.liveListen?.("terminals", () => setTimeout(() => { if (curId()) redraw(); }, 0));
 // a question answered or a page made in a room changes its material's row
 for (const t of ["review-room", "review-explain"]) window.liveListen?.(t, () => { if (curId()) refresh(); });
 addEventListener("crew:live", () => refresh());

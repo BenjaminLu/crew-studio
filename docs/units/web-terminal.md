@@ -1,14 +1,14 @@
 # Web terminals
 
 Any agent CLI plugs in: Claude Code, Codex, cursor-agent, aider, opencode, Gemini CLI, Amp, a login shell, or any command,
-in a real terminal, in a registered project's folder, started from Studio with one click. Inspired by herdr and Orca: one
+in a real terminal, in a folder of a Mission (docs/units/missions.md), started from Studio with one click. Inspired by herdr and Orca: one
 pane per agent, and its state (working, waiting for you, done, exited) at a glance.
 
 Code: `src/terminals.ts` (service and routes), `src/terminal-state.ts` (state heuristics), `public/terminals.js` and
 `public/terminals.css` (page, panel tab, sidebar count), `public/vendor/xterm-*` (xterm.js 6.0.0, its fit addon 0.11.0 and its
 Unicode 11 addon 0.9.0, pinned, copied by `scripts/vendor-xterm.ts`). Tests: `tests/terminal-state.ts`, `tests/terminals.ts`,
-`tests/terminals-ui.mjs`, `tests/terminal-focus-ui.mjs`, `tests/terminal-keys.ts`, `tests/terminal-launch.ts`,
-`tests/terminal-panes-ui.mjs`, `tests/terminal-input-ui.mjs`, `tests/terminal-theme.ts`, `tests/terminal-reattach-ui.mjs`, `tests/terminal-chrome-ui.mjs` (`bun run test:terminals`); the launch's argv also in `tests/open.ts`. Keys: `public/term-keys.js`. Colours: `public/term-theme.js`.
+`tests/terminal-missions.ts`, `tests/terminals-ui.mjs`, `tests/terminals-mission-ui.mjs`, `tests/terminal-focus-ui.mjs`, `tests/terminal-keys.ts`, `tests/terminal-launch.ts`,
+`tests/terminal-panes-ui.mjs`, `tests/terminal-input-ui.mjs`, `tests/terminal-theme.ts`, `tests/terminal-reattach-ui.mjs`, `tests/terminal-chrome-ui.mjs` (`bun run test:terminals`); the launch's argv also in `tests/open.ts`. Keys: `public/term-keys.js`. Colours: `public/term-theme.js`. Missions: `src/terminal-missions.ts`.
 
 ## Focus mode
 
@@ -35,26 +35,31 @@ the card list under Launch…). Each pane's fit addon follows every resize, and 
 terminal is the window's height less at most 104 px (the strip, its pane's header, the status bar) and the width beside the
 rail and the list.
 
-- **The session list** (264 px; `.wt-sl`) lists every terminal Studio holds, running and ended, grouped by project. Studio's terminals are
-  Mission-based, not worktree-based as Orca's are (the captain, 2026-12-16): **the list will group by Mission once a
-  terminal carries its Mission**, a link that comes with that feature. Until then it groups by project only, with no
-  worktree level. A terminal's row is its mark, its agent's glyph, its label, and its tab's number while another tab shows
-  it (its age while this tab does; "not shown" while no tab does; its end once it ended), and under it, as small
-  metadata, its branch on a line of its own (`git.end`, else `git.start`; a detached head's short id; none outside git)
-  and, on the line under it when the Pull
+- **The session list** (264 px; `.wt-sl`) lists every terminal Studio holds, running and ended, **grouped by Mission**
+  (the captain, 2026-12-16: Studio's terminals are Mission-based, not worktree- or project-based as Orca's are; one goal
+  spans several repositories). In order: **Waiting on you**, the terminals that ask (a question or a permission menu: the
+  tabs' ring), each with its Mission and its question; then a group per Mission that has terminals, in the Missions' own
+  order (active, paused, done; the latest first): its mark, its title, how many, and a link to its page (`#/mission/<id>`),
+  then its terminals, the latest first; then **Unfiled**, the terminals of no Mission (those started before terminals had
+  Missions, or whose Mission is gone), each row with **File under a Mission…** (below); then **Ended · N**, folded. There is
+  no project grouping and no worktree level anywhere. A terminal's row is its mark, its agent's glyph, its label, and its
+  tab's number while another tab shows it (its age while this tab does; "not shown" while no tab does; its end once it
+  ended), and under it, as small metadata, its folder (the name the Mission gives it: `owner/repo` for a repository
+  checkout, a folder material's title, else the folder's own name) and its branch (`git.end`, else `git.start`; a detached
+  head's short id; none outside git), and, on the line under it when the Pull
   requests page follows a pull request whose head is that branch in that project (`GET /api/prs`: its open rows and merged
   ones, Studio's last read of GitHub; the page asks GitHub nothing), a chip with its number and that page's word for what
   it waits for, linking to its row there. The focused row carries the ink bar; a row in no tab, or ended, has its
-  label in `--text-3` (never an opacity: it stays 4.5:1). Above the projects, **Waiting on you** lists the terminals that
-  ask (a question or a permission menu: the tabs' ring), each with its question. A row opens its terminal as Go to does
+  label in `--text-3` (never an opacity: it stays 4.5:1). A row opens its terminal as Go to does
   (its tab, or a new one) and gives it the keys; a modified click is the browser's; an ended one opens with its output,
   view only, as ever. The ended terminals in no tab fold into one **Ended · N** group at the foot (its toggle opens and
-  folds it, kept in this browser as `crew.term.ended`, folded at first), each row with its project, its branch and its
+  folds it, kept in this browser as `crew.term.ended`, folded at first), each row with its Mission, its folder and branch and its
   ended mark (a brick × or a teal check), so a long tail of ended shells never buries the live ones; an ended terminal in a
-  tab stays with its project. The **search box** under the head filters the list as it is typed: free words over a
-  terminal's name, id, project, command, branch and question, and `state:` (working, waiting, idle, done, exited, ended,
-  in either language) and `project:` as the old list's filters did (a value matches from its start, in either Chinese
-  script; `crewListTools.parse`); a search shows every match, ended ones too, where it belongs; Enter opens the first
+  tab stays with its Mission. The **search box** under the head filters the list as it is typed: free words over a
+  terminal's name, id, Mission, folder, command, branch and question, and `state:` (working, waiting, idle, done, exited,
+  ended, in either language), `mission:` (its title or id; `unfiled` for none) and `repo:` / `folder:` (the folder's name,
+  or the repository's) as metadata filters (a value matches from its start, in either Chinese script;
+  `crewListTools.parse`); `project:` is no filter any more. A search shows every match, ended ones too, where it belongs; Enter opens the first
   row shown (never with an empty box), Esc clears it. While an input method composes in it (Zhuyin, Pinyin) the list does
   not filter and Enter and Esc are the input method's (`list-tools.js`'s guard: `isComposing`, keyCode 229, its own
   composing flag); the committed text filters once, on `compositionend`. A live redraw never replaces the box. The head has Go to (its chord, ⇧⌘O) and Launch (+); the foot counts the sessions and how many
@@ -67,12 +72,13 @@ rail and the list.
   than fit fade out with a +N count; the selected tab carries the ink line; each of the first nine shows its chord, ⌘1–9),
   a new tab (+) right after them, and at the right Go to (its search icon), the key table (?) and the **⋯** menu (a phone
   keeps the tabs, + and ⋯).
-- **A pane's header** (30 px): its mark, agent, label, project (and folder when it differs), branch, state (the question,
+- **A pane's header** (30 px): its mark, agent, label, its **Mission chip** (the Mission's mark and title, a link to its
+  page; "Unfiled" for a terminal of no Mission), then folder · branch, state (the question,
   while it asks), "Zoomed" while zoomed, and the pane's actions: split right, split down, zoom (with two panes or more), ⋯
   (the menu, for this pane) and close pane (its terminal keeps running). Never Stop or Remove: those stay the menu's last
   items, so no single click ends an agent. An ended pane's header names its two keys, ⌥⌘R restart (when it can) and
   ⌥⌘⌫ remove. The focused pane's header carries the ink focus line; the other panes'
-  headers are dimmed (in colour, not opacity), and their terminals never are, so every ANSI colour keeps 4.5:1. A narrow pane drops the branch, then the folder and the split and zoom buttons.
+  headers are dimmed (in colour, not opacity), and their terminals never are, so every ANSI colour keeps 4.5:1. A narrow pane drops the branch, then the Mission chip, the folder and the split and zoom buttons.
 - **The status bar** (28 px): how many terminals are working, waiting on you, idle and ended (the bar's one live region,
   `aria-live` polite, changed in place), the reminder that keys go to
   the terminal (on a Mac), and the key table's button with its chord.
@@ -94,9 +100,13 @@ launcher's field. It is drawn in place, never with a full render, so the termina
 Over the terminal the page adds one line only when it needs the captain: a refused Send for review (it stays until the
 next try), and on a pane a quiet notice while its output waits (too many views).
 
-**The launcher** is the prototype's new-session flow as far as Studio has its data: the agent presets (the CLIs found on
-PATH, and the shell) as one compact row, the project (a select), the sandbox warning as one quiet line (in full in its
-title), and a command of the captain's own with Run. With no pane open (nothing has run yet, every terminal ended, every
+**The launcher** is the prototype's new-session flow as far as Studio has its data: the **Mission** (a select of the active
+and paused ones, with its mark; by default the Mission the captain came from, `#/terminals?mission=<id>`, else the last one
+used, `crew.term.mission`, else the first), then the **folder** (a select of the folders that Mission knows, below, with
+**Choose folder…** beside it on the Mac: Finder, and the folder picked joins the Mission's materials and is chosen), the
+agent presets (the CLIs found on PATH, and the shell) as one compact row, the sandbox warning naming the folder as one
+quiet line (in full in its title), and a command of the captain's own with Run. With no Mission yet it says a terminal
+belongs to a Mission and links to a new one; a Mission that knows no folder says how to add one. With no pane open (nothing has run yet, every terminal ended, every
 tab closed, or a link names a terminal that is gone) the pane area says so in one line and holds the launcher itself; a
 first visit opens a tab for every running terminal and, with none running, opens none. With panes open, **Launch…**
 (⌥⌘N, the ⋯ menu's item, the list's +) opens the same launcher as a popover over the panes with its command field
@@ -111,11 +121,38 @@ same strip, headers and status bar; a phone allowed to drive keeps every item, a
 and gear row is hidden on this page), there is no session list, the panes take the screen's width and the menu fits it; with no pane open the empty area and
 its launcher take the screen's width.
 
+## Missions
+
+A terminal belongs to a Mission (docs/units/missions.md) and runs in a folder that Mission knows; one goal spans several
+repositories, so the Mission, not a project, is what the page groups by (the captain, 2026-12-16; the prototype's step 7,
+approved). Phase 1 of Mission-based terminals:
+
+- **Data.** A terminal has an optional `mission` (a Mission id) and its `cwd`; both are in its record and come back after
+  a restart. A record from before has no Mission (Unfiled) and its project's folder as `cwd`. `project` stays: the
+  registered project at that folder, which Send for review needs, else a stand-in named after the folder (id `""`, so
+  Send for review says the folder is no registered project).
+- **The folders a Mission knows** (`src/terminal-missions.ts`): its folder materials (an absolute path, or `~/`), while
+  they are folders; and the checkout of each repository its pull requests are in (linked PRs and PR materials,
+  `owner/repo#N`, any case), where a registered, enabled project is that repository: its GitHub grant's repository, else
+  its `origin` remote on github.com (read with Studio's own git, at most once a minute per folder). A done Mission knows
+  none: it takes no new terminal. A folder picked in Finder from the launcher joins the materials first, so it is one of
+  them. Every check is the server's: the page only offers what the server lists.
+- **Filing.** An Unfiled row's **File under a Mission…** lists the active and paused Missions (the first has the keyboard,
+  arrows move, Esc closes, a click elsewhere closes); choosing one sends `PATCH /api/terminals/<id>` and the row moves to
+  that Mission's group. The terminal runs on. The Mac's page only, as every write here.
+- **The Mission page** (`public/missions.js`) has a **Terminals** (終端機) section: the Mission's terminals, the latest
+  first, each its state mark, label, folder and branch, opening it on this page (`#/terminals/<id>`); and **Open a
+  terminal** (開終端機, on the Mac, while the Mission is not done), which opens `#/terminals?mission=<id>`: the launcher,
+  preset to that Mission (over the panes, or the empty area's own). The address then drops `?mission=`.
+- **Not in phase 1** (later phases): the Mission's lead agent, one terminal that carries the whole Mission and dispatches
+  its subagents; read-only sandbox panes for a workflow's rounds; grouping subagents under the terminal that started them.
+
 ## Tabs, panes and keys
 
 The page holds tabs; a tab is a binary tree of splits (row or column, with a ratio) whose leaves are panes; a pane is one
-terminal, its own PTY on the service above. A new tab or a split starts a login shell (the Shell preset) in the focused
-terminal's project, as a terminal app opens one in its folder; Launch… starts anything else in a new tab. The arrangement is
+terminal, its own PTY on the service above. A new tab or a split starts a login shell (the Shell preset) where the focused
+terminal runs, under its Mission (`{from}`), as a terminal app opens one in its folder; with no terminal focused, in the
+launcher's Mission and folder; Launch… starts anything else in a new tab. The arrangement is
 this viewer's own, in `localStorage` (`crew.term.layout`): a reload keeps it, another browser has its own, and losing it
 loses no terminal. **Closing a pane or a tab never stops its terminal**: it leaves the screen and stays in the list, in Go to
 and on the Firstmate panel; Stop stops it. The last pane of a tab closes the tab, as in iTerm2. A terminal that is removed
@@ -240,7 +277,7 @@ cannot press keys the OS gives the browser). So:
 
 ## Not sandboxed, by decision
 
-A terminal runs as the captain's user, with that user's full permissions, in the project's folder: the same as opening
+A terminal runs as the captain's user, with that user's full permissions, in its folder: the same as opening
 Terminal there. Studio's agent and check sandbox (architecture §10) does not apply, and the page says so before anything
 starts ("Not sandboxed: runs with your user's full permissions in <path>"). What Studio still guarantees:
 
@@ -259,10 +296,19 @@ starts ("Not sandboxed: runs with your user's full permissions in <path>"). What
 
 ## Wire
 
-- `GET /api/terminals`: the list (and, for the page, the presets found on PATH and the registered, enabled projects).
-- `POST /api/terminals` `{project, preset | command, args?, cols, rows}`: a preset runs its binary with
-  `args` and nothing more; a custom command runs as `$SHELL -lc <command>`. A `remoteControl` field an older page still
-  sends is ignored.
+- `GET /api/terminals`: the list (each terminal with its `mission`, an id or null, and its `cwd`), the Missions (`missions`:
+  id, title, emoji, status; on the Mac also each one's `folders`), and, for the page, the presets found on PATH, the
+  registered, enabled projects and `pathPicker` (Finder can pick a folder).
+- `POST /api/terminals` `{mission, cwd, preset | command, args?, cols, rows}`: `cwd` must be a folder that Mission knows
+  (compared by real path), else 403 `folderNotInMission`; a done Mission is 409 `missionDone`, a missing one 404. Or
+  `{from: <terminal id>}`: where that terminal runs, under its Mission (a new tab, a split). The older `{project}` still
+  starts a terminal of no Mission in the project's folder (a script, an older page); the page no longer sends it. A preset
+  runs its binary with `args` and nothing more; a custom command runs as `$SHELL -lc <command>`. A `remoteControl` field an
+  older page still sends is ignored.
+- `PATCH /api/terminals/<id>` `{mission}`: files the terminal under an active or paused Mission, or (`null`) takes it out.
+- `POST /api/terminals/pick-folder` `{mission}`: Finder on the Mac (`pickMany`, the one dialog slot every picker shares); the
+  folders picked join the Mission's materials (files picked with them are left out) and are answered with the Mission's
+  folders; `{cancelled: true}` changes nothing; 501 `unsupported` off macOS.
 - `GET /api/terminals/<id>/stream`: server-sent events. `meta` (the summary), `replay` (the scrollback ring), then `out`
   (live output), `meta` on each state change, `exit`. The page gets raw bytes (base64) and xterm.js decodes UTF-8 across
   chunks; a phone gets text with Claude Code session links removed.
@@ -328,7 +374,7 @@ window does) and SIGKILL two seconds later.
   removed terminal does not come back. What can survive: a process that left the group on purpose (`setsid`, `nohup … &` with its own process group,
   a daemon, a `disown`ed job that changed its group), and everything when Studio itself is killed with SIGKILL (no handler
   runs). Those are the captain's processes, as they would be after closing a Terminal window.
-- Each terminal's record is `data/terminals/<id>.json` (who started it, project, command, start, end, exit code or
+- Each terminal's record is `data/terminals/<id>.json` (who started it, its Mission and folder, project, command, start, end, exit code or
   signal, `sandboxed: false`, `evidence: false`) and its transcript `data/terminals/<id>.log` (plain text, 0600, in a 0700
   folder Studio makes private again at every start, capped at `CREW_TERMINAL_TRANSCRIPT`, default 5 MiB, with a note where
   it stopped). Retention: the 100 newest records, so up to about 500 MiB of plain-text transcripts; whatever the captain

@@ -267,3 +267,10 @@ a.ms-missed:hover{box-shadow:inset 0 0 0 1px var(--warn)}
 .ms-start-fields .rt-row,.ms-start-fields .rt-field{margin:0}
 .ms-start-fields .rt-crew{overflow-wrap:anywhere;font-size:12px}
 .ms-start-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+/* the Mission's terminals: a state mark, the label, the folder and branch as small metadata; the row opens it on the
+   Terminals page (public/terminals.js draws the mark, .wt-dot) */
+.ms-term{color:var(--text);text-decoration:none;gap:8px}
+.ms-term:hover{background:var(--surface-2)}
+.ms-term .ms-row-t{flex:0 1 auto}
+.ms-term-f{font:11.5px var(--f-mono);color:var(--text-3);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 2 auto}
+.ms-term-b{display:inline-flex;align-items:center;gap:4px;font:11px var(--f-mono);color:var(--text-3);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
