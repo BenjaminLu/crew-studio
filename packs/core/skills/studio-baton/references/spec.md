@@ -63,13 +63,15 @@ fix or names code, link it to the exact GitHub line:
 
 ## Section kinds
 
-**Prefer the v2 components** — `chain`, `boundary`, `compare`, `matrix`,
-`steps`, `stats` — whose shapes and limits are in `components.md`. They render
-as HTML in `rem`. The kinds below remain for leads (`prose`), SVG
-architecture (`figure`), open questions (`points` with `"role": "questions"`),
+**Prefer the components** — `architecture`, `sequence`, `lifecycle`, `tables`,
+`chain`, `boundary`, `compare`, `matrix`, `steps`, `stats` — whose shapes and
+limits are in `components.md`; `examples/packet.json` is a complete packet. They render
+from data. The kinds below remain for leads (`prose`), pictures no component
+can draw (`figure`), open questions (`points` with `"role": "questions"`),
 and database stories (`statemap`, `txn`). `vuln` is retired.
 
-Every section takes `heading` (i18n). The default kind (no `kind` field) is
+Every section takes `heading` (i18n, the page's conclusion) and may take
+`caption`, `nav` (short menu label) and `group` (menu heading above it). The default kind (no `kind` field) is
 prose.
 
 ### prose (default)
@@ -97,8 +99,9 @@ prose.
 - **The map draws the target.** When the packet has an `"after"` figure,
   `state` is `"after"` — the boundary map and runbooks show the system after
   the change, never production as it is today (`verify.py` fails it).
-- **Every view of the same state draws the same systems.** Each figure with
-  `edges` declares `"view": "architecture" | "sequence"` and
+- **Every view of the same state draws the same systems.** An `architecture` or
+  `sequence` section declares `"state"`; a `figure` with
+  `edges` also declares `"view": "architecture" | "sequence"` and
   `"state": "before" | "after" | "today"`. For the figures whose state equals
   `systems.state`, `verify.py` requires: every map system is drawn (by its id,
   or by a `groups` id covering it); every node the figure draws is on the map,
@@ -186,7 +189,9 @@ The page owns theme and language; the diagram must inherit both:
 
 1. **Colours as the packet's CSS variables, never hex.** Available:
    `--fg --muted --soft --card --card-2 --bg --rule --rule-strong
-   --accent --accent-tint --amber --seal --ok --link`. The page legend fixes
+   --accent --accent-tint --amber --amber-tint --seal --seal-tint --ok --ok-tint
+   --link`. Boxes are `--card` with a 1px `--rule-strong` line; a tint fills only
+   the box the picture is about. The page legend fixes
    the meaning: `--accent` = this change (1–2 focal max), `--amber` = needs
    attention, `--seal` = cannot be undone, dashed `--muted` = context.
    Keep the assignment identical across every diagram in the packet.
@@ -200,7 +205,7 @@ The page owns theme and language; the diagram must inherit both:
    SVGs on one page share a namespace, and colliding marker ids break arrows.
 6. `data-edge` on connector `<path>`s and `data-node` on rects opt into the
    page's draw-in/pop animations. Keep them.
-7. **No external fonts** — use `style="font-family:var(--sans)"` (names),
+7. **No external fonts** — the page embeds Geist and Geist Mono; use `style="font-family:var(--sans)"` (names),
    `var(--mono)` (identifiers, ports, metrics), and strip any Google Fonts
    link from generated output.
 

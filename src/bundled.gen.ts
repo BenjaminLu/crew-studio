@@ -98,301 +98,305 @@ import b94 from "../packs/core/skills/studio-baton/diagram-design/references/typ
 import b95 from "../packs/core/skills/studio-baton/diagram-design/references/type-swimlane.md" with { type: "file" };
 import b96 from "../packs/core/skills/studio-baton/diagram-design/references/type-timeline.md" with { type: "file" };
 import b97 from "../packs/core/skills/studio-baton/diagram-design/references/type-tree.md" with { type: "file" };
-import b98 from "../packs/core/skills/studio-baton/references/boundary-review.md" with { type: "file" };
-import b99 from "../packs/core/skills/studio-baton/references/components.md" with { type: "file" };
-import b100 from "../packs/core/skills/studio-baton/references/diagrams.md" with { type: "file" };
-import b101 from "../packs/core/skills/studio-baton/references/extraction.md" with { type: "file" };
-import b102 from "../packs/core/skills/studio-baton/references/pipeline.md" with { type: "file" };
-import b103 from "../packs/core/skills/studio-baton/references/spec.md" with { type: "file" };
-import b104 from "../packs/core/skills/studio-baton/requirements.txt" with { type: "file" };
-import b105 from "../packs/core/skills/studio-baton/scripts/export_pdf.py" with { type: "file" };
-import b106 from "../packs/core/skills/studio-baton/scripts/figures.py" with { type: "file" };
-import b107 from "../packs/core/skills/studio-baton/scripts/render.py" with { type: "file" };
-import b108 from "../packs/core/skills/studio-baton/scripts/snapshot.py" with { type: "file" };
-import b109 from "../packs/core/skills/studio-baton/scripts/verify.py" with { type: "file" };
-import b110 from "../packs/core/skills/studio-baton/templates/packet.html" with { type: "file" };
-import b111 from "../packs/core/skills/technical-writing/SKILL.md" with { type: "file" };
-import b112 from "../packs/core/skills/translation-zh-tw/SKILL.md" with { type: "file" };
-import b113 from "../packs/core/skills/visual-design-review/SKILL.md" with { type: "file" };
-import b114 from "../packs/core/skills/web-interaction/SKILL.md" with { type: "file" };
-import b115 from "../packs/core/workflows/refine-demo.wf.yaml" with { type: "file" };
-import b116 from "../packs/documents/evals/writer.json" with { type: "file" };
-import b117 from "../packs/documents/manifest.yaml" with { type: "file" };
-import b118 from "../packs/documents/workflows/document.flow.yaml" with { type: "file" };
-import b119 from "../packs/file-organization/checks/plan-gates/check.yaml" with { type: "file" };
-import b120 from "../packs/file-organization/evals/organizer.json" with { type: "file" };
-import b121 from "../packs/file-organization/manifest.yaml" with { type: "file" };
-import b122 from "../packs/file-organization/rules.yaml" with { type: "file" };
-import b123 from "../packs/file-organization/skills/organizer.md" with { type: "file" };
-import b124 from "../packs/file-organization/workflows/organize.flow.yaml" with { type: "file" };
-import b125 from "../packs/firstmate/checks/caller-coverage/check.yaml" with { type: "file" };
-import b126 from "../packs/firstmate/checks/caller-coverage/run" with { type: "file" };
-import b127 from "../packs/firstmate/checks/ci/check.yaml" with { type: "file" };
-import b128 from "../packs/firstmate/checks/ci/run" with { type: "file" };
-import b129 from "../packs/firstmate/checks/covering-suites/check.yaml" with { type: "file" };
-import b130 from "../packs/firstmate/checks/covering-suites/run" with { type: "file" };
-import b131 from "../packs/firstmate/checks/design-scope/check.yaml" with { type: "file" };
-import b132 from "../packs/firstmate/checks/design-verdict/check.yaml" with { type: "file" };
-import b133 from "../packs/firstmate/checks/designer-compare/check.yaml" with { type: "file" };
-import b134 from "../packs/firstmate/checks/done-lines-observable/check.yaml" with { type: "file" };
-import b135 from "../packs/firstmate/checks/done-lines-provable/check.yaml" with { type: "file" };
-import b136 from "../packs/firstmate/checks/done-lines-provable/run" with { type: "file" };
-import b137 from "../packs/firstmate/checks/door-classify/check.yaml" with { type: "file" };
-import b138 from "../packs/firstmate/checks/env-preflight/check.yaml" with { type: "file" };
-import b139 from "../packs/firstmate/checks/fail-first/check.yaml" with { type: "file" };
-import b140 from "../packs/firstmate/checks/fail-first/run" with { type: "file" };
-import b141 from "../packs/firstmate/checks/file-size-cap/check.yaml" with { type: "file" };
-import b142 from "../packs/firstmate/checks/file-size-cap/run" with { type: "file" };
-import b143 from "../packs/firstmate/checks/fixture-modules/check.yaml" with { type: "file" };
-import b144 from "../packs/firstmate/checks/fixture-modules/run" with { type: "file" };
-import b145 from "../packs/firstmate/checks/follow-up-triage/check.yaml" with { type: "file" };
-import b146 from "../packs/firstmate/checks/gate-approval/check.yaml" with { type: "file" };
-import b147 from "../packs/firstmate/checks/gate-branch/check.yaml" with { type: "file" };
-import b148 from "../packs/firstmate/checks/gate-ci/check.yaml" with { type: "file" };
-import b149 from "../packs/firstmate/checks/gate-design/check.yaml" with { type: "file" };
-import b150 from "../packs/firstmate/checks/gate-failfirst/check.yaml" with { type: "file" };
-import b151 from "../packs/firstmate/checks/gate-rebase/check.yaml" with { type: "file" };
-import b152 from "../packs/firstmate/checks/gate-scope/check.yaml" with { type: "file" };
-import b153 from "../packs/firstmate/checks/lints/check.yaml" with { type: "file" };
-import b154 from "../packs/firstmate/checks/main-ci/check.yaml" with { type: "file" };
-import b155 from "../packs/firstmate/checks/main-ci/run" with { type: "file" };
-import b156 from "../packs/firstmate/checks/no-impl-detail/check.yaml" with { type: "file" };
-import b157 from "../packs/firstmate/checks/overlap/check.yaml" with { type: "file" };
-import b158 from "../packs/firstmate/checks/plan-covers-done-lines/check.yaml" with { type: "file" };
-import b159 from "../packs/firstmate/checks/plan-covers-done-lines/run" with { type: "file" };
-import b160 from "../packs/firstmate/checks/questions-listed/check.yaml" with { type: "file" };
-import b161 from "../packs/firstmate/checks/questions-listed/run" with { type: "file" };
-import b162 from "../packs/firstmate/checks/report-schema/check.yaml" with { type: "file" };
-import b163 from "../packs/firstmate/checks/report-schema/run" with { type: "file" };
-import b164 from "../packs/firstmate/checks/retro-trigger/check.yaml" with { type: "file" };
-import b165 from "../packs/firstmate/checks/review-depth/check.yaml" with { type: "file" };
-import b166 from "../packs/firstmate/checks/review-verdict/check.yaml" with { type: "file" };
-import b167 from "../packs/firstmate/checks/scope/check.yaml" with { type: "file" };
-import b168 from "../packs/firstmate/checks/self-update/check.yaml" with { type: "file" };
-import b169 from "../packs/firstmate/checks/self-update/run" with { type: "file" };
-import b170 from "../packs/firstmate/checks/shard-budget/check.yaml" with { type: "file" };
-import b171 from "../packs/firstmate/checks/spec-schema/check.yaml" with { type: "file" };
-import b172 from "../packs/firstmate/checks/spec-schema/run" with { type: "file" };
-import b173 from "../packs/firstmate/checks/ui-captures/check.yaml" with { type: "file" };
-import b174 from "../packs/firstmate/evals/coordinator.json" with { type: "file" };
-import b175 from "../packs/firstmate/manifest.yaml" with { type: "file" };
-import b176 from "../packs/firstmate/policies.yaml" with { type: "file" };
-import b177 from "../packs/firstmate/skills/designer.md" with { type: "file" };
-import b178 from "../packs/firstmate/skills/firstmate.md" with { type: "file" };
-import b179 from "../packs/firstmate/skills/reviewer.md" with { type: "file" };
-import b180 from "../packs/firstmate/skills/worker.md" with { type: "file" };
-import b181 from "../packs/firstmate/workflows/code-firstmate.wf.yaml" with { type: "file" };
-import b182 from "../skins/captain/LICENSE.txt" with { type: "file" };
-import b183 from "../skins/captain/ORIGIN.txt" with { type: "file" };
-import b184 from "../skins/captain/captain.css" with { type: "file" };
-import b185 from "../skins/captain/captain.js" with { type: "file" };
-import b186 from "../skins/captain/index.html" with { type: "file" };
-import b187 from "../skins/captain/manifest.json" with { type: "file" };
-import b188 from "../skins/kit/README.md" with { type: "file" };
-import b189 from "../skins/kit/skin-kit.js" with { type: "file" };
-import b190 from "../skins/terminal/index.html" with { type: "file" };
-import b191 from "../skins/terminal/manifest.json" with { type: "file" };
-import b192 from "../skins/voyage/index.html" with { type: "file" };
-import b193 from "../skins/voyage/manifest.json" with { type: "file" };
-import b194 from "../skins/voyage/voyage.css" with { type: "file" };
-import b195 from "../skins/voyage/voyage.js" with { type: "file" };
-import b196 from "../templates/sandbox-app/.crew/app.json" with { type: "file" };
-import b197 from "../templates/sandbox-app/app/README.md" with { type: "file" };
-import b198 from "../templates/sandbox-app/app/build.ts" with { type: "file" };
-import b199 from "../templates/sandbox-app/app/server.ts" with { type: "file" };
-import b200 from "../templates/sandbox-app/app/shop.ts" with { type: "file" };
-import b201 from "../templates/sandbox-app/test/shop.test.ts" with { type: "file" };
-import b202 from "../templates/sandbox-repo/.crew/gates.json" with { type: "file" };
-import b203 from "../templates/sandbox-repo/.github/CODEOWNERS" with { type: "file" };
-import b204 from "../templates/sandbox-repo/.github/ISSUE_TEMPLATE/bug_report.md" with { type: "file" };
-import b205 from "../templates/sandbox-repo/.github/ISSUE_TEMPLATE/feature_request.md" with { type: "file" };
-import b206 from "../templates/sandbox-repo/.github/pull_request_template.md" with { type: "file" };
-import b207 from "../templates/sandbox-repo/.github/workflows/ci.yml" with { type: "file" };
-import b208 from "../templates/sandbox-repo/CONTRIBUTING.md" with { type: "file" };
-import b209 from "../templates/sandbox-repo/README.md" with { type: "file" };
-import b210 from "../templates/sandbox-repo/README_SANDBOX.md" with { type: "file" };
-import b211 from "../templates/sandbox-repo/package.json" with { type: "file" };
-import b212 from "../templates/sandbox-repo/scripts/lint.ts" with { type: "file" };
-import b213 from "../templates/sandbox-repo/scripts/test-shard.ts" with { type: "file" };
-import b214 from "../templates/sandbox-repo/src/money.ts" with { type: "file" };
-import b215 from "../templates/sandbox-repo/test/format.test.ts" with { type: "file" };
-import b216 from "../templates/sandbox-repo/test/money.test.ts" with { type: "file" };
-import b217 from "../templates/sandbox-repo/tsconfig.json" with { type: "file" };
-import b218 from "../manual/code-firstmate/coordinator.md" with { type: "file" };
-import b219 from "../manual/code-firstmate/designer.md" with { type: "file" };
-import b220 from "../manual/code-firstmate/github.md" with { type: "file" };
-import b221 from "../manual/code-firstmate/reviewer.md" with { type: "file" };
-import b222 from "../manual/code-firstmate/worker.md" with { type: "file" };
-import b223 from "../manual/coffee-kit/overview.md" with { type: "file" };
-import b224 from "../manual/coffee-kit/worker.md" with { type: "file" };
-import b225 from "../manual/documents/writer.md" with { type: "file" };
-import b226 from "../manual/file-organization/overview.md" with { type: "file" };
-import b227 from "../manual/hello-crew-studio/overview.md" with { type: "file" };
-import b228 from "../manual/images/overview.md" with { type: "file" };
-import b229 from "../manual/index.md" with { type: "file" };
-import b230 from "../manual/studio/agents.md" with { type: "file" };
-import b231 from "../manual/studio/crew.md" with { type: "file" };
-import b232 from "../manual/studio/deliver.md" with { type: "file" };
-import b233 from "../manual/studio/firstmate.md" with { type: "file" };
-import b234 from "../manual/studio/pages/missions.md" with { type: "file" };
-import b235 from "../manual/studio/pages/prs.md" with { type: "file" };
-import b236 from "../manual/studio/pages/review-room.md" with { type: "file" };
-import b237 from "../manual/studio/pages.md" with { type: "file" };
-import b238 from "../manual/video/editor.md" with { type: "file" };
-import b239 from "../manual/web-prototype/designer.md" with { type: "file" };
-import b240 from "../docs/acceptance.md" with { type: "file" };
-import b241 from "../docs/architecture.md" with { type: "file" };
-import b242 from "../docs/check-contract.md" with { type: "file" };
-import b243 from "../docs/ci.md" with { type: "file" };
-import b244 from "../docs/code-firstmate-pipeline.md" with { type: "file" };
-import b245 from "../docs/live-acceptance.md" with { type: "file" };
-import b246 from "../docs/local-execution.md" with { type: "file" };
-import b247 from "../docs/milestones-m6-m8.md" with { type: "file" };
-import b248 from "../docs/pack-genesis.md" with { type: "file" };
-import b249 from "../docs/setup-and-reference.md" with { type: "file" };
-import b250 from "../docs/units/agent-skills.md" with { type: "file" };
-import b251 from "../docs/units/backbone-nav.md" with { type: "file" };
-import b252 from "../docs/units/board.md" with { type: "file" };
-import b253 from "../docs/units/branch-intake.md" with { type: "file" };
-import b254 from "../docs/units/captain-card-ime.md" with { type: "file" };
-import b255 from "../docs/units/card-zh-quality.md" with { type: "file" };
-import b256 from "../docs/units/chat-attachments.md" with { type: "file" };
-import b257 from "../docs/units/check-runtime.md" with { type: "file" };
-import b258 from "../docs/units/claude-native-capability.md" with { type: "file" };
-import b259 from "../docs/units/cli-mcp-grant.md" with { type: "file" };
-import b260 from "../docs/units/cli.md" with { type: "file" };
-import b261 from "../docs/units/cloud-handoff.md" with { type: "file" };
-import b262 from "../docs/units/code-firstmate-smoke.md" with { type: "file" };
-import b263 from "../docs/units/codex-auth-timestamp.md" with { type: "file" };
-import b264 from "../docs/units/codex-independent-login.md" with { type: "file" };
-import b265 from "../docs/units/codex-login-welcome.md" with { type: "file" };
-import b266 from "../docs/units/codex-toolchain.md" with { type: "file" };
-import b267 from "../docs/units/coffee-local-render-jobs.md" with { type: "file" };
-import b268 from "../docs/units/coffee-staffing-recovery.md" with { type: "file" };
-import b269 from "../docs/units/compare-transcripts.md" with { type: "file" };
-import b270 from "../docs/units/crew-studio-agents.md" with { type: "file" };
-import b271 from "../docs/units/default-workflow-catalog.md" with { type: "file" };
-import b272 from "../docs/units/first-workflow-tutorial.md" with { type: "file" };
-import b273 from "../docs/units/firstmate-general-cli.md" with { type: "file" };
-import b274 from "../docs/units/firstmate-generated-media.md" with { type: "file" };
-import b275 from "../docs/units/firstmate-project-registration.md" with { type: "file" };
-import b276 from "../docs/units/firstmate-staffing.md" with { type: "file" };
-import b277 from "../docs/units/fix-backbone-nav-r2.md" with { type: "file" };
-import b278 from "../docs/units/fix-backbone-nav-r3.md" with { type: "file" };
-import b279 from "../docs/units/fix-backbone-nav.md" with { type: "file" };
-import b280 from "../docs/units/fix-legacy-a1-credentials.md" with { type: "file" };
-import b281 from "../docs/units/fix-legacy-c-privacy.md" with { type: "file" };
-import b282 from "../docs/units/fix-migrate-r2.md" with { type: "file" };
-import b283 from "../docs/units/fix-migrate-stream.md" with { type: "file" };
-import b284 from "../docs/units/fix-record-smoke-r2.md" with { type: "file" };
-import b285 from "../docs/units/fix-round-record-r1.md" with { type: "file" };
-import b286 from "../docs/units/fix-round-sandbox-cli.md" with { type: "file" };
-import b287 from "../docs/units/fix-round-sandbox-r1.md" with { type: "file" };
-import b288 from "../docs/units/fix-runtime-authority.md" with { type: "file" };
-import b289 from "../docs/units/fix-runtime-contract.md" with { type: "file" };
-import b290 from "../docs/units/fix-runtime-durability.md" with { type: "file" };
-import b291 from "../docs/units/fix-runtime-followups.md" with { type: "file" };
-import b292 from "../docs/units/fix-runtime-generic.md" with { type: "file" };
-import b293 from "../docs/units/fix-runtime-ids.md" with { type: "file" };
-import b294 from "../docs/units/fix-runtime-lifetime.md" with { type: "file" };
-import b295 from "../docs/units/fix-runtime-r2.md" with { type: "file" };
-import b296 from "../docs/units/fix-runtime-sandbox.md" with { type: "file" };
-import b297 from "../docs/units/fix-runtime-tests.md" with { type: "file" };
-import b298 from "../docs/units/fix-runtime-ui-stream.md" with { type: "file" };
-import b299 from "../docs/units/fix-sandbox-repo-r2.md" with { type: "file" };
-import b300 from "../docs/units/fix-sandbox-repo.md" with { type: "file" };
-import b301 from "../docs/units/fix-sandbox-worktrees-r2.md" with { type: "file" };
-import b302 from "../docs/units/fix-sb-nav-leftovers.md" with { type: "file" };
-import b303 from "../docs/units/fix-smoke-r1.md" with { type: "file" };
-import b304 from "../docs/units/fix-worktrees-r1.md" with { type: "file" };
-import b305 from "../docs/units/github-foundation.md" with { type: "file" };
-import b306 from "../docs/units/github-review-workflow.md" with { type: "file" };
-import b307 from "../docs/units/graph-simple-view.md" with { type: "file" };
-import b308 from "../docs/units/graph-tidy.md" with { type: "file" };
-import b309 from "../docs/units/image-refine-context.md" with { type: "file" };
-import b310 from "../docs/units/inbox-live.md" with { type: "file" };
-import b311 from "../docs/units/inbox-studio-cards.md" with { type: "file" };
-import b312 from "../docs/units/intent-merge-card.md" with { type: "file" };
-import b313 from "../docs/units/issue-eval.md" with { type: "file" };
-import b314 from "../docs/units/lan-relay.md" with { type: "file" };
-import b315 from "../docs/units/list-tools.md" with { type: "file" };
-import b316 from "../docs/units/local-coffee-e2e.md" with { type: "file" };
-import b317 from "../docs/units/local-project-add.md" with { type: "file" };
-import b318 from "../docs/units/locators.md" with { type: "file" };
-import b319 from "../docs/units/login-status-r6.md" with { type: "file" };
-import b320 from "../docs/units/login-status-r7.md" with { type: "file" };
-import b321 from "../docs/units/login-status-r8.md" with { type: "file" };
-import b322 from "../docs/units/login-status-warn.md" with { type: "file" };
-import b323 from "../docs/units/migrate-r3.md" with { type: "file" };
-import b324 from "../docs/units/missions.md" with { type: "file" };
-import b325 from "../docs/units/native-backbone-board-responsiveness.md" with { type: "file" };
-import b326 from "../docs/units/native-backbone-integration.md" with { type: "file" };
-import b327 from "../docs/units/native-coffee-board-integration.md" with { type: "file" };
-import b328 from "../docs/units/native-coffee-hyperframes.md" with { type: "file" };
-import b329 from "../docs/units/native-coffee-image.md" with { type: "file" };
-import b330 from "../docs/units/native-coffee-kit.md" with { type: "file" };
-import b331 from "../docs/units/native-coffee-real-integration.md" with { type: "file" };
-import b332 from "../docs/units/native-coffee-skills.md" with { type: "file" };
-import b333 from "../docs/units/native-pack-queue-integration.md" with { type: "file" };
-import b334 from "../docs/units/native-queue-vendor-policy.md" with { type: "file" };
-import b335 from "../docs/units/native-standalone.md" with { type: "file" };
-import b336 from "../docs/units/native-tool-errors.md" with { type: "file" };
-import b337 from "../docs/units/non-code-followups.md" with { type: "file" };
-import b338 from "../docs/units/non-code-workflows.md" with { type: "file" };
-import b339 from "../docs/units/observe.md" with { type: "file" };
-import b340 from "../docs/units/onboarding-coffee-journey.md" with { type: "file" };
-import b341 from "../docs/units/one-live-stream.md" with { type: "file" };
-import b342 from "../docs/units/open-browser.md" with { type: "file" };
-import b343 from "../docs/units/pack-genesis-interview-card.md" with { type: "file" };
-import b344 from "../docs/units/pack-genesis-interview-verification.md" with { type: "file" };
-import b345 from "../docs/units/pack-genesis-native.md" with { type: "file" };
-import b346 from "../docs/units/pr-watch.md" with { type: "file" };
-import b347 from "../docs/units/projects.md" with { type: "file" };
-import b348 from "../docs/units/public-attribution-privacy.md" with { type: "file" };
-import b349 from "../docs/units/redaction-rules-r2.md" with { type: "file" };
-import b350 from "../docs/units/redaction-rules.md" with { type: "file" };
-import b351 from "../docs/units/remote-ci-reconcile.md" with { type: "file" };
-import b352 from "../docs/units/remote-ci-run-end-fixture.md" with { type: "file" };
-import b353 from "../docs/units/remote-gates-merge.md" with { type: "file" };
-import b354 from "../docs/units/review-depth-followups.md" with { type: "file" };
-import b355 from "../docs/units/review-modes.md" with { type: "file" };
-import b356 from "../docs/units/review-room.md" with { type: "file" };
-import b357 from "../docs/units/reviewer-depth.md" with { type: "file" };
-import b358 from "../docs/units/round-record.md" with { type: "file" };
-import b359 from "../docs/units/round-sandbox.md" with { type: "file" };
-import b360 from "../docs/units/run-end-and-remove.md" with { type: "file" };
-import b361 from "../docs/units/run-graph-navigation.md" with { type: "file" };
-import b362 from "../docs/units/sandbox-repo.md" with { type: "file" };
-import b363 from "../docs/units/secrets-migrate-r5.md" with { type: "file" };
-import b364 from "../docs/units/secrets-redaction-r3.md" with { type: "file" };
-import b365 from "../docs/units/secrets-redaction-r4.md" with { type: "file" };
-import b366 from "../docs/units/secrets-v1-model.md" with { type: "file" };
-import b367 from "../docs/units/server-lifetime.md" with { type: "file" };
-import b368 from "../docs/units/shared-github-poller.md" with { type: "file" };
-import b369 from "../docs/units/shared-media-library.md" with { type: "file" };
-import b370 from "../docs/units/sidebar-workflow-create.md" with { type: "file" };
-import b371 from "../docs/units/skill-packages.md" with { type: "file" };
-import b372 from "../docs/units/spec-scope-bootstrap.md" with { type: "file" };
-import b373 from "../docs/units/startup-firstmate.md" with { type: "file" };
-import b374 from "../docs/units/startup-recursion.md" with { type: "file" };
-import b375 from "../docs/units/takeover-codex.md" with { type: "file" };
-import b376 from "../docs/units/takeover.md" with { type: "file" };
-import b377 from "../docs/units/task-round.md" with { type: "file" };
-import b378 from "../docs/units/transcripts-attempts-followups.md" with { type: "file" };
-import b379 from "../docs/units/transcripts-attempts.md" with { type: "file" };
-import b380 from "../docs/units/transcripts.md" with { type: "file" };
-import b381 from "../docs/units/ui-test-waits.md" with { type: "file" };
-import b382 from "../docs/units/visual-sandbox.md" with { type: "file" };
-import b383 from "../docs/units/web-open-task-reopen.md" with { type: "file" };
-import b384 from "../docs/units/web-terminal.md" with { type: "file" };
-import b385 from "../docs/units/workflow-definition-export.md" with { type: "file" };
-import b386 from "../docs/units/workflow-overview.md" with { type: "file" };
-import b387 from "../docs/units/workflow-packages.md" with { type: "file" };
-import b388 from "../docs/units/workflow-rename.md" with { type: "file" };
-import b389 from "../docs/units/workflow-semantic-comparison.md" with { type: "file" };
-import b390 from "../docs/units/worktrees.md" with { type: "file" };
-import b391 from "../docs/v2-spec.md" with { type: "file" };
-import b392 from "../docs/w29-local-sandbox.md" with { type: "file" };
+import b98 from "../packs/core/skills/studio-baton/examples/packet.json" with { type: "file" };
+import b99 from "../packs/core/skills/studio-baton/references/boundary-review.md" with { type: "file" };
+import b100 from "../packs/core/skills/studio-baton/references/components.md" with { type: "file" };
+import b101 from "../packs/core/skills/studio-baton/references/diagrams.md" with { type: "file" };
+import b102 from "../packs/core/skills/studio-baton/references/extraction.md" with { type: "file" };
+import b103 from "../packs/core/skills/studio-baton/references/pipeline.md" with { type: "file" };
+import b104 from "../packs/core/skills/studio-baton/references/spec.md" with { type: "file" };
+import b105 from "../packs/core/skills/studio-baton/requirements.txt" with { type: "file" };
+import b106 from "../packs/core/skills/studio-baton/scripts/export_pdf.py" with { type: "file" };
+import b107 from "../packs/core/skills/studio-baton/scripts/figures.py" with { type: "file" };
+import b108 from "../packs/core/skills/studio-baton/scripts/render.py" with { type: "file" };
+import b109 from "../packs/core/skills/studio-baton/scripts/snapshot.py" with { type: "file" };
+import b110 from "../packs/core/skills/studio-baton/scripts/verify.py" with { type: "file" };
+import b111 from "../packs/core/skills/studio-baton/templates/fonts/Geist-Variable.woff2" with { type: "file" };
+import b112 from "../packs/core/skills/studio-baton/templates/fonts/GeistMono-Variable.woff2" with { type: "file" };
+import b113 from "../packs/core/skills/studio-baton/templates/fonts/OFL.txt" with { type: "file" };
+import b114 from "../packs/core/skills/studio-baton/templates/packet.html" with { type: "file" };
+import b115 from "../packs/core/skills/technical-writing/SKILL.md" with { type: "file" };
+import b116 from "../packs/core/skills/translation-zh-tw/SKILL.md" with { type: "file" };
+import b117 from "../packs/core/skills/visual-design-review/SKILL.md" with { type: "file" };
+import b118 from "../packs/core/skills/web-interaction/SKILL.md" with { type: "file" };
+import b119 from "../packs/core/workflows/refine-demo.wf.yaml" with { type: "file" };
+import b120 from "../packs/documents/evals/writer.json" with { type: "file" };
+import b121 from "../packs/documents/manifest.yaml" with { type: "file" };
+import b122 from "../packs/documents/workflows/document.flow.yaml" with { type: "file" };
+import b123 from "../packs/file-organization/checks/plan-gates/check.yaml" with { type: "file" };
+import b124 from "../packs/file-organization/evals/organizer.json" with { type: "file" };
+import b125 from "../packs/file-organization/manifest.yaml" with { type: "file" };
+import b126 from "../packs/file-organization/rules.yaml" with { type: "file" };
+import b127 from "../packs/file-organization/skills/organizer.md" with { type: "file" };
+import b128 from "../packs/file-organization/workflows/organize.flow.yaml" with { type: "file" };
+import b129 from "../packs/firstmate/checks/caller-coverage/check.yaml" with { type: "file" };
+import b130 from "../packs/firstmate/checks/caller-coverage/run" with { type: "file" };
+import b131 from "../packs/firstmate/checks/ci/check.yaml" with { type: "file" };
+import b132 from "../packs/firstmate/checks/ci/run" with { type: "file" };
+import b133 from "../packs/firstmate/checks/covering-suites/check.yaml" with { type: "file" };
+import b134 from "../packs/firstmate/checks/covering-suites/run" with { type: "file" };
+import b135 from "../packs/firstmate/checks/design-scope/check.yaml" with { type: "file" };
+import b136 from "../packs/firstmate/checks/design-verdict/check.yaml" with { type: "file" };
+import b137 from "../packs/firstmate/checks/designer-compare/check.yaml" with { type: "file" };
+import b138 from "../packs/firstmate/checks/done-lines-observable/check.yaml" with { type: "file" };
+import b139 from "../packs/firstmate/checks/done-lines-provable/check.yaml" with { type: "file" };
+import b140 from "../packs/firstmate/checks/done-lines-provable/run" with { type: "file" };
+import b141 from "../packs/firstmate/checks/door-classify/check.yaml" with { type: "file" };
+import b142 from "../packs/firstmate/checks/env-preflight/check.yaml" with { type: "file" };
+import b143 from "../packs/firstmate/checks/fail-first/check.yaml" with { type: "file" };
+import b144 from "../packs/firstmate/checks/fail-first/run" with { type: "file" };
+import b145 from "../packs/firstmate/checks/file-size-cap/check.yaml" with { type: "file" };
+import b146 from "../packs/firstmate/checks/file-size-cap/run" with { type: "file" };
+import b147 from "../packs/firstmate/checks/fixture-modules/check.yaml" with { type: "file" };
+import b148 from "../packs/firstmate/checks/fixture-modules/run" with { type: "file" };
+import b149 from "../packs/firstmate/checks/follow-up-triage/check.yaml" with { type: "file" };
+import b150 from "../packs/firstmate/checks/gate-approval/check.yaml" with { type: "file" };
+import b151 from "../packs/firstmate/checks/gate-branch/check.yaml" with { type: "file" };
+import b152 from "../packs/firstmate/checks/gate-ci/check.yaml" with { type: "file" };
+import b153 from "../packs/firstmate/checks/gate-design/check.yaml" with { type: "file" };
+import b154 from "../packs/firstmate/checks/gate-failfirst/check.yaml" with { type: "file" };
+import b155 from "../packs/firstmate/checks/gate-rebase/check.yaml" with { type: "file" };
+import b156 from "../packs/firstmate/checks/gate-scope/check.yaml" with { type: "file" };
+import b157 from "../packs/firstmate/checks/lints/check.yaml" with { type: "file" };
+import b158 from "../packs/firstmate/checks/main-ci/check.yaml" with { type: "file" };
+import b159 from "../packs/firstmate/checks/main-ci/run" with { type: "file" };
+import b160 from "../packs/firstmate/checks/no-impl-detail/check.yaml" with { type: "file" };
+import b161 from "../packs/firstmate/checks/overlap/check.yaml" with { type: "file" };
+import b162 from "../packs/firstmate/checks/plan-covers-done-lines/check.yaml" with { type: "file" };
+import b163 from "../packs/firstmate/checks/plan-covers-done-lines/run" with { type: "file" };
+import b164 from "../packs/firstmate/checks/questions-listed/check.yaml" with { type: "file" };
+import b165 from "../packs/firstmate/checks/questions-listed/run" with { type: "file" };
+import b166 from "../packs/firstmate/checks/report-schema/check.yaml" with { type: "file" };
+import b167 from "../packs/firstmate/checks/report-schema/run" with { type: "file" };
+import b168 from "../packs/firstmate/checks/retro-trigger/check.yaml" with { type: "file" };
+import b169 from "../packs/firstmate/checks/review-depth/check.yaml" with { type: "file" };
+import b170 from "../packs/firstmate/checks/review-verdict/check.yaml" with { type: "file" };
+import b171 from "../packs/firstmate/checks/scope/check.yaml" with { type: "file" };
+import b172 from "../packs/firstmate/checks/self-update/check.yaml" with { type: "file" };
+import b173 from "../packs/firstmate/checks/self-update/run" with { type: "file" };
+import b174 from "../packs/firstmate/checks/shard-budget/check.yaml" with { type: "file" };
+import b175 from "../packs/firstmate/checks/spec-schema/check.yaml" with { type: "file" };
+import b176 from "../packs/firstmate/checks/spec-schema/run" with { type: "file" };
+import b177 from "../packs/firstmate/checks/ui-captures/check.yaml" with { type: "file" };
+import b178 from "../packs/firstmate/evals/coordinator.json" with { type: "file" };
+import b179 from "../packs/firstmate/manifest.yaml" with { type: "file" };
+import b180 from "../packs/firstmate/policies.yaml" with { type: "file" };
+import b181 from "../packs/firstmate/skills/designer.md" with { type: "file" };
+import b182 from "../packs/firstmate/skills/firstmate.md" with { type: "file" };
+import b183 from "../packs/firstmate/skills/reviewer.md" with { type: "file" };
+import b184 from "../packs/firstmate/skills/worker.md" with { type: "file" };
+import b185 from "../packs/firstmate/workflows/code-firstmate.wf.yaml" with { type: "file" };
+import b186 from "../skins/captain/LICENSE.txt" with { type: "file" };
+import b187 from "../skins/captain/ORIGIN.txt" with { type: "file" };
+import b188 from "../skins/captain/captain.css" with { type: "file" };
+import b189 from "../skins/captain/captain.js" with { type: "file" };
+import b190 from "../skins/captain/index.html" with { type: "file" };
+import b191 from "../skins/captain/manifest.json" with { type: "file" };
+import b192 from "../skins/kit/README.md" with { type: "file" };
+import b193 from "../skins/kit/skin-kit.js" with { type: "file" };
+import b194 from "../skins/terminal/index.html" with { type: "file" };
+import b195 from "../skins/terminal/manifest.json" with { type: "file" };
+import b196 from "../skins/voyage/index.html" with { type: "file" };
+import b197 from "../skins/voyage/manifest.json" with { type: "file" };
+import b198 from "../skins/voyage/voyage.css" with { type: "file" };
+import b199 from "../skins/voyage/voyage.js" with { type: "file" };
+import b200 from "../templates/sandbox-app/.crew/app.json" with { type: "file" };
+import b201 from "../templates/sandbox-app/app/README.md" with { type: "file" };
+import b202 from "../templates/sandbox-app/app/build.ts" with { type: "file" };
+import b203 from "../templates/sandbox-app/app/server.ts" with { type: "file" };
+import b204 from "../templates/sandbox-app/app/shop.ts" with { type: "file" };
+import b205 from "../templates/sandbox-app/test/shop.test.ts" with { type: "file" };
+import b206 from "../templates/sandbox-repo/.crew/gates.json" with { type: "file" };
+import b207 from "../templates/sandbox-repo/.github/CODEOWNERS" with { type: "file" };
+import b208 from "../templates/sandbox-repo/.github/ISSUE_TEMPLATE/bug_report.md" with { type: "file" };
+import b209 from "../templates/sandbox-repo/.github/ISSUE_TEMPLATE/feature_request.md" with { type: "file" };
+import b210 from "../templates/sandbox-repo/.github/pull_request_template.md" with { type: "file" };
+import b211 from "../templates/sandbox-repo/.github/workflows/ci.yml" with { type: "file" };
+import b212 from "../templates/sandbox-repo/CONTRIBUTING.md" with { type: "file" };
+import b213 from "../templates/sandbox-repo/README.md" with { type: "file" };
+import b214 from "../templates/sandbox-repo/README_SANDBOX.md" with { type: "file" };
+import b215 from "../templates/sandbox-repo/package.json" with { type: "file" };
+import b216 from "../templates/sandbox-repo/scripts/lint.ts" with { type: "file" };
+import b217 from "../templates/sandbox-repo/scripts/test-shard.ts" with { type: "file" };
+import b218 from "../templates/sandbox-repo/src/money.ts" with { type: "file" };
+import b219 from "../templates/sandbox-repo/test/format.test.ts" with { type: "file" };
+import b220 from "../templates/sandbox-repo/test/money.test.ts" with { type: "file" };
+import b221 from "../templates/sandbox-repo/tsconfig.json" with { type: "file" };
+import b222 from "../manual/code-firstmate/coordinator.md" with { type: "file" };
+import b223 from "../manual/code-firstmate/designer.md" with { type: "file" };
+import b224 from "../manual/code-firstmate/github.md" with { type: "file" };
+import b225 from "../manual/code-firstmate/reviewer.md" with { type: "file" };
+import b226 from "../manual/code-firstmate/worker.md" with { type: "file" };
+import b227 from "../manual/coffee-kit/overview.md" with { type: "file" };
+import b228 from "../manual/coffee-kit/worker.md" with { type: "file" };
+import b229 from "../manual/documents/writer.md" with { type: "file" };
+import b230 from "../manual/file-organization/overview.md" with { type: "file" };
+import b231 from "../manual/hello-crew-studio/overview.md" with { type: "file" };
+import b232 from "../manual/images/overview.md" with { type: "file" };
+import b233 from "../manual/index.md" with { type: "file" };
+import b234 from "../manual/studio/agents.md" with { type: "file" };
+import b235 from "../manual/studio/crew.md" with { type: "file" };
+import b236 from "../manual/studio/deliver.md" with { type: "file" };
+import b237 from "../manual/studio/firstmate.md" with { type: "file" };
+import b238 from "../manual/studio/pages/missions.md" with { type: "file" };
+import b239 from "../manual/studio/pages/prs.md" with { type: "file" };
+import b240 from "../manual/studio/pages/review-room.md" with { type: "file" };
+import b241 from "../manual/studio/pages.md" with { type: "file" };
+import b242 from "../manual/video/editor.md" with { type: "file" };
+import b243 from "../manual/web-prototype/designer.md" with { type: "file" };
+import b244 from "../docs/acceptance.md" with { type: "file" };
+import b245 from "../docs/architecture.md" with { type: "file" };
+import b246 from "../docs/check-contract.md" with { type: "file" };
+import b247 from "../docs/ci.md" with { type: "file" };
+import b248 from "../docs/code-firstmate-pipeline.md" with { type: "file" };
+import b249 from "../docs/live-acceptance.md" with { type: "file" };
+import b250 from "../docs/local-execution.md" with { type: "file" };
+import b251 from "../docs/milestones-m6-m8.md" with { type: "file" };
+import b252 from "../docs/pack-genesis.md" with { type: "file" };
+import b253 from "../docs/setup-and-reference.md" with { type: "file" };
+import b254 from "../docs/units/agent-skills.md" with { type: "file" };
+import b255 from "../docs/units/backbone-nav.md" with { type: "file" };
+import b256 from "../docs/units/board.md" with { type: "file" };
+import b257 from "../docs/units/branch-intake.md" with { type: "file" };
+import b258 from "../docs/units/captain-card-ime.md" with { type: "file" };
+import b259 from "../docs/units/card-zh-quality.md" with { type: "file" };
+import b260 from "../docs/units/chat-attachments.md" with { type: "file" };
+import b261 from "../docs/units/check-runtime.md" with { type: "file" };
+import b262 from "../docs/units/claude-native-capability.md" with { type: "file" };
+import b263 from "../docs/units/cli-mcp-grant.md" with { type: "file" };
+import b264 from "../docs/units/cli.md" with { type: "file" };
+import b265 from "../docs/units/cloud-handoff.md" with { type: "file" };
+import b266 from "../docs/units/code-firstmate-smoke.md" with { type: "file" };
+import b267 from "../docs/units/codex-auth-timestamp.md" with { type: "file" };
+import b268 from "../docs/units/codex-independent-login.md" with { type: "file" };
+import b269 from "../docs/units/codex-login-welcome.md" with { type: "file" };
+import b270 from "../docs/units/codex-toolchain.md" with { type: "file" };
+import b271 from "../docs/units/coffee-local-render-jobs.md" with { type: "file" };
+import b272 from "../docs/units/coffee-staffing-recovery.md" with { type: "file" };
+import b273 from "../docs/units/compare-transcripts.md" with { type: "file" };
+import b274 from "../docs/units/crew-studio-agents.md" with { type: "file" };
+import b275 from "../docs/units/default-workflow-catalog.md" with { type: "file" };
+import b276 from "../docs/units/first-workflow-tutorial.md" with { type: "file" };
+import b277 from "../docs/units/firstmate-general-cli.md" with { type: "file" };
+import b278 from "../docs/units/firstmate-generated-media.md" with { type: "file" };
+import b279 from "../docs/units/firstmate-project-registration.md" with { type: "file" };
+import b280 from "../docs/units/firstmate-staffing.md" with { type: "file" };
+import b281 from "../docs/units/fix-backbone-nav-r2.md" with { type: "file" };
+import b282 from "../docs/units/fix-backbone-nav-r3.md" with { type: "file" };
+import b283 from "../docs/units/fix-backbone-nav.md" with { type: "file" };
+import b284 from "../docs/units/fix-legacy-a1-credentials.md" with { type: "file" };
+import b285 from "../docs/units/fix-legacy-c-privacy.md" with { type: "file" };
+import b286 from "../docs/units/fix-migrate-r2.md" with { type: "file" };
+import b287 from "../docs/units/fix-migrate-stream.md" with { type: "file" };
+import b288 from "../docs/units/fix-record-smoke-r2.md" with { type: "file" };
+import b289 from "../docs/units/fix-round-record-r1.md" with { type: "file" };
+import b290 from "../docs/units/fix-round-sandbox-cli.md" with { type: "file" };
+import b291 from "../docs/units/fix-round-sandbox-r1.md" with { type: "file" };
+import b292 from "../docs/units/fix-runtime-authority.md" with { type: "file" };
+import b293 from "../docs/units/fix-runtime-contract.md" with { type: "file" };
+import b294 from "../docs/units/fix-runtime-durability.md" with { type: "file" };
+import b295 from "../docs/units/fix-runtime-followups.md" with { type: "file" };
+import b296 from "../docs/units/fix-runtime-generic.md" with { type: "file" };
+import b297 from "../docs/units/fix-runtime-ids.md" with { type: "file" };
+import b298 from "../docs/units/fix-runtime-lifetime.md" with { type: "file" };
+import b299 from "../docs/units/fix-runtime-r2.md" with { type: "file" };
+import b300 from "../docs/units/fix-runtime-sandbox.md" with { type: "file" };
+import b301 from "../docs/units/fix-runtime-tests.md" with { type: "file" };
+import b302 from "../docs/units/fix-runtime-ui-stream.md" with { type: "file" };
+import b303 from "../docs/units/fix-sandbox-repo-r2.md" with { type: "file" };
+import b304 from "../docs/units/fix-sandbox-repo.md" with { type: "file" };
+import b305 from "../docs/units/fix-sandbox-worktrees-r2.md" with { type: "file" };
+import b306 from "../docs/units/fix-sb-nav-leftovers.md" with { type: "file" };
+import b307 from "../docs/units/fix-smoke-r1.md" with { type: "file" };
+import b308 from "../docs/units/fix-worktrees-r1.md" with { type: "file" };
+import b309 from "../docs/units/github-foundation.md" with { type: "file" };
+import b310 from "../docs/units/github-review-workflow.md" with { type: "file" };
+import b311 from "../docs/units/graph-simple-view.md" with { type: "file" };
+import b312 from "../docs/units/graph-tidy.md" with { type: "file" };
+import b313 from "../docs/units/image-refine-context.md" with { type: "file" };
+import b314 from "../docs/units/inbox-live.md" with { type: "file" };
+import b315 from "../docs/units/inbox-studio-cards.md" with { type: "file" };
+import b316 from "../docs/units/intent-merge-card.md" with { type: "file" };
+import b317 from "../docs/units/issue-eval.md" with { type: "file" };
+import b318 from "../docs/units/lan-relay.md" with { type: "file" };
+import b319 from "../docs/units/list-tools.md" with { type: "file" };
+import b320 from "../docs/units/local-coffee-e2e.md" with { type: "file" };
+import b321 from "../docs/units/local-project-add.md" with { type: "file" };
+import b322 from "../docs/units/locators.md" with { type: "file" };
+import b323 from "../docs/units/login-status-r6.md" with { type: "file" };
+import b324 from "../docs/units/login-status-r7.md" with { type: "file" };
+import b325 from "../docs/units/login-status-r8.md" with { type: "file" };
+import b326 from "../docs/units/login-status-warn.md" with { type: "file" };
+import b327 from "../docs/units/migrate-r3.md" with { type: "file" };
+import b328 from "../docs/units/missions.md" with { type: "file" };
+import b329 from "../docs/units/native-backbone-board-responsiveness.md" with { type: "file" };
+import b330 from "../docs/units/native-backbone-integration.md" with { type: "file" };
+import b331 from "../docs/units/native-coffee-board-integration.md" with { type: "file" };
+import b332 from "../docs/units/native-coffee-hyperframes.md" with { type: "file" };
+import b333 from "../docs/units/native-coffee-image.md" with { type: "file" };
+import b334 from "../docs/units/native-coffee-kit.md" with { type: "file" };
+import b335 from "../docs/units/native-coffee-real-integration.md" with { type: "file" };
+import b336 from "../docs/units/native-coffee-skills.md" with { type: "file" };
+import b337 from "../docs/units/native-pack-queue-integration.md" with { type: "file" };
+import b338 from "../docs/units/native-queue-vendor-policy.md" with { type: "file" };
+import b339 from "../docs/units/native-standalone.md" with { type: "file" };
+import b340 from "../docs/units/native-tool-errors.md" with { type: "file" };
+import b341 from "../docs/units/non-code-followups.md" with { type: "file" };
+import b342 from "../docs/units/non-code-workflows.md" with { type: "file" };
+import b343 from "../docs/units/observe.md" with { type: "file" };
+import b344 from "../docs/units/onboarding-coffee-journey.md" with { type: "file" };
+import b345 from "../docs/units/one-live-stream.md" with { type: "file" };
+import b346 from "../docs/units/open-browser.md" with { type: "file" };
+import b347 from "../docs/units/pack-genesis-interview-card.md" with { type: "file" };
+import b348 from "../docs/units/pack-genesis-interview-verification.md" with { type: "file" };
+import b349 from "../docs/units/pack-genesis-native.md" with { type: "file" };
+import b350 from "../docs/units/pr-watch.md" with { type: "file" };
+import b351 from "../docs/units/projects.md" with { type: "file" };
+import b352 from "../docs/units/public-attribution-privacy.md" with { type: "file" };
+import b353 from "../docs/units/redaction-rules-r2.md" with { type: "file" };
+import b354 from "../docs/units/redaction-rules.md" with { type: "file" };
+import b355 from "../docs/units/remote-ci-reconcile.md" with { type: "file" };
+import b356 from "../docs/units/remote-ci-run-end-fixture.md" with { type: "file" };
+import b357 from "../docs/units/remote-gates-merge.md" with { type: "file" };
+import b358 from "../docs/units/review-depth-followups.md" with { type: "file" };
+import b359 from "../docs/units/review-modes.md" with { type: "file" };
+import b360 from "../docs/units/review-room.md" with { type: "file" };
+import b361 from "../docs/units/reviewer-depth.md" with { type: "file" };
+import b362 from "../docs/units/round-record.md" with { type: "file" };
+import b363 from "../docs/units/round-sandbox.md" with { type: "file" };
+import b364 from "../docs/units/run-end-and-remove.md" with { type: "file" };
+import b365 from "../docs/units/run-graph-navigation.md" with { type: "file" };
+import b366 from "../docs/units/sandbox-repo.md" with { type: "file" };
+import b367 from "../docs/units/secrets-migrate-r5.md" with { type: "file" };
+import b368 from "../docs/units/secrets-redaction-r3.md" with { type: "file" };
+import b369 from "../docs/units/secrets-redaction-r4.md" with { type: "file" };
+import b370 from "../docs/units/secrets-v1-model.md" with { type: "file" };
+import b371 from "../docs/units/server-lifetime.md" with { type: "file" };
+import b372 from "../docs/units/shared-github-poller.md" with { type: "file" };
+import b373 from "../docs/units/shared-media-library.md" with { type: "file" };
+import b374 from "../docs/units/sidebar-workflow-create.md" with { type: "file" };
+import b375 from "../docs/units/skill-packages.md" with { type: "file" };
+import b376 from "../docs/units/spec-scope-bootstrap.md" with { type: "file" };
+import b377 from "../docs/units/startup-firstmate.md" with { type: "file" };
+import b378 from "../docs/units/startup-recursion.md" with { type: "file" };
+import b379 from "../docs/units/takeover-codex.md" with { type: "file" };
+import b380 from "../docs/units/takeover.md" with { type: "file" };
+import b381 from "../docs/units/task-round.md" with { type: "file" };
+import b382 from "../docs/units/transcripts-attempts-followups.md" with { type: "file" };
+import b383 from "../docs/units/transcripts-attempts.md" with { type: "file" };
+import b384 from "../docs/units/transcripts.md" with { type: "file" };
+import b385 from "../docs/units/ui-test-waits.md" with { type: "file" };
+import b386 from "../docs/units/visual-sandbox.md" with { type: "file" };
+import b387 from "../docs/units/web-open-task-reopen.md" with { type: "file" };
+import b388 from "../docs/units/web-terminal.md" with { type: "file" };
+import b389 from "../docs/units/workflow-definition-export.md" with { type: "file" };
+import b390 from "../docs/units/workflow-overview.md" with { type: "file" };
+import b391 from "../docs/units/workflow-packages.md" with { type: "file" };
+import b392 from "../docs/units/workflow-rename.md" with { type: "file" };
+import b393 from "../docs/units/workflow-semantic-comparison.md" with { type: "file" };
+import b394 from "../docs/units/worktrees.md" with { type: "file" };
+import b395 from "../docs/v2-spec.md" with { type: "file" };
+import b396 from "../docs/w29-local-sandbox.md" with { type: "file" };
 
 export const BUNDLED: Record<string, string> = {
   "workflows/change.flow.yaml": b0,
@@ -493,299 +497,303 @@ export const BUNDLED: Record<string, string> = {
   "packs/core/skills/studio-baton/diagram-design/references/type-swimlane.md": b95,
   "packs/core/skills/studio-baton/diagram-design/references/type-timeline.md": b96,
   "packs/core/skills/studio-baton/diagram-design/references/type-tree.md": b97,
-  "packs/core/skills/studio-baton/references/boundary-review.md": b98,
-  "packs/core/skills/studio-baton/references/components.md": b99,
-  "packs/core/skills/studio-baton/references/diagrams.md": b100,
-  "packs/core/skills/studio-baton/references/extraction.md": b101,
-  "packs/core/skills/studio-baton/references/pipeline.md": b102,
-  "packs/core/skills/studio-baton/references/spec.md": b103,
-  "packs/core/skills/studio-baton/requirements.txt": b104,
-  "packs/core/skills/studio-baton/scripts/export_pdf.py": b105,
-  "packs/core/skills/studio-baton/scripts/figures.py": b106,
-  "packs/core/skills/studio-baton/scripts/render.py": b107,
-  "packs/core/skills/studio-baton/scripts/snapshot.py": b108,
-  "packs/core/skills/studio-baton/scripts/verify.py": b109,
-  "packs/core/skills/studio-baton/templates/packet.html": b110,
-  "packs/core/skills/technical-writing/SKILL.md": b111,
-  "packs/core/skills/translation-zh-tw/SKILL.md": b112,
-  "packs/core/skills/visual-design-review/SKILL.md": b113,
-  "packs/core/skills/web-interaction/SKILL.md": b114,
-  "packs/core/workflows/refine-demo.wf.yaml": b115,
-  "packs/documents/evals/writer.json": b116,
-  "packs/documents/manifest.yaml": b117,
-  "packs/documents/workflows/document.flow.yaml": b118,
-  "packs/file-organization/checks/plan-gates/check.yaml": b119,
-  "packs/file-organization/evals/organizer.json": b120,
-  "packs/file-organization/manifest.yaml": b121,
-  "packs/file-organization/rules.yaml": b122,
-  "packs/file-organization/skills/organizer.md": b123,
-  "packs/file-organization/workflows/organize.flow.yaml": b124,
-  "packs/firstmate/checks/caller-coverage/check.yaml": b125,
-  "packs/firstmate/checks/caller-coverage/run": b126,
-  "packs/firstmate/checks/ci/check.yaml": b127,
-  "packs/firstmate/checks/ci/run": b128,
-  "packs/firstmate/checks/covering-suites/check.yaml": b129,
-  "packs/firstmate/checks/covering-suites/run": b130,
-  "packs/firstmate/checks/design-scope/check.yaml": b131,
-  "packs/firstmate/checks/design-verdict/check.yaml": b132,
-  "packs/firstmate/checks/designer-compare/check.yaml": b133,
-  "packs/firstmate/checks/done-lines-observable/check.yaml": b134,
-  "packs/firstmate/checks/done-lines-provable/check.yaml": b135,
-  "packs/firstmate/checks/done-lines-provable/run": b136,
-  "packs/firstmate/checks/door-classify/check.yaml": b137,
-  "packs/firstmate/checks/env-preflight/check.yaml": b138,
-  "packs/firstmate/checks/fail-first/check.yaml": b139,
-  "packs/firstmate/checks/fail-first/run": b140,
-  "packs/firstmate/checks/file-size-cap/check.yaml": b141,
-  "packs/firstmate/checks/file-size-cap/run": b142,
-  "packs/firstmate/checks/fixture-modules/check.yaml": b143,
-  "packs/firstmate/checks/fixture-modules/run": b144,
-  "packs/firstmate/checks/follow-up-triage/check.yaml": b145,
-  "packs/firstmate/checks/gate-approval/check.yaml": b146,
-  "packs/firstmate/checks/gate-branch/check.yaml": b147,
-  "packs/firstmate/checks/gate-ci/check.yaml": b148,
-  "packs/firstmate/checks/gate-design/check.yaml": b149,
-  "packs/firstmate/checks/gate-failfirst/check.yaml": b150,
-  "packs/firstmate/checks/gate-rebase/check.yaml": b151,
-  "packs/firstmate/checks/gate-scope/check.yaml": b152,
-  "packs/firstmate/checks/lints/check.yaml": b153,
-  "packs/firstmate/checks/main-ci/check.yaml": b154,
-  "packs/firstmate/checks/main-ci/run": b155,
-  "packs/firstmate/checks/no-impl-detail/check.yaml": b156,
-  "packs/firstmate/checks/overlap/check.yaml": b157,
-  "packs/firstmate/checks/plan-covers-done-lines/check.yaml": b158,
-  "packs/firstmate/checks/plan-covers-done-lines/run": b159,
-  "packs/firstmate/checks/questions-listed/check.yaml": b160,
-  "packs/firstmate/checks/questions-listed/run": b161,
-  "packs/firstmate/checks/report-schema/check.yaml": b162,
-  "packs/firstmate/checks/report-schema/run": b163,
-  "packs/firstmate/checks/retro-trigger/check.yaml": b164,
-  "packs/firstmate/checks/review-depth/check.yaml": b165,
-  "packs/firstmate/checks/review-verdict/check.yaml": b166,
-  "packs/firstmate/checks/scope/check.yaml": b167,
-  "packs/firstmate/checks/self-update/check.yaml": b168,
-  "packs/firstmate/checks/self-update/run": b169,
-  "packs/firstmate/checks/shard-budget/check.yaml": b170,
-  "packs/firstmate/checks/spec-schema/check.yaml": b171,
-  "packs/firstmate/checks/spec-schema/run": b172,
-  "packs/firstmate/checks/ui-captures/check.yaml": b173,
-  "packs/firstmate/evals/coordinator.json": b174,
-  "packs/firstmate/manifest.yaml": b175,
-  "packs/firstmate/policies.yaml": b176,
-  "packs/firstmate/skills/designer.md": b177,
-  "packs/firstmate/skills/firstmate.md": b178,
-  "packs/firstmate/skills/reviewer.md": b179,
-  "packs/firstmate/skills/worker.md": b180,
-  "packs/firstmate/workflows/code-firstmate.wf.yaml": b181,
-  "skins/captain/LICENSE.txt": b182,
-  "skins/captain/ORIGIN.txt": b183,
-  "skins/captain/captain.css": b184,
-  "skins/captain/captain.js": b185,
-  "skins/captain/index.html": b186,
-  "skins/captain/manifest.json": b187,
-  "skins/kit/README.md": b188,
-  "skins/kit/skin-kit.js": b189,
-  "skins/terminal/index.html": b190,
-  "skins/terminal/manifest.json": b191,
-  "skins/voyage/index.html": b192,
-  "skins/voyage/manifest.json": b193,
-  "skins/voyage/voyage.css": b194,
-  "skins/voyage/voyage.js": b195,
-  "templates/sandbox-app/.crew/app.json": b196,
-  "templates/sandbox-app/app/README.md": b197,
-  "templates/sandbox-app/app/build.ts": b198,
-  "templates/sandbox-app/app/server.ts": b199,
-  "templates/sandbox-app/app/shop.ts": b200,
-  "templates/sandbox-app/test/shop.test.ts": b201,
-  "templates/sandbox-repo/.crew/gates.json": b202,
-  "templates/sandbox-repo/.github/CODEOWNERS": b203,
-  "templates/sandbox-repo/.github/ISSUE_TEMPLATE/bug_report.md": b204,
-  "templates/sandbox-repo/.github/ISSUE_TEMPLATE/feature_request.md": b205,
-  "templates/sandbox-repo/.github/pull_request_template.md": b206,
-  "templates/sandbox-repo/.github/workflows/ci.yml": b207,
-  "templates/sandbox-repo/CONTRIBUTING.md": b208,
-  "templates/sandbox-repo/README.md": b209,
-  "templates/sandbox-repo/README_SANDBOX.md": b210,
-  "templates/sandbox-repo/package.json": b211,
-  "templates/sandbox-repo/scripts/lint.ts": b212,
-  "templates/sandbox-repo/scripts/test-shard.ts": b213,
-  "templates/sandbox-repo/src/money.ts": b214,
-  "templates/sandbox-repo/test/format.test.ts": b215,
-  "templates/sandbox-repo/test/money.test.ts": b216,
-  "templates/sandbox-repo/tsconfig.json": b217,
-  "manual/code-firstmate/coordinator.md": b218,
-  "manual/code-firstmate/designer.md": b219,
-  "manual/code-firstmate/github.md": b220,
-  "manual/code-firstmate/reviewer.md": b221,
-  "manual/code-firstmate/worker.md": b222,
-  "manual/coffee-kit/overview.md": b223,
-  "manual/coffee-kit/worker.md": b224,
-  "manual/documents/writer.md": b225,
-  "manual/file-organization/overview.md": b226,
-  "manual/hello-crew-studio/overview.md": b227,
-  "manual/images/overview.md": b228,
-  "manual/index.md": b229,
-  "manual/studio/agents.md": b230,
-  "manual/studio/crew.md": b231,
-  "manual/studio/deliver.md": b232,
-  "manual/studio/firstmate.md": b233,
-  "manual/studio/pages/missions.md": b234,
-  "manual/studio/pages/prs.md": b235,
-  "manual/studio/pages/review-room.md": b236,
-  "manual/studio/pages.md": b237,
-  "manual/video/editor.md": b238,
-  "manual/web-prototype/designer.md": b239,
-  "docs/acceptance.md": b240,
-  "docs/architecture.md": b241,
-  "docs/check-contract.md": b242,
-  "docs/ci.md": b243,
-  "docs/code-firstmate-pipeline.md": b244,
-  "docs/live-acceptance.md": b245,
-  "docs/local-execution.md": b246,
-  "docs/milestones-m6-m8.md": b247,
-  "docs/pack-genesis.md": b248,
-  "docs/setup-and-reference.md": b249,
-  "docs/units/agent-skills.md": b250,
-  "docs/units/backbone-nav.md": b251,
-  "docs/units/board.md": b252,
-  "docs/units/branch-intake.md": b253,
-  "docs/units/captain-card-ime.md": b254,
-  "docs/units/card-zh-quality.md": b255,
-  "docs/units/chat-attachments.md": b256,
-  "docs/units/check-runtime.md": b257,
-  "docs/units/claude-native-capability.md": b258,
-  "docs/units/cli-mcp-grant.md": b259,
-  "docs/units/cli.md": b260,
-  "docs/units/cloud-handoff.md": b261,
-  "docs/units/code-firstmate-smoke.md": b262,
-  "docs/units/codex-auth-timestamp.md": b263,
-  "docs/units/codex-independent-login.md": b264,
-  "docs/units/codex-login-welcome.md": b265,
-  "docs/units/codex-toolchain.md": b266,
-  "docs/units/coffee-local-render-jobs.md": b267,
-  "docs/units/coffee-staffing-recovery.md": b268,
-  "docs/units/compare-transcripts.md": b269,
-  "docs/units/crew-studio-agents.md": b270,
-  "docs/units/default-workflow-catalog.md": b271,
-  "docs/units/first-workflow-tutorial.md": b272,
-  "docs/units/firstmate-general-cli.md": b273,
-  "docs/units/firstmate-generated-media.md": b274,
-  "docs/units/firstmate-project-registration.md": b275,
-  "docs/units/firstmate-staffing.md": b276,
-  "docs/units/fix-backbone-nav-r2.md": b277,
-  "docs/units/fix-backbone-nav-r3.md": b278,
-  "docs/units/fix-backbone-nav.md": b279,
-  "docs/units/fix-legacy-a1-credentials.md": b280,
-  "docs/units/fix-legacy-c-privacy.md": b281,
-  "docs/units/fix-migrate-r2.md": b282,
-  "docs/units/fix-migrate-stream.md": b283,
-  "docs/units/fix-record-smoke-r2.md": b284,
-  "docs/units/fix-round-record-r1.md": b285,
-  "docs/units/fix-round-sandbox-cli.md": b286,
-  "docs/units/fix-round-sandbox-r1.md": b287,
-  "docs/units/fix-runtime-authority.md": b288,
-  "docs/units/fix-runtime-contract.md": b289,
-  "docs/units/fix-runtime-durability.md": b290,
-  "docs/units/fix-runtime-followups.md": b291,
-  "docs/units/fix-runtime-generic.md": b292,
-  "docs/units/fix-runtime-ids.md": b293,
-  "docs/units/fix-runtime-lifetime.md": b294,
-  "docs/units/fix-runtime-r2.md": b295,
-  "docs/units/fix-runtime-sandbox.md": b296,
-  "docs/units/fix-runtime-tests.md": b297,
-  "docs/units/fix-runtime-ui-stream.md": b298,
-  "docs/units/fix-sandbox-repo-r2.md": b299,
-  "docs/units/fix-sandbox-repo.md": b300,
-  "docs/units/fix-sandbox-worktrees-r2.md": b301,
-  "docs/units/fix-sb-nav-leftovers.md": b302,
-  "docs/units/fix-smoke-r1.md": b303,
-  "docs/units/fix-worktrees-r1.md": b304,
-  "docs/units/github-foundation.md": b305,
-  "docs/units/github-review-workflow.md": b306,
-  "docs/units/graph-simple-view.md": b307,
-  "docs/units/graph-tidy.md": b308,
-  "docs/units/image-refine-context.md": b309,
-  "docs/units/inbox-live.md": b310,
-  "docs/units/inbox-studio-cards.md": b311,
-  "docs/units/intent-merge-card.md": b312,
-  "docs/units/issue-eval.md": b313,
-  "docs/units/lan-relay.md": b314,
-  "docs/units/list-tools.md": b315,
-  "docs/units/local-coffee-e2e.md": b316,
-  "docs/units/local-project-add.md": b317,
-  "docs/units/locators.md": b318,
-  "docs/units/login-status-r6.md": b319,
-  "docs/units/login-status-r7.md": b320,
-  "docs/units/login-status-r8.md": b321,
-  "docs/units/login-status-warn.md": b322,
-  "docs/units/migrate-r3.md": b323,
-  "docs/units/missions.md": b324,
-  "docs/units/native-backbone-board-responsiveness.md": b325,
-  "docs/units/native-backbone-integration.md": b326,
-  "docs/units/native-coffee-board-integration.md": b327,
-  "docs/units/native-coffee-hyperframes.md": b328,
-  "docs/units/native-coffee-image.md": b329,
-  "docs/units/native-coffee-kit.md": b330,
-  "docs/units/native-coffee-real-integration.md": b331,
-  "docs/units/native-coffee-skills.md": b332,
-  "docs/units/native-pack-queue-integration.md": b333,
-  "docs/units/native-queue-vendor-policy.md": b334,
-  "docs/units/native-standalone.md": b335,
-  "docs/units/native-tool-errors.md": b336,
-  "docs/units/non-code-followups.md": b337,
-  "docs/units/non-code-workflows.md": b338,
-  "docs/units/observe.md": b339,
-  "docs/units/onboarding-coffee-journey.md": b340,
-  "docs/units/one-live-stream.md": b341,
-  "docs/units/open-browser.md": b342,
-  "docs/units/pack-genesis-interview-card.md": b343,
-  "docs/units/pack-genesis-interview-verification.md": b344,
-  "docs/units/pack-genesis-native.md": b345,
-  "docs/units/pr-watch.md": b346,
-  "docs/units/projects.md": b347,
-  "docs/units/public-attribution-privacy.md": b348,
-  "docs/units/redaction-rules-r2.md": b349,
-  "docs/units/redaction-rules.md": b350,
-  "docs/units/remote-ci-reconcile.md": b351,
-  "docs/units/remote-ci-run-end-fixture.md": b352,
-  "docs/units/remote-gates-merge.md": b353,
-  "docs/units/review-depth-followups.md": b354,
-  "docs/units/review-modes.md": b355,
-  "docs/units/review-room.md": b356,
-  "docs/units/reviewer-depth.md": b357,
-  "docs/units/round-record.md": b358,
-  "docs/units/round-sandbox.md": b359,
-  "docs/units/run-end-and-remove.md": b360,
-  "docs/units/run-graph-navigation.md": b361,
-  "docs/units/sandbox-repo.md": b362,
-  "docs/units/secrets-migrate-r5.md": b363,
-  "docs/units/secrets-redaction-r3.md": b364,
-  "docs/units/secrets-redaction-r4.md": b365,
-  "docs/units/secrets-v1-model.md": b366,
-  "docs/units/server-lifetime.md": b367,
-  "docs/units/shared-github-poller.md": b368,
-  "docs/units/shared-media-library.md": b369,
-  "docs/units/sidebar-workflow-create.md": b370,
-  "docs/units/skill-packages.md": b371,
-  "docs/units/spec-scope-bootstrap.md": b372,
-  "docs/units/startup-firstmate.md": b373,
-  "docs/units/startup-recursion.md": b374,
-  "docs/units/takeover-codex.md": b375,
-  "docs/units/takeover.md": b376,
-  "docs/units/task-round.md": b377,
-  "docs/units/transcripts-attempts-followups.md": b378,
-  "docs/units/transcripts-attempts.md": b379,
-  "docs/units/transcripts.md": b380,
-  "docs/units/ui-test-waits.md": b381,
-  "docs/units/visual-sandbox.md": b382,
-  "docs/units/web-open-task-reopen.md": b383,
-  "docs/units/web-terminal.md": b384,
-  "docs/units/workflow-definition-export.md": b385,
-  "docs/units/workflow-overview.md": b386,
-  "docs/units/workflow-packages.md": b387,
-  "docs/units/workflow-rename.md": b388,
-  "docs/units/workflow-semantic-comparison.md": b389,
-  "docs/units/worktrees.md": b390,
-  "docs/v2-spec.md": b391,
-  "docs/w29-local-sandbox.md": b392,
+  "packs/core/skills/studio-baton/examples/packet.json": b98,
+  "packs/core/skills/studio-baton/references/boundary-review.md": b99,
+  "packs/core/skills/studio-baton/references/components.md": b100,
+  "packs/core/skills/studio-baton/references/diagrams.md": b101,
+  "packs/core/skills/studio-baton/references/extraction.md": b102,
+  "packs/core/skills/studio-baton/references/pipeline.md": b103,
+  "packs/core/skills/studio-baton/references/spec.md": b104,
+  "packs/core/skills/studio-baton/requirements.txt": b105,
+  "packs/core/skills/studio-baton/scripts/export_pdf.py": b106,
+  "packs/core/skills/studio-baton/scripts/figures.py": b107,
+  "packs/core/skills/studio-baton/scripts/render.py": b108,
+  "packs/core/skills/studio-baton/scripts/snapshot.py": b109,
+  "packs/core/skills/studio-baton/scripts/verify.py": b110,
+  "packs/core/skills/studio-baton/templates/fonts/Geist-Variable.woff2": b111,
+  "packs/core/skills/studio-baton/templates/fonts/GeistMono-Variable.woff2": b112,
+  "packs/core/skills/studio-baton/templates/fonts/OFL.txt": b113,
+  "packs/core/skills/studio-baton/templates/packet.html": b114,
+  "packs/core/skills/technical-writing/SKILL.md": b115,
+  "packs/core/skills/translation-zh-tw/SKILL.md": b116,
+  "packs/core/skills/visual-design-review/SKILL.md": b117,
+  "packs/core/skills/web-interaction/SKILL.md": b118,
+  "packs/core/workflows/refine-demo.wf.yaml": b119,
+  "packs/documents/evals/writer.json": b120,
+  "packs/documents/manifest.yaml": b121,
+  "packs/documents/workflows/document.flow.yaml": b122,
+  "packs/file-organization/checks/plan-gates/check.yaml": b123,
+  "packs/file-organization/evals/organizer.json": b124,
+  "packs/file-organization/manifest.yaml": b125,
+  "packs/file-organization/rules.yaml": b126,
+  "packs/file-organization/skills/organizer.md": b127,
+  "packs/file-organization/workflows/organize.flow.yaml": b128,
+  "packs/firstmate/checks/caller-coverage/check.yaml": b129,
+  "packs/firstmate/checks/caller-coverage/run": b130,
+  "packs/firstmate/checks/ci/check.yaml": b131,
+  "packs/firstmate/checks/ci/run": b132,
+  "packs/firstmate/checks/covering-suites/check.yaml": b133,
+  "packs/firstmate/checks/covering-suites/run": b134,
+  "packs/firstmate/checks/design-scope/check.yaml": b135,
+  "packs/firstmate/checks/design-verdict/check.yaml": b136,
+  "packs/firstmate/checks/designer-compare/check.yaml": b137,
+  "packs/firstmate/checks/done-lines-observable/check.yaml": b138,
+  "packs/firstmate/checks/done-lines-provable/check.yaml": b139,
+  "packs/firstmate/checks/done-lines-provable/run": b140,
+  "packs/firstmate/checks/door-classify/check.yaml": b141,
+  "packs/firstmate/checks/env-preflight/check.yaml": b142,
+  "packs/firstmate/checks/fail-first/check.yaml": b143,
+  "packs/firstmate/checks/fail-first/run": b144,
+  "packs/firstmate/checks/file-size-cap/check.yaml": b145,
+  "packs/firstmate/checks/file-size-cap/run": b146,
+  "packs/firstmate/checks/fixture-modules/check.yaml": b147,
+  "packs/firstmate/checks/fixture-modules/run": b148,
+  "packs/firstmate/checks/follow-up-triage/check.yaml": b149,
+  "packs/firstmate/checks/gate-approval/check.yaml": b150,
+  "packs/firstmate/checks/gate-branch/check.yaml": b151,
+  "packs/firstmate/checks/gate-ci/check.yaml": b152,
+  "packs/firstmate/checks/gate-design/check.yaml": b153,
+  "packs/firstmate/checks/gate-failfirst/check.yaml": b154,
+  "packs/firstmate/checks/gate-rebase/check.yaml": b155,
+  "packs/firstmate/checks/gate-scope/check.yaml": b156,
+  "packs/firstmate/checks/lints/check.yaml": b157,
+  "packs/firstmate/checks/main-ci/check.yaml": b158,
+  "packs/firstmate/checks/main-ci/run": b159,
+  "packs/firstmate/checks/no-impl-detail/check.yaml": b160,
+  "packs/firstmate/checks/overlap/check.yaml": b161,
+  "packs/firstmate/checks/plan-covers-done-lines/check.yaml": b162,
+  "packs/firstmate/checks/plan-covers-done-lines/run": b163,
+  "packs/firstmate/checks/questions-listed/check.yaml": b164,
+  "packs/firstmate/checks/questions-listed/run": b165,
+  "packs/firstmate/checks/report-schema/check.yaml": b166,
+  "packs/firstmate/checks/report-schema/run": b167,
+  "packs/firstmate/checks/retro-trigger/check.yaml": b168,
+  "packs/firstmate/checks/review-depth/check.yaml": b169,
+  "packs/firstmate/checks/review-verdict/check.yaml": b170,
+  "packs/firstmate/checks/scope/check.yaml": b171,
+  "packs/firstmate/checks/self-update/check.yaml": b172,
+  "packs/firstmate/checks/self-update/run": b173,
+  "packs/firstmate/checks/shard-budget/check.yaml": b174,
+  "packs/firstmate/checks/spec-schema/check.yaml": b175,
+  "packs/firstmate/checks/spec-schema/run": b176,
+  "packs/firstmate/checks/ui-captures/check.yaml": b177,
+  "packs/firstmate/evals/coordinator.json": b178,
+  "packs/firstmate/manifest.yaml": b179,
+  "packs/firstmate/policies.yaml": b180,
+  "packs/firstmate/skills/designer.md": b181,
+  "packs/firstmate/skills/firstmate.md": b182,
+  "packs/firstmate/skills/reviewer.md": b183,
+  "packs/firstmate/skills/worker.md": b184,
+  "packs/firstmate/workflows/code-firstmate.wf.yaml": b185,
+  "skins/captain/LICENSE.txt": b186,
+  "skins/captain/ORIGIN.txt": b187,
+  "skins/captain/captain.css": b188,
+  "skins/captain/captain.js": b189,
+  "skins/captain/index.html": b190,
+  "skins/captain/manifest.json": b191,
+  "skins/kit/README.md": b192,
+  "skins/kit/skin-kit.js": b193,
+  "skins/terminal/index.html": b194,
+  "skins/terminal/manifest.json": b195,
+  "skins/voyage/index.html": b196,
+  "skins/voyage/manifest.json": b197,
+  "skins/voyage/voyage.css": b198,
+  "skins/voyage/voyage.js": b199,
+  "templates/sandbox-app/.crew/app.json": b200,
+  "templates/sandbox-app/app/README.md": b201,
+  "templates/sandbox-app/app/build.ts": b202,
+  "templates/sandbox-app/app/server.ts": b203,
+  "templates/sandbox-app/app/shop.ts": b204,
+  "templates/sandbox-app/test/shop.test.ts": b205,
+  "templates/sandbox-repo/.crew/gates.json": b206,
+  "templates/sandbox-repo/.github/CODEOWNERS": b207,
+  "templates/sandbox-repo/.github/ISSUE_TEMPLATE/bug_report.md": b208,
+  "templates/sandbox-repo/.github/ISSUE_TEMPLATE/feature_request.md": b209,
+  "templates/sandbox-repo/.github/pull_request_template.md": b210,
+  "templates/sandbox-repo/.github/workflows/ci.yml": b211,
+  "templates/sandbox-repo/CONTRIBUTING.md": b212,
+  "templates/sandbox-repo/README.md": b213,
+  "templates/sandbox-repo/README_SANDBOX.md": b214,
+  "templates/sandbox-repo/package.json": b215,
+  "templates/sandbox-repo/scripts/lint.ts": b216,
+  "templates/sandbox-repo/scripts/test-shard.ts": b217,
+  "templates/sandbox-repo/src/money.ts": b218,
+  "templates/sandbox-repo/test/format.test.ts": b219,
+  "templates/sandbox-repo/test/money.test.ts": b220,
+  "templates/sandbox-repo/tsconfig.json": b221,
+  "manual/code-firstmate/coordinator.md": b222,
+  "manual/code-firstmate/designer.md": b223,
+  "manual/code-firstmate/github.md": b224,
+  "manual/code-firstmate/reviewer.md": b225,
+  "manual/code-firstmate/worker.md": b226,
+  "manual/coffee-kit/overview.md": b227,
+  "manual/coffee-kit/worker.md": b228,
+  "manual/documents/writer.md": b229,
+  "manual/file-organization/overview.md": b230,
+  "manual/hello-crew-studio/overview.md": b231,
+  "manual/images/overview.md": b232,
+  "manual/index.md": b233,
+  "manual/studio/agents.md": b234,
+  "manual/studio/crew.md": b235,
+  "manual/studio/deliver.md": b236,
+  "manual/studio/firstmate.md": b237,
+  "manual/studio/pages/missions.md": b238,
+  "manual/studio/pages/prs.md": b239,
+  "manual/studio/pages/review-room.md": b240,
+  "manual/studio/pages.md": b241,
+  "manual/video/editor.md": b242,
+  "manual/web-prototype/designer.md": b243,
+  "docs/acceptance.md": b244,
+  "docs/architecture.md": b245,
+  "docs/check-contract.md": b246,
+  "docs/ci.md": b247,
+  "docs/code-firstmate-pipeline.md": b248,
+  "docs/live-acceptance.md": b249,
+  "docs/local-execution.md": b250,
+  "docs/milestones-m6-m8.md": b251,
+  "docs/pack-genesis.md": b252,
+  "docs/setup-and-reference.md": b253,
+  "docs/units/agent-skills.md": b254,
+  "docs/units/backbone-nav.md": b255,
+  "docs/units/board.md": b256,
+  "docs/units/branch-intake.md": b257,
+  "docs/units/captain-card-ime.md": b258,
+  "docs/units/card-zh-quality.md": b259,
+  "docs/units/chat-attachments.md": b260,
+  "docs/units/check-runtime.md": b261,
+  "docs/units/claude-native-capability.md": b262,
+  "docs/units/cli-mcp-grant.md": b263,
+  "docs/units/cli.md": b264,
+  "docs/units/cloud-handoff.md": b265,
+  "docs/units/code-firstmate-smoke.md": b266,
+  "docs/units/codex-auth-timestamp.md": b267,
+  "docs/units/codex-independent-login.md": b268,
+  "docs/units/codex-login-welcome.md": b269,
+  "docs/units/codex-toolchain.md": b270,
+  "docs/units/coffee-local-render-jobs.md": b271,
+  "docs/units/coffee-staffing-recovery.md": b272,
+  "docs/units/compare-transcripts.md": b273,
+  "docs/units/crew-studio-agents.md": b274,
+  "docs/units/default-workflow-catalog.md": b275,
+  "docs/units/first-workflow-tutorial.md": b276,
+  "docs/units/firstmate-general-cli.md": b277,
+  "docs/units/firstmate-generated-media.md": b278,
+  "docs/units/firstmate-project-registration.md": b279,
+  "docs/units/firstmate-staffing.md": b280,
+  "docs/units/fix-backbone-nav-r2.md": b281,
+  "docs/units/fix-backbone-nav-r3.md": b282,
+  "docs/units/fix-backbone-nav.md": b283,
+  "docs/units/fix-legacy-a1-credentials.md": b284,
+  "docs/units/fix-legacy-c-privacy.md": b285,
+  "docs/units/fix-migrate-r2.md": b286,
+  "docs/units/fix-migrate-stream.md": b287,
+  "docs/units/fix-record-smoke-r2.md": b288,
+  "docs/units/fix-round-record-r1.md": b289,
+  "docs/units/fix-round-sandbox-cli.md": b290,
+  "docs/units/fix-round-sandbox-r1.md": b291,
+  "docs/units/fix-runtime-authority.md": b292,
+  "docs/units/fix-runtime-contract.md": b293,
+  "docs/units/fix-runtime-durability.md": b294,
+  "docs/units/fix-runtime-followups.md": b295,
+  "docs/units/fix-runtime-generic.md": b296,
+  "docs/units/fix-runtime-ids.md": b297,
+  "docs/units/fix-runtime-lifetime.md": b298,
+  "docs/units/fix-runtime-r2.md": b299,
+  "docs/units/fix-runtime-sandbox.md": b300,
+  "docs/units/fix-runtime-tests.md": b301,
+  "docs/units/fix-runtime-ui-stream.md": b302,
+  "docs/units/fix-sandbox-repo-r2.md": b303,
+  "docs/units/fix-sandbox-repo.md": b304,
+  "docs/units/fix-sandbox-worktrees-r2.md": b305,
+  "docs/units/fix-sb-nav-leftovers.md": b306,
+  "docs/units/fix-smoke-r1.md": b307,
+  "docs/units/fix-worktrees-r1.md": b308,
+  "docs/units/github-foundation.md": b309,
+  "docs/units/github-review-workflow.md": b310,
+  "docs/units/graph-simple-view.md": b311,
+  "docs/units/graph-tidy.md": b312,
+  "docs/units/image-refine-context.md": b313,
+  "docs/units/inbox-live.md": b314,
+  "docs/units/inbox-studio-cards.md": b315,
+  "docs/units/intent-merge-card.md": b316,
+  "docs/units/issue-eval.md": b317,
+  "docs/units/lan-relay.md": b318,
+  "docs/units/list-tools.md": b319,
+  "docs/units/local-coffee-e2e.md": b320,
+  "docs/units/local-project-add.md": b321,
+  "docs/units/locators.md": b322,
+  "docs/units/login-status-r6.md": b323,
+  "docs/units/login-status-r7.md": b324,
+  "docs/units/login-status-r8.md": b325,
+  "docs/units/login-status-warn.md": b326,
+  "docs/units/migrate-r3.md": b327,
+  "docs/units/missions.md": b328,
+  "docs/units/native-backbone-board-responsiveness.md": b329,
+  "docs/units/native-backbone-integration.md": b330,
+  "docs/units/native-coffee-board-integration.md": b331,
+  "docs/units/native-coffee-hyperframes.md": b332,
+  "docs/units/native-coffee-image.md": b333,
+  "docs/units/native-coffee-kit.md": b334,
+  "docs/units/native-coffee-real-integration.md": b335,
+  "docs/units/native-coffee-skills.md": b336,
+  "docs/units/native-pack-queue-integration.md": b337,
+  "docs/units/native-queue-vendor-policy.md": b338,
+  "docs/units/native-standalone.md": b339,
+  "docs/units/native-tool-errors.md": b340,
+  "docs/units/non-code-followups.md": b341,
+  "docs/units/non-code-workflows.md": b342,
+  "docs/units/observe.md": b343,
+  "docs/units/onboarding-coffee-journey.md": b344,
+  "docs/units/one-live-stream.md": b345,
+  "docs/units/open-browser.md": b346,
+  "docs/units/pack-genesis-interview-card.md": b347,
+  "docs/units/pack-genesis-interview-verification.md": b348,
+  "docs/units/pack-genesis-native.md": b349,
+  "docs/units/pr-watch.md": b350,
+  "docs/units/projects.md": b351,
+  "docs/units/public-attribution-privacy.md": b352,
+  "docs/units/redaction-rules-r2.md": b353,
+  "docs/units/redaction-rules.md": b354,
+  "docs/units/remote-ci-reconcile.md": b355,
+  "docs/units/remote-ci-run-end-fixture.md": b356,
+  "docs/units/remote-gates-merge.md": b357,
+  "docs/units/review-depth-followups.md": b358,
+  "docs/units/review-modes.md": b359,
+  "docs/units/review-room.md": b360,
+  "docs/units/reviewer-depth.md": b361,
+  "docs/units/round-record.md": b362,
+  "docs/units/round-sandbox.md": b363,
+  "docs/units/run-end-and-remove.md": b364,
+  "docs/units/run-graph-navigation.md": b365,
+  "docs/units/sandbox-repo.md": b366,
+  "docs/units/secrets-migrate-r5.md": b367,
+  "docs/units/secrets-redaction-r3.md": b368,
+  "docs/units/secrets-redaction-r4.md": b369,
+  "docs/units/secrets-v1-model.md": b370,
+  "docs/units/server-lifetime.md": b371,
+  "docs/units/shared-github-poller.md": b372,
+  "docs/units/shared-media-library.md": b373,
+  "docs/units/sidebar-workflow-create.md": b374,
+  "docs/units/skill-packages.md": b375,
+  "docs/units/spec-scope-bootstrap.md": b376,
+  "docs/units/startup-firstmate.md": b377,
+  "docs/units/startup-recursion.md": b378,
+  "docs/units/takeover-codex.md": b379,
+  "docs/units/takeover.md": b380,
+  "docs/units/task-round.md": b381,
+  "docs/units/transcripts-attempts-followups.md": b382,
+  "docs/units/transcripts-attempts.md": b383,
+  "docs/units/transcripts.md": b384,
+  "docs/units/ui-test-waits.md": b385,
+  "docs/units/visual-sandbox.md": b386,
+  "docs/units/web-open-task-reopen.md": b387,
+  "docs/units/web-terminal.md": b388,
+  "docs/units/workflow-definition-export.md": b389,
+  "docs/units/workflow-overview.md": b390,
+  "docs/units/workflow-packages.md": b391,
+  "docs/units/workflow-rename.md": b392,
+  "docs/units/workflow-semantic-comparison.md": b393,
+  "docs/units/worktrees.md": b394,
+  "docs/v2-spec.md": b395,
+  "docs/w29-local-sandbox.md": b396,
 };
