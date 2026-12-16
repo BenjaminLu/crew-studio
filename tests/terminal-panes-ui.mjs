@@ -178,9 +178,9 @@ try {
   await q.waitForTimeout(400);
   await q.keyboard.press("Alt+Shift+Minus");
   ok(await until(async () => (await panes(q)).length === 3 && (await panes(q))[2].y > (await panes(q))[1].y + 50), "Alt+Shift+- splits down");
-  const qf = (await focused(q)).term;
+  const { term: qf, x: qx } = await focused(q);
   await q.keyboard.press("Alt+ArrowLeft");
-  ok(await until(async () => (await focused(q))?.term !== qf && (await focused(q)).x < 200), "Alt+← moves the focus left");
+  ok(await until(async () => (await focused(q))?.term !== qf && (await focused(q)).x < qx - 100), "Alt+← moves the focus left");
   await q.keyboard.press("Control+Shift+KeyT");
   ok(await until(async () => (await tabs(q)).length === 2 && (await tabs(q))[1].sel), "Ctrl+Shift+T opens a tab");
   await q.keyboard.press("Control+Alt+KeyT");
