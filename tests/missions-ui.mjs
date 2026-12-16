@@ -199,6 +199,25 @@ try {
     ok(/does not take new Tasks/.test(await p.locator('[data-mission-start-err]').innerText()), "the server's refusal shows in the panel, not in a browser dialog");
     await p.unroute('**/api/wruns');
     ok(!COST.test(await p.locator('[data-mission-start]').innerText()), 'no cost words in the panel');
+    // a redraw the runtime helpers ask for (a workflow's start options arriving) never moves the caret in the brief
+    let release; const held = new Promise((r) => { release = r; });
+    await p.route('**/api/wruns/start-options*', async (route) => { await held; await route.continue(); });
+    const landed = p.waitForResponse((r) => r.url().includes('/api/wruns/start-options') && r.url().includes('images'));
+    await p.locator('[data-mission-start-wf]').selectOption('images');
+    await p.click('[data-mission-start-brief]'); await p.evaluate(() => { const b = document.querySelector('[data-mission-start-brief]'); b.setSelectionRange(b.value.length, b.value.length); }); await p.keyboard.type(' typed');
+    await p.evaluate(() => { const b = document.querySelector('[data-mission-start-brief]'); b.setSelectionRange(2, 5); b.__typing = true; });
+    release(); await landed; await p.waitForTimeout(400);
+    const kept = await p.evaluate(() => { const b = document.querySelector('[data-mission-start-brief]'); return { same: b.__typing === true, focus: document.activeElement === b, s: b.selectionStart, e: b.selectionEnd, typed: b.value.endsWith(' typed') }; });
+    // the very field stays (a redrawn one would drop an IME composition in progress), with its text, selection and focus
+    ok(kept.same && kept.focus && kept.s === 2 && kept.e === 5 && kept.typed, "the start options arriving while the captain types leave the brief as it is: the same field, its text, selection and focus", JSON.stringify(kept));
+    await p.unroute('**/api/wruns/start-options*');
+    // the Task API under its new name, through the server: the same start, linked to the Mission
+    { const runsBefore = (await fetch(`${base}/api/wruns`, { headers: H }).then((r) => r.json())).runs.length;
+      const t = await fetch(`${base}/api/tasks`, { method: 'POST', headers: H, body: JSON.stringify({ workflow: 'hello-crew-studio', text: 'Draft the about page', mission: 'M-01' }) });
+      const tj = await t.json();
+      ok(t.status === 200 && tj.missionLinked === true && (await fetch(`${base}/api/missions/M-01`, { headers: H }).then((r) => r.json())).mission.tasks.includes(tj.id), 'POST /api/tasks with mission starts the Task and links it, as /api/wruns does', JSON.stringify(tj).slice(0, 200));
+      const bad = await fetch(`${base}/api/tasks`, { method: 'POST', headers: H, body: JSON.stringify({ workflow: 'hello-crew-studio', text: 'Should not start', mission: 'M-99' }) });
+      ok(bad.status === 409 && (await bad.json()).code === 'mission_unavailable' && (await fetch(`${base}/api/wruns`, { headers: H }).then((r) => r.json())).runs.length === runsBefore + 1, 'POST /api/tasks on a missing Mission is refused, with no Task'); }
     await p.screenshot({ path: join(shots, 'start-task-1440-light.png'), fullPage: false });
     await p.click('[data-mission-start-cancel]'); await p.waitForSelector('[data-mission-start]', { state: 'detached' }); }
   await p.goto(`${base}/#/missions`); await p.waitForSelector('[data-mission-row="M-01"]'); await p.waitForTimeout(300);
@@ -258,6 +277,17 @@ try {
     ok((await o.p.locator(`[data-ask="${aid}"] .ms-ask-t`).innerText()).includes('臺灣團隊'), 'zh-CN: the asks list shows who as typed');
     await o.ctx.close();
     await fetch(`${base}/api/missions/M-01/asks`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ remove: aid }) }); }
+
+  // ---- 简体中文: the brief carries the Mission's words as typed; only Studio's labels convert ----
+  { const H = { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base };
+    const zm = await fetch(`${base}/api/missions`, { method: 'POST', headers: H, body: JSON.stringify({ title: '臺灣預約系統', goal: '確認臺灣時區的預約', done: ['預約頁上線'] }) }).then((r) => r.json());
+    const o = await open(1440, 'light', 'zh-CN');
+    await o.p.goto(`${base}/#/mission/${zm.id}`); await pageReady(o.p, zm.id);
+    await o.p.click('[data-mission-start-open]'); await o.p.waitForSelector('[data-mission-start-brief]');
+    const b = await o.p.locator('[data-mission-start-brief]').inputValue();
+    ok(b.includes('臺灣預約系統') && b.includes('確認臺灣時區的預約') && b.includes('- 預約頁上線') && !b.includes('台湾') && /任务目标：/.test(b), 'zh-CN: the brief keeps the title, goal and done item as typed (臺灣, 預約); only its labels convert', b);
+    await o.ctx.close();
+    await fetch(`${base}/api/missions/${zm.id}/delete`, { method: 'POST', headers: H, body: '{}' }); }
 
   // ---- deleting a Mission: asked on the page, Cancel keeps it; Delete removes it, its Task goes back to Unfiled ----
   { const mk = await fetch(`${base}/api/missions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ title: 'Throwaway goal' }) }).then((r) => r.json());

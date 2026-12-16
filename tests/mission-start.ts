@@ -25,15 +25,15 @@ const C = await import("../src/domain/crew");
 const pin = (id: string) => ({ id, v: 1, sha256: createHash("sha256").update(readFileSync(join(import.meta.dir, "..", `packs/core/skills/${id}/SKILL.md`), "utf8")).digest("hex") });
 const dir = checkedTempDir("mission-start-");
 const store = new MissionStore(dir), hooks = missionStart(store);
-// the Mission is deleted between the check and the link when this is set (a second tab's Delete)
-let deleteBeforeLink = false;
+// the Mission is deleted (or finished) between the check and the link when this is set (a second tab's Delete or Done)
+let deleteBeforeLink = false, finishBeforeLink = false;
 // every agent round's request to the agent runner is recorded and ends there: what matters is what the engine asks for
 const agents: any = new Agents(dir, () => ""), rounds: any[] = [];
 agents.run = async (o: any) => { rounds.push({ ref: o.ref, title: o.title, provider: o.provider?.id, sandboxFree: !!o.provider?.sandboxFree, sandbox: o.sandbox }); throw new Error("recorded, not run"); };
 // a CLI provider as Studio's providers are (not the stub, which is sandboxFree): it never runs here
 const cli = (id?: string, model?: string) => ({ id: id || "claude", model: model || "sonnet-5.5", sandboxNeeds: () => ({ reads: [], tmpEnv: [], hosts: [], home: () => ({}), login: () => ({ ok: true, env: {} }) }), start: () => { throw new Error("not run"); } });
 const rt: any = createRuntime({ dataDir: dir, agents, provider: cli, defaultProvider: () => ({ provider: "stub", model: null }), log: new StudioLog(join(dir, "events")), send() {}, fmRoot: join(dir, "fm"), readiness: false,
-  missions: { usable: hooks.usable, onStarted: (run: string, m: string) => { if (deleteBeforeLink) store.remove(m); hooks.onStarted(run, m); } } } as any);
+  missions: { usable: hooks.usable, onStarted: (run: string, m: string) => { if (deleteBeforeLink) store.remove(m); if (finishBeforeLink) store.update(m, (x) => { x.status = "done"; }); hooks.onStarted(run, m); } } } as any);
 // the deliver mode (src/domain/deliver.ts) needs Studio's stores; a stand-in with the engine's default round folder will do here
 rt.engine.modes.deliver ??= { tools: () => [], system: () => "test", prompt: () => "test", after: () => "ok" };
 const post = async (body: any, who = "desktop") => { const r = await rt.handle(new Request("http://x/api/wruns", { method: "POST", body: JSON.stringify(body) }), new URL("http://x/api/wruns"), { kind: who }, true); return { status: r.status, j: await r.json() }; };
@@ -77,7 +77,18 @@ try {
   const g = await post({ workflow: wf, text: "Started as the Mission goes", mission: gone.id });
   deleteBeforeLink = false;
   ok(g.status === 200 && g.j.missionLinked === false && !!rt.engine.get(g.j.id), "the Mission deleted between check and link: the Task still runs, missionLinked false", JSON.stringify(g.j).slice(0, 200));
-  await until(() => [a.j.id, p.j.id, n.j.id, g.j.id].every((id) => !rt.engine.busy(id)));
+  finishBeforeLink = true;
+  const fin = store.create({ title: "Finished meanwhile" });
+  const f = await post({ workflow: wf, text: "Started as the Mission is finished", mission: fin.id });
+  finishBeforeLink = false;
+  ok(f.status === 200 && f.j.missionLinked === false && !!rt.engine.get(f.j.id) && store.get(fin.id)!.tasks.length === 0, "the Mission finished between check and link: a done Mission takes no Task, missionLinked false", JSON.stringify({ linked: f.j.missionLinked, tasks: store.get(fin.id)?.tasks }));
+  ok(unfiled(store.list(), [{ id: f.j.id }], [], []).tasks.includes(f.j.id), "so the Task is Unfiled, as the page says, not hidden on a done Mission");
+  await until(() => [a.j.id, p.j.id, n.j.id, g.j.id, f.j.id].every((id) => !rt.engine.busy(id)));
+
+  // ---- the staffed start guard refuses before anything is linked ----
+  { const before3 = ids();
+    const code = await post({ workflow: "code-firstmate", text: "Fix the login form", mission: active.id });
+    ok(code.status === 400 && code.j.code === "project_required" && JSON.stringify(ids()) === JSON.stringify(before3) && store.get(active.id)!.tasks.length === 1, "a code workflow with no project is refused by the staffed start guard: no Task, no link", JSON.stringify(code.j).slice(0, 200)); }
 
   // ---- /api/tasks is the same route ----
   ok(taskAlias("/api/tasks", true) === "/api/wruns", "POST /api/tasks is served by the same handler (src/tasks-api.ts alias)");

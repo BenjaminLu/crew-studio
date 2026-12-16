@@ -458,8 +458,9 @@ function runningSec(d, id) {
 const freshStart = (id) => ({ id, open: false, wfs: null, wfErr: null, wf: "", now: "", brief: "", busy: false, err: null });
 MS.start = freshStart(null);
 function missionBrief(d) {
-  const m = d.mission, lines = [T(`Mission: ${m.title}`, `任務目標：${m.title}`)];
-  if ((m.goal || "").trim()) lines.push(T(`Goal: ${m.goal.trim()}`, `目標：${m.goal.trim()}`));
+  // only Studio's labels go through T(): the captain's words reach the agent as typed (no 简体 conversion of a title or goal)
+  const m = d.mission, lines = [T("Mission: ", "任務目標：") + m.title];
+  if ((m.goal || "").trim()) lines.push(T("Goal: ", "目標：") + m.goal.trim());
   const open = m.done.filter((x) => !x.checked);
   if (open.length) lines.push("", T("Not done yet:", "還沒完成："), ...open.map((x) => `- ${x.text}`));
   const prs = m.prs.filter((p) => !d.materials.some((x) => x.kind === "pr" && x.ref.toLowerCase() === p.toLowerCase()));
@@ -467,12 +468,16 @@ function missionBrief(d) {
   if (mats.length) lines.push("", T("Materials:", "資料："), ...mats);
   return lines.join("\n");
 }
-/** a redraw the runtime helpers ask for (a project chosen, its crew read): the field that had the focus keeps it */
+/** a redraw the runtime helpers ask for (a project chosen, its crew read). A choice just made in a select is drawn at once
+ *  and keeps the focus; while a text field has it, the page's soft redraw waits, so no caret, selection or IME input moves. */
 function startRedraw() {
-  const st = MS.start; if (!st.open || curId() !== st.id) return;
-  const a = document.activeElement, attr = a && $("#view")?.contains(a) ? ["data-mission-start-wf", "data-mission-start-now", "data-mission-start-brief", "data-run-project", "data-run-param"].find((k) => a.hasAttribute(k)) : null;
-  own(); if (attr) refocus(`[${attr}="${CSS.escape(a.getAttribute(attr))}"]`);
+  const st = MS.start; if (!st.open || curId() !== st.id) { window.crewStart?.release(); return; }
+  const a = document.activeElement, sel = a && a.tagName === "SELECT" && $("#view")?.contains(a) ? ["data-mission-start-wf", "data-run-project", "data-run-param"].find((k) => a.hasAttribute(k)) : null;
+  if (!sel) return redraw();
+  own(); refocus(`[${sel}="${CSS.escape(a.getAttribute(sel))}"]`);
 }
+/** the panel closes: runtime's helpers no longer redraw this page */
+const closeStart = () => { MS.start.open = false; window.crewStart?.release(); };
 async function openStart(d, id) {
   const st = MS.start.id === id ? MS.start : (MS.start = freshStart(id));
   st.open = true; st.err = null; if (!st.brief) st.brief = missionBrief(d);
@@ -493,7 +498,7 @@ async function goStart(e, d, id) {
     const r = await window.crewStart.start({ workflow: st.wf, text, mission: id, ...(st.now.trim() ? {} : { title: d.mission.title }) });
     st.busy = false;
     if (!r) { own(); return; } // the staffing confirmation was cancelled: nothing started, the panel stays as it was
-    MS.start = freshStart(id);
+    MS.start = freshStart(id); window.crewStart?.release();
     if (r.missionLinked === false) MS.errs.set(`${id}:running`, T(`${r.id} started, but it could not be added to this Mission. Add it below.`, `${r.id} 已開始，但沒能加進這個任務目標，請在下面加入。`));
     else toast(T(`Started ${r.id}`, `已開始 ${r.id}`));
     if (jump) { location.hash = `#/run/${enc(r.id)}`; return; }
@@ -504,7 +509,7 @@ function startButton(d, id) {
   if (ro() || d.mission.status === "done" || !window.crewStart) return null;
   const open = MS.start.open && MS.start.id === id;
   return h("button", { class: `btn sm${open ? " ghost" : ""}`, type: "button", "data-mission-start-open": "1", "aria-expanded": String(open),
-    onclick: () => { if (open) { MS.start.open = false; release(); own(); } else openStart(d, id); } }, icon("play", "ic sm"), T("Start a task", "開任務"));
+    onclick: () => { if (open) { closeStart(); release(); own(); } else openStart(d, id); } }, icon("play", "ic sm"), T("Start a task", "開任務"));
 }
 function startPanel(d, id) {
   const st = MS.start, cs = window.crewStart;
@@ -525,10 +530,12 @@ function startPanel(d, id) {
     lbl("This time", "這次", now), lbl("Brief, from this Mission", "說明（取自這個任務目標）", brief),
     st.err || st.wfErr ? h("div", { class: "err", role: "alert", "data-mission-start-err": "1" }, st.err || st.wfErr) : null,
     h("div", { class: "ms-start-acts" },
-      h("button", { class: "btn", type: "button", "data-mission-start-cancel": "1", onclick: () => { st.open = false; st.err = null; release(); own(); refocus("[data-mission-start-open]"); } }, T("Cancel", "取消")),
+      h("button", { class: "btn", type: "button", "data-mission-start-cancel": "1", onclick: () => { closeStart(); st.err = null; release(); own(); refocus("[data-mission-start-open]"); } }, T("Cancel", "取消")),
       h("button", { class: "btn primary", type: "button", "data-mission-start-go": "1", disabled: st.busy || cs.blocked(st.wf) || null, title: T("⌘-click: open the Task once it starts", "按住 ⌘ 點：開始後打開這個任務"),
         onclick: (e) => goStart(e, d, id) }, icon("play", "ic sm"), st.busy ? T("Starting…", "開始中…") : T("Start", "開始"))));
 }
+// another page: runtime's helpers redraw only their own pages again (the panel draws its fields, and so the hook, anew on return)
+addEventListener("hashchange", () => { if (curId() !== MS.start.id) window.crewStart?.release(); });
 /** "Choose in Finder…": files and folders, several at once (POST /api/missions/pick-paths), then one addMany write.
  *  A path already in the list is skipped and said so; Cancel changes nothing. */
 const baseName = (p) => p.replace(/\/+$/, "").split("/").pop() || p;

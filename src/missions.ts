@@ -111,11 +111,13 @@ export class MissionStore {
 
 /** What POST /api/wruns asks of Missions when a Task is started on one (src/runtime/index.ts RuntimeDeps.missions): an
  *  active or paused Mission takes new Tasks, a done or missing one does not; once the Task exists it joins tasks[] under the
- *  Mission's lock (once, whatever the case of its id). A Mission deleted in between makes onStarted throw. */
+ *  Mission's lock (once, whatever the case of its id). A Mission deleted or finished in between makes onStarted throw. */
 export function missionStart(store: MissionStore) {
   return {
     usable: (id: string) => { const m = store.get(id); return !!m && m.status !== "done"; },
-    onStarted: (runId: string, missionId: string) => { store.update(missionId, (m) => { if (!m.tasks.some((t) => t.toLowerCase() === runId.toLowerCase())) m.tasks.push(runId); }); },
+    // re-checked under the lock: a Mission finished since the start was checked takes no Task (it would read as Unfiled)
+    onStarted: (runId: string, missionId: string) => { store.update(missionId, (m) => { if (m.status === "done") throw new Error(`mission ${missionId} is done`);
+      if (!m.tasks.some((t) => t.toLowerCase() === runId.toLowerCase())) m.tasks.push(runId); }); },
   };
 }
 

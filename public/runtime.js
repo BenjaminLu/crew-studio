@@ -1525,11 +1525,13 @@ async function startOwnRun(body){
 }
 // Starting a Task from another page (the Mission page's Start a task, public/missions.js) is the #/runs start, not a copy:
 // the same workflow list (/api/wf: selectable, not held), the same project picker and declared inputs, the same values, and
-// startOwnRun (the staffing confirmation as it is). The caller passes its own redraw for when these helpers redraw.
+// startOwnRun (the staffing confirmation as it is). The caller passes its own redraw for when these helpers redraw, and
+// releases it when its panel closes or the page changes.
 window.crewStart = {
   workflows: async () => { const w = await api("/api/wf"); setWorkflowNames(w.names); RN.wfs = w.workflows;
     return (w.workflows || []).filter((x) => !x.held && x.selectable !== false).map((x) => ({ id: x.id, name: x.displayName || x.name, description: x.description || "" })); },
   fields: (id, redraw) => { START_HOST.redraw = redraw; return id ? [startProjectPicker(id), startParamInputs(id)] : []; },
+  release: () => { START_HOST.redraw = null; },
   blocked: (id) => !id || startBlocked(id),
   start: async (body) => { const id = body.workflow;
     try { return await startOwnRun({ ...body, params: { ...startParamValues(id), ...startProjectValue(id) }, ...startStaffingExpected(id) }); }
