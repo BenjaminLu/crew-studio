@@ -190,6 +190,7 @@ try {
 
   // ---------- a Mission with no folder ----------
   await p.goto(`${base}/?window=studio#/mission/M-02`); await seen(p.locator('[data-mission-start-lead="plan"]'), 15000);
+  ok(await seen(p.locator('[data-mission-term-none] [data-mission-start-lead="dock"]')) && /開工後，主 agent 的 terminal 在這裡/.test(await p.locator("[data-mission-term-none]").innerText()), "a Mission with no terminal: the dock says where the lead will be, with 開工");
   await p.locator('[data-mission-start-lead="plan"]').click();
   ok(await seen(p.locator("[data-mission-lead-err]")) && /還沒有資料夾/.test(await p.locator("[data-mission-lead-err]").innerText()) && (await leads(p, "M-02")).length === 0, "a Mission that knows no folder says so; nothing starts");
 
