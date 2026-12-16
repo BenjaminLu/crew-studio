@@ -1,5 +1,5 @@
-// Projects in the sidebar, phase 1 (read only; no new authority). Two reads:
-//   GET /api/projects/overview          the sidebar: each registered project and the Studio row (runs in no project),
+// Projects, phase 1 (read only; no new authority). Two reads:
+//   GET /api/projects/overview          the project rows (Settings' Projects entry, the projects index): each registered project and the Studio row (runs in no project),
 //                                       each with its open captain cards, running and held counts and one status line
 //   GET /api/projects/<id>/overview     one project's page: identity, health tiles, active Tasks and who each waits on,
 //                                       open cards (deep links), the approved crew (read only), sensitive paths, outputs,
@@ -14,7 +14,7 @@
 //                                       or revokes Studio's merge for that repository (src/github-merge-grant.ts).
 //   POST /api/projects/pick-folder      (desktop, macOS) the Add local project form's "Choose folder…": the OS folder
 //                                       dialog (src/folder-picker.ts) answers {path} or {cancelled:true}; it registers
-//                                       nothing. The sidebar read carries folderPicker: whether the page offers it.
+//                                       nothing. The rows read carries folderPicker: whether the page offers it.
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, join, relative, isAbsolute, resolve } from "node:path";
 import { hasSession } from "./csrf";
@@ -111,7 +111,7 @@ export function createProjectOverview(d: OverviewDeps) {
     } catch { return null; }
   };
   const waitOf = (r: Run, open: any[]): WaitsOn => waitsOn(r, open, capacityFor(r));
-  /** each run in the sidebar row it counts under */
+  /** each run in the project row it counts under */
   function grouped() {
     const by = new Map<string, Run[]>();
     for (const r of E.list()) { const k = E.projectRow(r); if (!by.has(k)) by.set(k, []); by.get(k)!.push(r); }
@@ -209,6 +209,7 @@ export function createProjectOverview(d: OverviewDeps) {
     return { tone: "", en: "Idle", tw: "閒置" };
   }
 
+  // the project rows (named for the sidebar section they once filled; Settings' Projects entry and the index show them now)
   function sidebar() {
     const open = E.cards.list({ open: true });
     const by = grouped();

@@ -1,13 +1,13 @@
 /* The Board (public/board.js): a task overview. The page carries its layout as a class from the main column's width:
    .tb-wide a table with the detail panel beside it, .tb-mid a compact list with the panel beside it, .tb-narrow cards
    with the panel opened under the selected card. Status colours: waiting for you amber, stuck red, running blue, done green. */
-.bd-page{--tb-you:var(--warn);--tb-stuck:var(--bad);--tb-run:var(--accent);--tb-done:var(--ok);--tb-all:var(--text-3);max-width:1400px;gap:14px}
+.bd-page{--tb-you:var(--warn);--tb-stuck:var(--bad);--tb-run:var(--run);--tb-done:var(--ok);--tb-all:var(--text-3);max-width:1400px;gap:14px}
 .bd-page .g-you,.bd-page .t-you{--tb-c:var(--tb-you)}.bd-page .g-stuck,.bd-page .t-stuck{--tb-c:var(--tb-stuck)}.bd-page .g-run,.bd-page .t-run{--tb-c:var(--tb-run)}.bd-page .g-done,.bd-page .t-done{--tb-c:var(--tb-done)}.bd-page .t-all{--tb-c:var(--tb-all)}
 .tb-dot{width:8px;height:8px;border-radius:4px;background:var(--tb-c);flex:none;display:inline-block}
 .tb-tabs{display:flex;gap:8px;flex-wrap:wrap}
 .tb-tab{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--border-strong);background:transparent;color:var(--text);font:inherit;font-size:13px;cursor:pointer}
 .tb-tab[aria-selected="true"]{border-color:var(--text);background:var(--surface);font-weight:600}
-.tb-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tb-tab:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 .tb-count{font-size:12px;color:var(--text-3)}
 .tb-body{display:grid;gap:16px;align-items:start;min-width:0}
 .tb-wide .tb-body{grid-template-columns:minmax(0,1fr) 340px}
@@ -23,7 +23,7 @@
 .tb-wide .tb-row{min-height:64px;padding:12px 16px}
 .tb-row:hover{background:var(--surface-2)}
 .tb-row.on{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
-.tb-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.tb-row:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
 .tb-st{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--tb-c);min-width:0}
 /* a Task done today reads in its own run state's tone: closed without merging or cancelled is neutral, never the success green */
 .bd-page .tb-st.tone-neutral{--tb-c:var(--text-2)}.bd-page .tb-st.tone-bad{--tb-c:var(--bad)}.bd-page .tb-st.tone-warn{--tb-c:var(--warn)}
@@ -41,7 +41,7 @@
 .tb-now-t{flex:1 1 120px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tb-inbox{flex:none;font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;background:var(--warn-soft);color:var(--warn);text-decoration:none;white-space:nowrap}
 .tb-inbox:hover{text-decoration:underline}
-.tb-inbox:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tb-inbox:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 .tb-overlap{flex:none;font-size:11px;padding:2px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent-text);white-space:nowrap}
 .tb-el{font-size:12px;color:var(--text-3)}
 /* compact rows (mid and narrow): status and age on top, then the title, the track, and Now */
@@ -52,7 +52,7 @@
 .tb-skel{display:grid;gap:8px;padding:16px;cursor:default}
 /* the phone's "N tasks waiting for you" bar */
 .tb-waitbar{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px;padding:0 14px;border-radius:10px;background:var(--warn-soft);color:var(--warn);text-decoration:none;font-size:14px;font-weight:600}
-.tb-waitbar:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tb-waitbar:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 /* the detail panel: this Task's own path */
 .tb-detail{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:16px;min-width:0}
 .tb-wide .tb-detail,.tb-mid .tb-detail{position:sticky;top:0;max-height:calc(100dvh - 48px);overflow:auto}
@@ -97,11 +97,11 @@
 .is-row{display:grid;grid-template-columns:52px minmax(0,1fr) 36px 140px 170px;gap:12px;align-items:center;padding:12px 16px;border:0;border-top:1px solid var(--border);background:none;text-align:left;font:inherit;color:inherit;cursor:pointer}
 .is-row:first-child{border-top:0}
 .is-row[aria-pressed="true"]{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
-.is-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.is-row:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
 .is-what{min-width:0;display:flex;flex-direction:column}.is-what b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.is-what span{font-size:12.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .is-n{text-align:right}.is-kind{font-size:12.5px;color:var(--text-2)}
 .is-status{display:flex;align-items:center;gap:6px;font-size:13px}
-.is-row.g-you{--tb-c:var(--warn)}.is-row.g-run{--tb-c:var(--accent)}.is-row.g-all{--tb-c:var(--text-3)}
+.is-row.g-you{--tb-c:var(--warn)}.is-row.g-run{--tb-c:var(--run)}.is-row.g-all{--tb-c:var(--text-3)}
 .is-sec{font-size:11px;font-weight:600;color:var(--bad);background:var(--bad-soft);border-radius:999px;padding:0 7px;white-space:nowrap}
 .is-proposed{font-size:11px;font-weight:600;color:var(--warn);background:var(--warn-soft);border-radius:999px;padding:0 7px;white-space:nowrap}
 .is-detail h2{margin:2px 0 0;font-size:18px}
@@ -143,7 +143,7 @@
 .is-fix-pick,.is-fix-all input{width:18px;height:18px;margin:0;flex:none}
 .is-fix-sum{font-size:12px;color:var(--text-2);flex:1 1 100%}
 .is-fix{font-size:12px;border-radius:999px;padding:1px 8px;background:var(--surface-2);color:var(--text-2);overflow-wrap:anywhere;max-width:100%}
-.is-fix.f-run{color:var(--accent-text);background:var(--surface-3)}.is-fix.f-ok{color:var(--ok);background:var(--ok-soft)}.is-fix.f-you{color:var(--warn);background:var(--warn-soft)}.is-fix.f-bad{color:var(--bad);background:var(--bad-soft)}
+.is-fix.f-run{color:var(--text);font-weight:600;background:var(--surface-3)}.is-fix.f-ok{color:var(--ok);background:var(--ok-soft)}.is-fix.f-you{color:var(--warn);background:var(--warn-soft)}.is-fix.f-bad{color:var(--bad);background:var(--bad-soft)}
 .is-fix-q{flex-basis:100%;margin:2px 0 0;padding-left:18px;font-size:12px}
 .is-fix:has(.is-fix-q){border-radius:8px;display:flex;flex-wrap:wrap;gap:0 4px}
 .is-cat-issues li .btn{padding:2px 10px;min-height:28px}

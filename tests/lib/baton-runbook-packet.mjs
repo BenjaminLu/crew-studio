@@ -1,6 +1,6 @@
 // A baton packet shaped the way Studio's adapter asks for it in a pull request's room (src/domain/review-baton.ts,
-// BATON_ADAPTER): one system map, a chain card, a runbook whose rows sit on that map, and the boundary map last with its
-// one pin. Every failure row's evidence is a permalink built from the room's head commit (H in
+// BATON_ADAPTER): one system map, a chain card, a runbook whose rows sit on that map, an architecture map and a sequence drawn
+// from data, and the boundary map last with its one pin. Every failure row's evidence is a permalink built from the room's head commit (H in
 // tests/lib/review-room-download-fixture.mjs), never a branch. A neutral sample: sample-org/money-kit, "Add percent".
 // Used by tests/review-baton-page-ui.mjs.
 import { H, REPO } from "./review-room-download-fixture.mjs";
@@ -58,6 +58,16 @@ export function packet() {
       { kind: "runbook", heading: t("Runbook — checkout errors", "排障手冊 —— 結帳錯誤", "排障手册 —— 结账错误"),
         caption: t("Each row is numbered where it fails on the map; search an error code with /", "每一列都在地圖上標出出事的位置；按 / 搜尋錯誤碼", "每一行都在地图上标出出事的位置；按 / 搜索错误码"),
         rows: structuredClone(ROWS) },
+      { kind: "architecture", state: "after", heading: t("One checkout, two hops", "一次結帳，兩段連線", "一次结账，两段连线"), nav: t("Architecture", "系統架構", "系统架构"),
+        nodes: [{ id: "web", name: t("Checkout web", "結帳網頁", "结账网页"), sub: "quote.ts", col: 0, icon: "user" }, { id: "api", name: t("Pricing API", "計價 API", "计价 API"), sub: "percent()", col: 1, icon: "server" },
+          { id: "pay", name: t("Payment provider", "金流商", "支付商"), sub: "/charges", col: 2, icon: "cloud" }],
+        edges: [{ from: "web", to: "api", evidence: "head/src/web/quote.ts L40-L52" }, { from: "api", to: "pay", evidence: "head/src/pay/client.ts L88-L104" }],
+        paths: [{ name: t("Price", "計價", "计价"), edges: ["web>api"], text: t("The page asks for the total.", "網頁來問總價。", "网页来问总价。") },
+          { name: t("Pay", "付款", "付款"), edges: ["web>api", "api>pay"], text: t("The order is charged.", "訂單扣款。", "订单扣款。") }] },
+      { kind: "sequence", state: "after", heading: t("The total is priced before the charge", "先算總價，再扣款", "先算总价，再扣款"), nav: t("Sequence", "時序圖", "时序图"),
+        nodes: [{ id: "web", name: t("Checkout web", "結帳網頁", "结账网页") }, { id: "api", name: t("Pricing API", "計價 API", "计价 API") }, { id: "pay", name: t("Payment provider", "金流商", "支付商") }],
+        steps: [{ from: "web", to: "api", label: t("Ask for the total", "問總價", "问总价"), ref: ref("src/web/quote.ts", 40, 52) },
+          { from: "api", to: "pay", label: t("Charge the order", "扣款", "扣款"), ref: ref("src/pay/client.ts", 88, 104) }] },
       { kind: "boundary", role: "boundary-review", heading: t("Where it can break", "可能壞在哪裡", "可能坏在哪里"),
         findings: [{ n: 1, at: "api>pay", lens: "dependency", tone: "risk", title: t("a timed-out charge is retried blind", "逾時的扣款被盲目重試", "超时的扣款被盲目重试"), card: chainHeading }] },
     ],

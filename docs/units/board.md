@@ -1,5 +1,7 @@
 # Unit board: one page for every run in flight and every decision waiting
 
+Now (2026-12-15): the Board is no longer home (Missions is) nor in the sidebar; `#/board` still opens and lights Missions (docs/units/backbone-nav.md).
+
 What: a Board page, the home of the backbone sidebar (Board, Firstmate, Inbox, Crew, Runs, Workflows, Library), ported from the approved prototype's Board view (`.need`, `.rrow`, `.pipe`, `.crewline`). Three sections:
 
 - **Needs you**: only the decisions waiting for the captain, Studio cards and firstmate cards alike: run or task, kind, a one-line why, age and an Answer button. The button expands the card in place (`crewBoard.mountDecision(el, decision)`: a Studio card is the shared `window.crewCard.mountCard` from public/scard.js, a firstmate card the Inbox's card view): options, note, intent ticks and the one-way confirmation, answered there with no navigation; the result ("… ✓", or the server's refusal) shows inline.
@@ -597,4 +599,4 @@ and a connected project's page take a pull request's URL (`https://github.com/<o
 registered project connected to GitHub only; anything else is refused with the reason) and open its room
 (`#/room/PR-…`): its state on GitHub (open, draft, approved at this head and by whom, merged, closed, from a fork), how
 many commits came since the last page, "Check for new commits" (an explicit read, never a polling loop), and the
-reviewers' notes. Merged or closed, the room stays readable and takes no run. A pull request no Studio Task made runs on the project's approved crew reviewer (its first confirmed run makes a small host Task; no approved crew: "Approve this project's crew first"). Unit spec: [review-room.md](review-room.md), "Subjects".
+reviewers' notes. Merged or closed, the room stays readable and takes no turn; a merged one still makes paid pages, a closed one none. A pull request no Studio Task made runs on the project's approved crew reviewer (its first confirmed run makes a small host Task; no approved crew: "Approve this project's crew first"). Unit spec: [review-room.md](review-room.md), "Subjects".

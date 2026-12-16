@@ -53,8 +53,8 @@ const J = (v: unknown) => JSON.stringify(v);
   ok(gb.reach.length === 1 && gb.reach[0].symbol === "Model", "Go: a type used by another declaration of its own package is reached", J(gb.reach));
   // co-release counts: over the commits that moved this service's tag
   const t = "image: r/app:{tag}", mv = (files: string[]) => ({ files: Object.fromEntries(files.map((f) => [f, ["image: r/app:1.0.1-abcdef1"]])) });
-  const co = M.coRelease([mv(["w", "r"]), mv(["w", "r", "q"]), mv(["r"]), { files: { w: ["memory: 1Gi"] } }], { path: "w", template: t }, [{ service: "reader", path: "r", template: t }, { service: "pricer", path: "q", template: t }]);
-  ok(J(co) === J([{ with: "reader", together: 2, of: 2 }, { with: "pricer", together: 1, of: 2 }]), "moved with reader in 2 of its 2 releases, with pricer in 1 (a commit that moved no tag is no release)", J(co));
+  const co = M.coRelease([mv(["w", "r"]), mv(["w", "r", "q"]), mv(["r"]), { files: { w: ["memory: 1Gi"] } }], { path: "w", template: t }, [{ service: "reader", path: "r", template: t }, { service: "scheduler", path: "q", template: t }]);
+  ok(J(co) === J([{ with: "reader", together: 2, of: 2 }, { with: "scheduler", together: 1, of: 2 }]), "moved with reader in 2 of its 2 releases, with scheduler in 1 (a commit that moved no tag is no release)", J(co));
   // the judge's answer is checked; anything else is no verdict
   const allowed = ["https://github.com/acme/router/blob/abc/src/items.ts#L2"];
   ok(M.cleanVerdict({ verdict: "needs_update", reason: "It reads the list.", refs: [allowed[0], "https://elsewhere.example/x"] }, allowed, "t")?.refs.length === 1, "a valid verdict keeps only refs from the input");
@@ -69,8 +69,8 @@ process.env.CREW_GITHUB_API = gh.origin; process.env.CREW_GITHUB_TOKEN = "fixtur
 // the stubbed judge: a candidate whose env selects a module the chains never pass through does not need the update
 const asked: string[] = []; let cand42: any = null;
 const judge: M.JudgeFn = async (text, allowed) => { const input = JSON.parse(text.split("Input (JSON):\n")[1].split("\n\nThe merge's diff")[0]); asked.push(input.service);
-  const sel = input.env.find((e: any) => e.name === "PRICER_MODULE")?.value, chains: string[] = input.reachableChangedSymbols.flatMap((s: any) => s.chain);
-  if (sel && !chains.some((l) => l.includes(`pricer-${sel}`))) return { verdict: "not_needed", reason: `PRICER_MODULE=${sel} selects pricer-${sel}, which no chain passes through.`, refs: [], at: new Date().toISOString() };
+  const sel = input.env.find((e: any) => e.name === "SCHEDULER_MODULE")?.value, chains: string[] = input.reachableChangedSymbols.flatMap((s: any) => s.chain);
+  if (sel && !chains.some((l) => l.includes(`scheduler-${sel}`))) return { verdict: "not_needed", reason: `SCHEDULER_MODULE=${sel} selects scheduler-${sel}, which no chain passes through.`, refs: [], at: new Date().toISOString() };
   return { verdict: "needs_update", reason: `${input.service} runs code that uses the changed symbols.`, refs: allowed.slice(0, 1), at: new Date().toISOString() }; };
 const dir = mkdtempSync(join(tmpdir(), "pr-watch-missed-")), W = createPrWatch({ dataDir: dir, poller: new GitHubPoller(), judge });
 const call = async (path: string, body?: unknown) => { const url = new URL(`http://127.0.0.1${path}`), writing = body !== undefined;
@@ -83,39 +83,39 @@ try {
   await call("/api/prs/watch", { url: `https://github.com/${X.app}` });
   await until(() => !!W.snapshot.at && !W.view().refreshing, 15000); await W.judge();
   const r41 = row(X.id41), prod = r41?.missed?.envs.find((e: any) => e.env === "production");
-  ok(r41?.tab === "live" && r41.envs[0].on === true, "the anyOn rule is unchanged: reader and pricer-a run #41, so production has it (live)", J(r41?.envs));
-  ok(J(svcs(prod?.candidates)) === J(["pricer-b", "writer"]), "writer and pricer-b may be missed: their entries reach a symbol #41 changed", J(r41?.missed));
+  ok(r41?.tab === "live" && r41.envs[0].on === true, "the anyOn rule is unchanged: reader and scheduler-a run #41, so production has it (live)", J(r41?.envs));
+  ok(J(svcs(prod?.candidates)) === J(["scheduler-b", "writer"]), "writer and scheduler-b may be missed: their entries reach a symbol #41 changed", J(r41?.missed));
   ok(!J(r41?.missed).includes('"janitor"'), "janitor lags too, but nothing it reaches changed: skew only, never shown");
   const un = Object.fromEntries((prod?.unanalysed ?? []).map((u: any) => [u.service, u.why.en]));
   ok(/names no container command or args/.test(un.migrator ?? "") && /Python is not analysed/.test(un.exporter ?? ""), "migrator (no command) and exporter (Python) are listed as not analysed, with why, not as candidates", J(prod?.unanalysed));
-  const w = prod?.candidates.find((c: any) => c.service === "writer"), qb = prod?.candidates.find((c: any) => c.service === "pricer-b");
+  const w = prod?.candidates.find((c: any) => c.service === "writer"), qb = prod?.candidates.find((c: any) => c.service === "scheduler-b");
   ok(w?.entry.source === "bin/writer.ts" && J(w.entry.argv) === J(["node", "dist/bin/writer.js"]), "the writer's entry: node dist/bin/writer.js → bin/writer.ts", J(w?.entry));
   const items = w?.reach.find((x: any) => x.symbol === "EXCLUDED_ITEMS"), model = w?.reach.find((x: any) => x.symbol === "modelFor");
   ok(items && items.path === "src/items.ts" && items.line === 2 && J(items.chain.map((l: any) => `${l.path}:${l.line}`)) === J(["bin/writer.ts:1", "bin/writer.ts:2", "bin/writer.ts:8", "src/items.ts:2"]) && model?.path === "src/model.ts",
     "the chain: bin/writer.ts imports the list (line 2), uses it (line 8), declared at src/items.ts:2; the model module too", J(w?.reach));
   ok(items?.url === `https://github.com/${X.app}/blob/${D.merge(X.p41)}/src/items.ts#L2` && items.chain.every((l: any) => l.url.includes(`/blob/${D.merge(X.p41)}/`)), "every link is pinned to the merge commit", J(items));
-  ok(qb && J(qb.reach.map((x: any) => x.symbol)) === J(["modelFor"]) && qb.reach[0].chain.some((l: any) => l.path === "src/pricer-a.ts") && J(qb.envRefs) === J([{ name: "PRICER_MODULE", value: "b" }]),
-    "pricer-b: bin/pricer.ts reaches modelFor through pricer-a (statically), its env selects b", J(qb));
-  ok(J(w?.coRelease) === J([{ with: "reader", together: 14, of: 14 }, { with: "pricer-a", together: 3, of: 14 }]) && J(qb?.coRelease) === J([{ with: "reader", together: 0, of: 5 }, { with: "pricer-a", together: 5, of: 5 }]),
-    "co-release: writer moved with reader in 14 of its 14 releases, with pricer-a in 3; pricer-b with pricer-a in 5 of 5", J([w?.coRelease, qb?.coRelease]));
+  ok(qb && J(qb.reach.map((x: any) => x.symbol)) === J(["modelFor"]) && qb.reach[0].chain.some((l: any) => l.path === "src/scheduler-a.ts") && J(qb.envRefs) === J([{ name: "SCHEDULER_MODULE", value: "b" }]),
+    "scheduler-b: bin/scheduler.ts reaches modelFor through scheduler-a (statically), its env selects b", J(qb));
+  ok(J(w?.coRelease) === J([{ with: "reader", together: 14, of: 14 }, { with: "scheduler-a", together: 3, of: 14 }]) && J(qb?.coRelease) === J([{ with: "reader", together: 0, of: 5 }, { with: "scheduler-a", together: 5, of: 5 }]),
+    "co-release: writer moved with reader in 14 of its 14 releases, with scheduler-a in 3; scheduler-b with scheduler-a in 5 of 5", J([w?.coRelease, qb?.coRelease]));
   ok(!J(r41?.missed).includes("README"), "a changed file that is not code is no symbol");
   // the judge, on the candidates only
-  ok(J([...asked].sort()) === J(["pricer-b", "writer", "writer"]), "the judge is asked about the candidates only (writer and pricer-b for #41, writer for #42's deploy PR)", J(asked));
-  const r41b = row(X.id41), wv = r41b.missed.envs[0].candidates.find((c: any) => c.service === "writer"), qv = r41b.missed.envs[0].candidates.find((c: any) => c.service === "pricer-b");
-  ok(wv?.verdict?.verdict === "needs_update" && qv?.verdict?.verdict === "not_needed" && /PRICER_MODULE=b/.test(qv.verdict.reason), "the judge: writer needs the update, pricer-b does not (its env selects pricer-b)", J([wv?.verdict, qv?.verdict]));
+  ok(J([...asked].sort()) === J(["scheduler-b", "writer", "writer"]), "the judge is asked about the candidates only (writer and scheduler-b for #41, writer for #42's deploy PR)", J(asked));
+  const r41b = row(X.id41), wv = r41b.missed.envs[0].candidates.find((c: any) => c.service === "writer"), qv = r41b.missed.envs[0].candidates.find((c: any) => c.service === "scheduler-b");
+  ok(wv?.verdict?.verdict === "needs_update" && qv?.verdict?.verdict === "not_needed" && /SCHEDULER_MODULE=b/.test(qv.verdict.reason), "the judge: writer needs the update, scheduler-b does not (its env selects scheduler-b)", J([wv?.verdict, qv?.verdict]));
   ok(wv?.reach.length && wv.entry && wv.coRelease.length, "the deterministic evidence stays beside the verdict");
   ok(r41b.lags === true && r41b.tab === "live", "a needs_update candidate: the row keeps 'a service still lags', and it stays live (the live rule is unchanged)");
-  // preventive: the open deploy pull request moves reader and pricer-a to a tag carrying #42 and leaves the others
+  // preventive: the open deploy pull request moves reader and scheduler-a to a tag carrying #42 and leaves the others
   const r42 = row(X.id42), dep = r42?.missed?.deploys?.[0];
-  ok(r42?.tab === "merged" && dep?.pr === `${X.cfg}#12` && J(dep.sets.map((x: any) => x.service).sort()) === J(["pricer-a", "reader"]) && J(svcs(dep.candidates)) === J(["writer"]),
+  ok(r42?.tab === "merged" && dep?.pr === `${X.cfg}#12` && J(dep.sets.map((x: any) => x.service).sort()) === J(["reader", "scheduler-a"]) && J(svcs(dep.candidates)) === J(["writer"]),
     "deploy PR #12 leaves writer behind (#42 changed the list the writer reads): flagged before it merges", J(r42?.missed));
-  ok(!dep.candidates.some((c: any) => c.service === "pricer-b"), "pricer-b is left behind by #12 too, but #42 changed nothing it reaches: skew only, not flagged");
+  ok(!dep.candidates.some((c: any) => c.service === "scheduler-b"), "scheduler-b is left behind by #12 too, but #42 changed nothing it reaches: skew only, not flagged");
   cand42 = structuredClone(W.snapshot.merged!.find((r) => r.id === X.id42)!);
   ok(!r42.missed.envs.length && r42.lags === false, "#42 runs nowhere yet: no partial release, nothing lags", J(r42?.missed?.envs));
   ok(J(r42.missed.deploys[0].unanalysed.map((u: any) => u.service).sort()) === J(["exporter", "migrator"]), "the deploy PR's leftovers that cannot be analysed are said too");
   // the release brief lists the writer under Before going live
   const br = await call("/api/prs/brief", { prs: [X.id42] }), mops = (br.body.batches?.[0]?.ops ?? []).filter((o: any) => o.kind === "missed");
-  ok(br.status === 200 && J(mops.map((o: any) => o.names[0])) === J(["writer"]) && mops[0].url.includes(`/blob/${D.merge(X.p42)}/`) && /uses the changed symbols/.test(mops[0].quote), "the brief's Before going live lists writer (needs_update), not pricer-b (not_needed)", J(mops));
+  ok(br.status === 200 && J(mops.map((o: any) => o.names[0])) === J(["writer"]) && mops[0].url.includes(`/blob/${D.merge(X.p42)}/`) && /uses the changed symbols/.test(mops[0].quote), "the brief's Before going live lists writer (needs_update), not scheduler-b (not_needed)", J(mops));
   // cached: another refresh asks the judge nothing
   const n0 = asked.length; await refresh();
   ok(asked.length === n0 && row(X.id41).missed.envs[0].candidates.every((c: any) => c.verdict), "a refresh with nothing new: every verdict from the cache, the judge not asked", J(asked));
@@ -132,7 +132,7 @@ try {
   const undo = await call("/api/prs/missed/undo", { pr: X.id41, service: "writer" });
   ok(undo.status === 200 && undo.body.merged.find((r: any) => r.id === X.id41).lags === true, "undo: it lags again");
   ok((await call("/api/prs/missed/undo", { pr: X.id41, service: "writer" })).status === 400, "an undo of no mark is refused");
-  // the deploy PR merged (reader, pricer-a on 1.6.0), then the writer moves too: no longer a candidate
+  // the deploy PR merged (reader, scheduler-a on 1.6.0), then the writer moves too: no longer a candidate
   D.files[X.manifestOf("writer")] = D.files[X.manifestOf("writer")].replace(X.tag(X.old, "1.4.0"), X.tag(X.v16, "1.6.0"));
   await refresh(); const moved = row(X.id41);
   ok(!(moved.missed?.envs ?? []).some((e: any) => e.candidates.some((c: any) => c.service === "writer")) && moved.lags === false && moved.missed.envs[0].candidates[0].released.includes("writer"), "the writer moved to a tag carrying #41: no longer may be missed, nothing lags", J(moved.missed));

@@ -204,6 +204,13 @@ export const kindOf = (entry: string): OutKind => { const e = extname(entry).toL
 /** What an output page runs under: scripts and styles inline, pictures and media from data: and blob: only, nothing else
  *  (no fetch, no frame, no form, no base); the sandbox directive makes even a page opened as its own tab an opaque origin. */
 export const OUTPUT_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+/** The room's file tools, reading a page without its embedded fonts: tens of thousands of characters that say nothing, so a
+ *  read names their size instead. A write that carries such a marker back would destroy the font in the file: refused. */
+const FONT_MARK = "characters of font data left out]";
+export const withoutFontData = (tools: AgentTool[]): AgentTool[] => tools.map((t) => /_read$/.test(t.name)
+  ? { ...t, run: async (a: any) => { const r: any = await t.run(a); return typeof r?.text !== "string" ? r : { ...r, text: r.text.replace(/(data:font\/[a-z0-9.+-]+;base64,)([A-Za-z0-9+/=]{200,})/gi, (_: string, head: string, d: string) => `${head}[${d.length} ${FONT_MARK}`) }; } }
+  : /_(write|replace)$/.test(t.name) ? { ...t, run: async (a: any) => String(a?.content ?? a?.new ?? "").includes(FONT_MARK)
+    ? { error: "this text came from a read that left font data out; writing it would destroy the font. Replace only the lines you change, or run the script that builds the page again" } : t.run(a) } : t);
 /** A page in an opaque origin throws SecurityError on localStorage: this keeps an in-memory one in its place (nothing is kept). */
 export const STORAGE_SHIM = `(function(){var m={},st={getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(m,k)?m[k]:null},setItem:function(k,v){m[String(k)]=String(v)},removeItem:function(k){delete m[String(k)]},clear:function(){m={}},key:function(i){return Object.keys(m)[i]||null},get length(){return Object.keys(m).length}};var bad=function(n){try{var s=window[n];s.length;return false}catch(e){return true}};try{if(bad('localStorage'))Object.defineProperty(window,'localStorage',{value:st,configurable:true});if(bad('sessionStorage'))Object.defineProperty(window,'sessionStorage',{value:st,configurable:true})}catch(e){}})();`;
 /** Studio's one script at the very start of a served page, before anything of its own runs: the storage shim */
@@ -491,6 +498,8 @@ export function installExplainer(d: ExplainerDeps) {
     const why = !k.open() ? "closed" : archived ? "archived" : running.has(k.id) || autoing.has(k.id) ? "busy" : ran || tried ? "done" : null;
     return { ...base, head, tried, due: !why, ...(why ? { why } : {}) };
   };
+  /** whether the room takes paid runs now (a merged pull request's room does; the room says, else it is open) */
+  const takes = (k: any): boolean => (k.runs ?? k.open)();
   const autoing = new Set<string>();
   /** Start the default skill's generation for this head by itself (the captain opened the room), or, retry, once more after one
    *  that did not finish (the captain's "Try again"): the room tutor's model, no paid confirmation, the skill's default
@@ -697,7 +706,7 @@ export function installExplainer(d: ExplainerDeps) {
   }
   type Ws = { root: string; mat: string; skill: string; out: string };
   function tools(k: any, run: XRun, ws: { mat: string; skill: string; out: string }, end: { done?: { entry: string; summary: string }; answer?: { answer: string; cites: string[]; updated: boolean; summary: string } }, extra: AgentTool[] = []): AgentTool[] {
-    const ro = (dir: string, prefix: string) => folderTools(dir, () => {}, prefix).filter((t) => /_(list|read|search)$/.test(t.name));
+    const ro = (dir: string, prefix: string) => withoutFontData(folderTools(dir, () => {}, prefix).filter((t) => /_(list|read|search)$/.test(t.name)));
     const size = () => filesOf(ws.out).reduce((n, f) => n + f.bytes, 0);
     // every write into the output folder counts against one cap (60 MB), the text tools too
     // out_write with append: true adds to the end of a text file (a big file is written in parts, never in one reply)
@@ -716,7 +725,7 @@ export function installExplainer(d: ExplainerDeps) {
         run: (a: any) => { const ans = String(a?.answer ?? "").trim().slice(0, 20000); if (!ans) return { error: "answer is required" };
           end.answer = { answer: ans, cites: (Array.isArray(a?.cites) ? a.cites : []).map((c: unknown) => String(c ?? "").replace(/\s+/g, " ").trim().slice(0, 200)).filter(Boolean).slice(0, 30), updated: false, summary: "" };
           return { ok: true, note: "End your turn now." }; } }];
-    return [...ro(ws.mat, "mat"), ...ro(ws.skill, "skill"), ...out, ...extra,
+    return [...ro(ws.mat, "mat"), ...ro(ws.skill, "skill"), ...withoutFontData(out), ...extra,
       { name: "out_write_base64", description: "Write a picture or a video into the output folder from base64 (.png .jpg .gif .webp .mp4 .webm).", schema: { type: "object", properties: { path: { type: "string" }, base64: { type: "string" } }, required: ["path", "base64"] },
         run: (a: any) => { const rel = String(a?.path ?? ""); if (!MEDIA[extname(rel).toLowerCase()]) return { error: "a picture or a video only: .png .jpg .gif .webp .mp4 .webm" };
           const b = Buffer.from(String(a?.base64 ?? ""), "base64"); if (!b.length) return { error: "base64 is empty" }; if (size() + b.length > OUT_CAP()) return { error: "the output folder is full (60 MB)" };
@@ -800,14 +809,14 @@ export function installExplainer(d: ExplainerDeps) {
       for (let n = 1; run.status === "running"; n++) {
         if (live.stop) { Object.assign(run, { status: "stopped", stop: live.stop, why: "captain" }); break; }
         const left = deadline - Date.now(); if (left <= 0) { Object.assign(run, { status: "stopped", stop: `the safety limit of ${run.limitMin} min passed`, why: "limit" }); break; }
-        if (!engine.owns(adm.x) || !k.open()) { Object.assign(run, { status: "failed", error: "the room no longer takes paid runs (its card was answered, or its pull request closed)", why: "closed" }); break; }
+        if (!engine.owns(adm.x) || !takes(k)) { Object.assign(run, { status: "failed", error: "the room no longer takes paid runs (its card was answered, or its pull request closed)", why: "closed" }); break; }
         // each round is its own job with its own staffing receipt (the first was issued at admission)
         let receipt: unknown; try { receipt = n === 1 ? adm.admissionReceipt : adm.receipt(adm.rules); } catch (e: any) { Object.assign(run, { status: "failed", error: `the round could not be admitted: ${clip(e?.message ?? e, 300)}`, why: "admission" }); break; }
         const before = outSig(ws.out), round: Round = { n, job: null, status: "running", tools: 0, cost: null, at: now(), ended: null, error: null }; run.rounds.push(round); save(); d.notify(k);
         const text = n === 1 ? firstPrompt(k, run, mats, skillFiles, subj, from, scriptLine(plan, ws)) : nextPrompt(run, n, last, filesOf(ws.out).map((f) => f.path), cut > 0);
         const job: any = await engine.deps.agents.run({ kind: "review-room-explain", title: `${s.run.id} review room ${k.id} · ${run.skill.id} ${run.kind} ${run.n} · round ${n}`, system: adm.system, text,
           tools: tools(k, run, ws, end, scriptTools(k, s, run, ws, plan, round)), provider: adm.provider, ref: s.run.id, admissionReceipt: receipt, receiptFor: adm.receipt, signal: engine.abortOf(s.run).signal,
-          owns: () => engine.owns(adm.x) && k.open() && !live.stop, ...(adm.held ? { auxOwner: adm.x } : {}), project: s.run.params?.project || null, rules: adm.rules,
+          owns: () => engine.owns(adm.x) && takes(k) && !live.stop, ...(adm.held ? { auxOwner: adm.x } : {}), project: s.run.params?.project || null, rules: adm.rules,
           maxTools: ROUND_TOOLS(), timeoutMs: Math.max(5_000, Math.min(ROUND_MS(), left)), onStart: (id: string) => { live.job = id; round.job = id; save(); d.notify(k); },
           sandbox: { writes: [], reads: [], allow: [] },
           record: { dir: join(engine.rdir(s.run.id), "nodes", s.node.id, `room-${k.id}-x${run.n}`), header: { run: s.run.id, node: s.node.id, round: `room-${k.id}-x${run.n}`, head: s.head, base: s.base, card: k.id, subject: subj, explain: run.n, kind: run.kind, role: run.kind === "ask" ? QA_SEAT : "review-room-explainer", skills: run.kind === "ask" ? [`${QA_SEAT}@sha256:${sha(QA_FRAME)}`] : [`review-room-explainer@sha256:${sha(EXPLAINER_FRAME)}`, `${run.skill.id}@v${run.skill.v}@sha256:${run.skill.sha256}`], package: { filesSha256: run.skill.filesSha256, scripts: plan ? (plan.run ? plan.interpreters : "not run") : null }, ...(n > 1 ? { attempt: n } : {}) } } }).catch((e: any) => { const j = live.job ? engine.deps.agents.jobs?.get(live.job) : null; return { id: j?.id ?? null, status: "failed", error: String(e?.message ?? e), tools: j?.tools ?? 0, cost: j?.cost ?? null }; });
@@ -857,10 +866,10 @@ export function installExplainer(d: ExplainerDeps) {
 
   /** start a run (a generation or a follow-up): confirmed, admitted on the room's tutor seat, then in the background */
   async function start(id: string, kind: "generate" | "ask", a: { skill?: unknown; confirm?: unknown; question?: unknown; version?: unknown; consent?: unknown; prompt?: unknown; skillDecision?: unknown; opened?: boolean }, by: string) {
-    // a pull request read a while ago is read again first (merged or closed by now, the run is refused below)
+    // a pull request read a while ago is read again first (closed without a merge by now, the run is refused below)
     if (d.beforePaid) await d.beforePaid(d.keyOf(id));
     let k = d.keyOf(id);
-    if (!k.open()) throw refuse("This room no longer takes paid runs / 這間審查室不再接受付費執行", "closed");
+    if (!takes(k)) throw refuse("This room no longer takes paid runs / 這間審查室不再接受付費執行", "closed");
     if (running.has(k.id)) throw refuse("The skill is already working in this room: stop it or wait / 這間審查室的 skill 正在執行：請先停止或等它完成", "busy");
     const st0 = read(k);
     let from: XVersion | null = null, question = "";

@@ -208,6 +208,14 @@ try {
     ok(!/xterm-helper-textarea/.test(await click(0, true)), "a click that ends a selection of text leaves the selection and the focus be");
     ok(!/xterm-helper-textarea/.test(await click(2, false)), "a click with another button does not move the focus");
   }
+  // a terminal already open takes the other theme's colours when the theme changes (no reload, no new pane)
+  {
+    const bgOf = () => p.evaluate(() => { const e = document.querySelector(".wt-pane.focus .xterm-scrollable-element"); const c = getComputedStyle(e).backgroundColor.match(/\d+/g).slice(0, 3).map(Number);
+      return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join(""); });
+    await p.evaluate(() => setTheme("light")); await p.waitForTimeout(200); const light = await bgOf();
+    await p.evaluate(() => setTheme("dark")); await p.waitForTimeout(200); const dark = await bgOf();
+    ok(light === "#fbfaf6" && dark === "#110f0d", "an open terminal follows the theme switch at once: warm paper, then warm black", JSON.stringify({ light, dark }));
+  }
   // ---------- the colours drawn, in both themes ----------
   for (const theme of ["dark", "light"]) {
     await p.evaluate((t) => setTheme(t), theme); // Settings' own switch (app.js)
@@ -231,7 +239,7 @@ try {
       return out;
     }, id);
     const words = ["DIMHINT", "BLUETXT", "DIMFG", "HINTTXT"];
-    ok(got.theme === theme && got.bg === (theme === "dark" ? "#1c2029" : "#f2f4f7"), `${theme} theme: the terminal is drawn on that theme's surface`, JSON.stringify(got));
+    ok(got.theme === theme && got.bg === (theme === "dark" ? "#110f0d" : "#fbfaf6"), `${theme} theme: the terminal is drawn on that theme's surface`, JSON.stringify(got));
     ok(words.every((w) => got[w] && got[w].ratio >= 4.5), `${theme} theme: dim bright black, blue, dim default text and bright black are drawn at 4.5:1 or more`, JSON.stringify(got));
     // red on red: xterm's minimum contrast moves the text off its background (4.5:1; for dim text xterm asks half that,
     // so dim stays dimmer), and the page's own dim colours never override it

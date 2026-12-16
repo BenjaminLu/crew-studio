@@ -235,7 +235,10 @@ visual system, and keep prose to captions and connective tissue.
 number; they never substitute for the mechanism drawing when there is a
 mechanism to draw.
 
-**The drawing itself goes through the `diagram-design` skill** — never
+**Architecture, sequence, lifecycle and tables need no drawing**: give the
+structure as data (`components.md` § Drawn from data).
+
+**Any other drawing goes through the `diagram-design` skill** — never
 hand-written SVG, never mermaid in the packet. It carries forty diagram
 types, semantic-pattern routing, a 4px grid, connector rules and a
 pre-output quality gate; reimplementing any of that here would drift. Hand
@@ -282,8 +285,8 @@ that; do not grep the template or `render.py` to rediscover it.**
 
 `render.py` fills `templates/packet.html` — a scroll deck / one-pager, a
 document that presents, read more often than it is presented. Its machinery is
-built in: the outline sidebar you walk, per-step reveal, `clamp()` scaling for
-any screen, a light and a dark theme, the three-language switch (EN / 繁 / 简),
+built in: the menu you walk, `clamp()` scaling for any screen, a light and a
+dark theme, embedded fonts, the three-language switch (EN / 繁 / 简),
 and the palette diagrams take their colors from — by meaning, never a
 grayscale of their own (`diagrams.md`). You feed it the packet spec; you do
 not hand-build a page. This is the one step where a script genuinely beats
@@ -323,10 +326,10 @@ latin phrase, the same across languages, saying what kind of finding it is.
 
 What the template carries that a plain deck would not:
 
-- an outline that is a rail, not a column: numbered ticks pinned at the left
-  edge, the full list sliding out on approach. The content column keeps the
-  whole width, which is what pays for the larger type and the larger figures —
-  do not add a second persistent sidebar and spend it again
+- a menu that stays in view, grouped by `group`, short labels from `nav`, a
+  dot on pages that need a fix
+- one headline and one picture per page; detail opens on a click, search finds
+  it while closed, and print or PDF opens all of it
 - the embedded context in `<script type="text/markdown" id="baton-context">`
 - the copy chain, three rungs: async clipboard → `execCommand` → a panel with
   the text already selected. The last rung needs no permission anywhere,
@@ -349,7 +352,9 @@ from the embedded context, a context short enough to be a digest (§2's
 failure), a change card whose AFTER is missing, vague or only the negation of
 its BEFORE (the before/after gate, `diagrams.md` § Per-change before / after),
 and under `--register eli5` an identifier sitting bare in a human
-sentence (points, ledes, transaction text). It skips diagram markup
+sentence (points, ledes, transaction text). It also fails a page that is too full and
+a data-drawn figure whose line, path, pin or step points at nothing
+(`components.md`). It skips SVG diagram markup
 entirely: its structure came from a source you read, and scanning it with the
 prose-register check would reject every correct diagram ever drawn.
 Fix what it reports; never `--force`. A packet that misleads its reader is

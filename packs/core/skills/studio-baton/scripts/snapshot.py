@@ -50,7 +50,9 @@ FREEZE_CSS = """<style id="baton-snap-freeze">
 .figbody svg path[data-edge]{stroke-dasharray:none!important;stroke-dashoffset:0!important;animation:none!important}
 .figbody svg rect[data-node]{opacity:1!important;animation:none!important}
 </style>"""
-SHOW_ALL_CSS = '<style id="baton-snap-all">.step{display:block!important}</style>'
+# Every page, and every row as if it were open.
+SHOW_ALL_CSS = ('<style id="baton-snap-all">.step{display:block!important}'
+                'table.fmt td:not(.mode):not(.st),tr.xp .more{display:block!important}</style>')
 
 CHECK_JS = """<script>
 window.addEventListener('load',()=>{setTimeout(()=>{
@@ -100,7 +102,7 @@ window.addEventListener('load',()=>{setTimeout(()=>{
 # Run at a phone width with every step visible; reports the layout and theme
 # failures a screenshot at 1440 never shows.
 CRUSH_SEL = (".bfind .ttl,.cout,.cnode .nm,.cnode .sb,.callout,.carrow .hl,.kbox td,.kbox th,"
-             ".hstep b,.hstep p,.pchip,.kcard>h3,.kcard>.claim,.kcard>.cap")
+             ".gnote b,.gnote span,.hot b,.hot p,.dbrow div,.hstep b,.hstep p,.pchip,.ph h2,.ph .claim,.ph .cap")
 LAYOUT_JS = """<script>
 const CRUSH_SEL='""" + CRUSH_SEL + """';
 window.addEventListener('load',()=>{setTimeout(()=>{

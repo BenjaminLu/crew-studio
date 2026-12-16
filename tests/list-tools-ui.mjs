@@ -73,12 +73,9 @@ const open = async (lang, width = 1440) => {
   await ctx.route((u) => Object.hasOwn(API, u.pathname), (r) => r.fulfill({ json: API[new URL(r.request().url()).pathname] }));
   const p = await ctx.newPage(); p.on("pageerror", (e) => errors.push(e.message)); return { p, ctx };
 };
-// the terminals page's launcher, with its list, is Launch… in the strip's ⋯ menu (open by itself when nothing runs)
-const launcherOpen = async (p) => { await p.waitForSelector(".wt-new, [data-term-menu]", { timeout: 20000 });
-  if (!(await p.$(".wt-new"))) { await p.click("[data-term-menu]"); await p.click("[data-term-menu-pop] [data-term-new]"); } await p.waitForSelector(".wt-new"); };
+// the terminals page has no list toolbar: its session list has its own search (state:, project:), checked by
+// tests/terminal-chrome-ui.mjs
 const go = async (p, hash, list) => { await p.goto(`${base}/${hash}`);
-  // the terminals page shows the running terminals' tabs; its list is under Launch…
-  if (list === "terminals") { await launcherOpen(p); }
   await p.waitForSelector(`[data-lt-count="${list}"]`, { timeout: 20000 }); await p.waitForTimeout(150); };
 const count = (p, list) => p.$eval(`[data-lt-count="${list}"]`, (e) => e.textContent);
 const range = (p, list) => p.$eval(`[data-lt-range="${list}"]`, (e) => e.textContent).catch(() => null);
@@ -179,7 +176,6 @@ try {
     ["skills", "#/skills", "[data-skill]", "reviewer", "source", skills.length],
     ["projects", "#/projects", "[data-project-card]", "billing", "kind", projects.length],
     ["crew", "#/crew", "[data-actor]", "Cleo", "phase", crew.length],
-    ["terminals", "#/terminals", "[data-term-row]", "tests", "state", terms.length],
     ["library", "#/library", "[data-artifact],[data-pr]", "Intro", "type", arts.length + code.length],
     ["room", "#/room", "[data-room-row]", "webhook", "zone", rooms.length]];
   for (const [list, hash, rowSel, word, facet, total] of pages) {
@@ -309,7 +305,6 @@ try {
     ["runs", "#/runs", ["r", "ru", "rua", "ruan"], "软", (n) => n >= 1],
     ["runs", "#/runs", ["ㄖ", "ㄖㄨ", "ㄖㄨㄢ", "ㄖㄨㄢˇ"], "軟", (n) => n >= 1],
     ["inbox", "#/inbox", ["r", "ru", "rua", "ruan"], "软", (n) => n === 1],
-    ["terminals", "#/terminals", ["d", "de", "dev"], "dev", (n) => n >= 1],
     ["activity", "#/activity", ["x", "xu", "xuy", "xuyao"], "需要", () => true]]) {
     const { p, ctx } = await open("zh-TW"); await go(p, hash, list); const cdp = await ctx.newCDPSession(p);
     let asked = 0; p.on("request", (r) => { if (/\/api\/activity\?page=/.test(r.url())) asked++; });
@@ -344,7 +339,7 @@ try {
     crew.shift(); await ctx.close(); }
 
   // ======== round 2: leaving mid-composition, a sidebar hop after typing, a keyboard pick, a popover through a redraw ========
-  const ALL = [["runs", "#/runs", "status"], ["inbox", "#/inbox", "kind"], ["workflows", "#/workflows", "kind"], ["skills", "#/skills", "source"], ["projects", "#/projects", "kind"], ["crew", "#/crew", "phase"], ["terminals", "#/terminals", "state"], ["library", "#/library", "type"], ["room", "#/room", "zone"], ["activity", "#/activity", "type"]]
+  const ALL = [["runs", "#/runs", "status"], ["inbox", "#/inbox", "kind"], ["workflows", "#/workflows", "kind"], ["skills", "#/skills", "source"], ["projects", "#/projects", "kind"], ["crew", "#/crew", "phase"], ["library", "#/library", "type"], ["room", "#/room", "zone"], ["activity", "#/activity", "type"]]
     .filter(([l]) => l !== "inbox" || HAS_INBOX);
   for (const [list, hash, key] of ALL) {
     const { p, ctx } = await open("zh-TW"); await go(p, hash, list); const cdp = await ctx.newCDPSession(p);
@@ -353,15 +348,18 @@ try {
     // the address changes under the composition (Back, a link): the box is dropped without a blur or a compositionend
     await p.evaluate(() => { location.hash = "#/board"; }); await p.waitForFunction(() => location.hash.startsWith("#/board")); await p.waitForTimeout(200);
     ok(await p.evaluate(() => !location.hash.includes("?")), `${list}: leaving mid-composition carries nothing to the next page`, await p.evaluate(() => location.hash));
-    await p.goto(`${base}/${hash}?`); if (list === "terminals") { await launcherOpen(p); }
+    await p.goto(`${base}/${hash}?`);
     await p.waitForSelector(`[data-lt-count="${list}"]`); const c0 = await count(p, list);
     await p.focus(`[data-lt-q="${list}"]`); await p.keyboard.type("zzqx"); await p.waitForTimeout(list === "activity" ? 600 : 200);
     ok(await count(p, list) !== c0 && !!await p.$(`[data-lt-empty="${list}"]`), `${list}: after leaving mid-composition and coming back, typing filters again`, `${c0} -> ${await count(p, list)}`);
-    // 2. typed, then a sidebar hop (with a deferred live redraw waiting): the next page opens clean
-    await p.evaluate(() => soft()); await p.click('.nav-item[data-view="board"]'); await p.waitForFunction(() => location.hash.startsWith("#/board")); await p.waitForTimeout(300);
-    ok(await p.evaluate(() => location.hash === "#/board"), `${list}: typed, then a sidebar hop: the next page's address has no query`, await p.evaluate(() => location.hash));
+    // 2. typed, then a sidebar hop (with a deferred live redraw waiting): the next page opens clean. A real pointer click: its
+    // pointerdown blurs the box, and the waiting redraw lands between the click and its hashchange (the render guard,
+    // public/app.js). Pull requests, since the Board left the sidebar (docs/units/backbone-nav.md). The browser runs that redraw
+    // after the hashchange more often than not, so a one-shot listener after the item's own puts it in the window every time
+    await p.evaluate(() => { soft(); addEventListener("click", () => render(), { once: true }); }); await p.click('.nav > .nav-item[data-view="prs"]'); await p.waitForFunction(() => location.hash.startsWith("#/prs")); await p.waitForTimeout(300);
+    ok(await p.evaluate(() => location.hash === "#/prs"), `${list}: typed, then a sidebar hop: the next page's address has no query`, await p.evaluate(() => location.hash));
     // 3. key: then ↓ and Enter picks the first suggestion from the keyboard; the box keeps the focus
-    await p.goto(`${base}/${hash}?`); if (list === "terminals") { await launcherOpen(p); }
+    await p.goto(`${base}/${hash}?`);
     await p.waitForSelector(`[data-lt-count="${list}"]`); await p.waitForTimeout(list === "activity" ? 400 : 100);
     await p.focus(`[data-lt-q="${list}"]`); await p.keyboard.type(`${key}:`); await p.waitForSelector("[data-lt-sug]");
     await p.evaluate(() => soft()); // a live update arrives while typing: its redraw waits
@@ -382,7 +380,7 @@ try {
     ok(out.tag !== "BODY" && out.connected, `${list}: Tab out of the toolbar (a live redraw waiting) keeps the focus on the redrawn page`, JSON.stringify(out));
     if (out.tag === "A" && out.href?.startsWith("#/")) { const h0 = await p.evaluate(() => location.hash); await p.keyboard.press("Enter"); await p.waitForTimeout(300);
       ok(await p.evaluate((h) => location.hash !== h, h0), `${list}: Enter on that row opens it`, `${out.href}`); await p.goBack(); await p.waitForTimeout(300);
-      await p.goto(`${base}/${hash}?`); if (list === "terminals") { await launcherOpen(p); }
+      await p.goto(`${base}/${hash}?`);
       await p.waitForSelector(`[data-lt-count="${list}"]`); await p.waitForTimeout(list === "activity" ? 400 : 100); }
     // 4. a popover open through a redraw of its list (a box ticked) stays inside the page
     await p.fill(`[data-lt-q="${list}"]`, ""); await p.waitForTimeout(list === "activity" ? 500 : 100);
@@ -399,16 +397,21 @@ try {
   }
   // the search that started on Tasks never follows a hop to the Inbox (the review's case), with or without a pending live redraw
   for (const live of [false, true]) { const { p, ctx } = await open("zh-CN"); await go(p, "#/runs", "runs");
-    await p.focus('[data-lt-q="runs"]'); await p.keyboard.type("ru"); await p.waitForTimeout(150); if (live) await p.evaluate(() => soft());
-    await p.click('.nav-item[data-view="inbox"]'); await p.waitForFunction(() => location.hash.startsWith("#/inbox")); await p.waitForTimeout(400);
+    // the search is in Tasks' address before the hop, so a stray redraw of Tasks on the Inbox's address would have it to carry
+    await p.focus('[data-lt-q="runs"]'); await p.keyboard.type("ru"); await p.waitForFunction(() => /[?&]q=ru\b/.test(location.hash), null, { timeout: 3000 }).catch(() => {}); if (live) await p.evaluate(() => soft());
+    // a real click on the sidebar's Inbox: it shows because the fixture holds open cards (the Inbox is a sidebar item only then,
+    // docs/units/backbone-nav.md)
+    const inboxItem = p.locator('.nav > .nav-item[data-view="inbox"]'); await inboxItem.waitFor({ state: "visible", timeout: 5000 });
+    await p.evaluate(() => addEventListener("click", () => render(), { once: true })); // the redraw lands between the click and its hashchange, as above
+    await inboxItem.click(); await p.waitForFunction(() => location.hash.startsWith("#/inbox")); await p.waitForTimeout(400);
     ok(await p.evaluate(() => !/[?&]q=/.test(location.hash)), `Tasks → Inbox after typing${live ? " (a live redraw waiting)" : ""}: the Inbox opens without the search`, await p.evaluate(() => location.hash));
     await ctx.close(); }
 
   // ======== right after load, typing goes into one search box that is never replaced ========
-  for (const [list, hash] of [["runs", "#/runs"], ["inbox", "#/inbox"], ["workflows", "#/workflows"], ["skills", "#/skills"], ["projects", "#/projects"], ["crew", "#/crew"], ["terminals", "#/terminals"], ["library", "#/library"], ["room", "#/room"], ["activity", "#/activity"]]) {
+  for (const [list, hash] of [["runs", "#/runs"], ["inbox", "#/inbox"], ["workflows", "#/workflows"], ["skills", "#/skills"], ["projects", "#/projects"], ["crew", "#/crew"], ["library", "#/library"], ["room", "#/room"], ["activity", "#/activity"]]) {
     const { p, ctx } = await open("en");
     await p.goto(`${base}/${hash}`);
-    if (list === "terminals") { await launcherOpen(p); }
+
     const q = `[data-lt-q="${list}"]`; await p.waitForSelector(q, { timeout: 20000 });
     await p.focus(q); // from the moment the captain is in the box
     await p.evaluate((s) => { window.__swaps = 0; let cur = document.querySelector(s); new MutationObserver(() => { const n = document.querySelector(s); if (n && n !== cur) { window.__swaps++; cur = n; } }).observe(document.body, { subtree: true, childList: true }); }, q);
@@ -419,7 +422,7 @@ try {
     await ctx.close();
   }
   // ======== every page's last facet: its popover stays inside the window, at 1440 and 390 ========
-  for (const width of [1440, 390]) for (const [list, hash] of [["runs", "#/runs"], ["inbox", "#/inbox"], ["workflows", "#/workflows"], ["skills", "#/skills"], ["projects", "#/projects"], ["crew", "#/crew"], ["terminals", "#/terminals"], ["library", "#/library"], ["room", "#/room"], ["activity", "#/activity"]]) {
+  for (const width of [1440, 390]) for (const [list, hash] of [["runs", "#/runs"], ["inbox", "#/inbox"], ["workflows", "#/workflows"], ["skills", "#/skills"], ["projects", "#/projects"], ["crew", "#/crew"], ["library", "#/library"], ["room", "#/room"], ["activity", "#/activity"]]) {
     const { p, ctx } = await open("zh-TW", width); await go(p, hash, list);
     const last = await p.$$eval(`[data-lt-bar="${list}"] .lt-facet:not([hidden]) [data-lt-facet]`, (es) => es.at(-1)?.dataset.ltFacet);
     await p.click(`[data-lt-bar="${list}"] [data-lt-facet="${last}"]`); await p.waitForSelector(`[data-lt-pop="${last}"]`);

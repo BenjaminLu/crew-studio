@@ -48,13 +48,19 @@ ok(good.code === 0 && /^ok — .*failure modes/.test(good.out) && !/warning/.tes
 // a document room (the adapter's document route): layer proposal, rows cite the document's sentence, no ref, planned where it says so
 { const p = packet(); p.layer = "proposal"; delete p.range; p.repo = "Checkout retries, a proposal (v2)";
   p.sections[1].rows = p.sections[1].rows.map(({ ref, ...row }, i) => ({ ...row, source: `doc:Failure handling, item ${i + 1}`, ...(i === 3 ? { planned: true } : {}) }));
+  const seq = p.sections.find((x) => x.kind === "sequence"); seq.steps = seq.steps.map(({ ref, ...st }) => ({ ...st, evidence: "doc:Checkout", more: "“The total is priced before the charge.”" }));
   const r = build("document", p);
-  ok(r.code === 0 && /<span class="fplan">/.test(r.html), "a document room's rows (source, no ref, planned where the document says so) pass verify.py; the page says not built yet", r.out.slice(0, 400)); }
+  ok(r.code === 0 && /<span class="fplan">/.test(r.html), "a document room's rows (source, no ref, planned where the document says so) and steps (evidence, the quote in more) pass verify.py; the page says not built yet", r.out.slice(0, 400)); }
+
+{ const p = packet(); delete p.sections.find((x) => x.kind === "sequence").steps[1].ref; const r = build("step-no-ref", p);
+  ok(r.code === 1 && /no `ref` or `evidence`/.test(r.out), "a sequence step with no evidence fails verify.py (the adapter: each step comes from the materials)", r.out.slice(0, 300)); }
+{ const p = packet(), seq = p.sections.find((x) => x.kind === "sequence"); seq.caption = "word ".repeat(160); const r = build("full-page", p);
+  ok(r.code === 1 && /before any click/.test(r.out), "a page that shows too many words fails verify.py (the adapter: split it or fold it)", r.out.slice(0, 300)); }
 
 // ---------- the page in the room's frame ----------
-const files = { 1: { skill: { id: "studio-baton", v: 1, name: "baton", upstream: "2d7f9b9" }, files: { "index.html": good.html }, summary: "Add percent, handed on" } };
+const files = { 1: { skill: { id: "studio-baton", v: 1, name: "baton", upstream: "b85ec1f" }, files: { "index.html": good.html }, summary: "Add percent, handed on" } };
 const extra = process.env.BATON_EXTRA_PAGES ? readdirSync(process.env.BATON_EXTRA_PAGES).filter((f) => f.endsWith(".html")).sort() : [];
-extra.forEach((f, i) => { files[i + 2] = { skill: { id: "studio-baton", v: 1, name: "baton", upstream: "2d7f9b9" }, files: { "index.html": readFileSync(join(process.env.BATON_EXTRA_PAGES, f), "utf8") }, summary: f }; });
+extra.forEach((f, i) => { files[i + 2] = { skill: { id: "studio-baton", v: 1, name: "baton", upstream: "b85ec1f" }, files: { "index.html": readFileSync(join(process.env.BATON_EXTRA_PAGES, f), "utf8") }, summary: f }; });
 const last = Object.keys(files).length;
 const s = await startStudio("baton-page-ui", files);
 const browser = withSession(await chromium.launch(), s.base), errors = [], offsite = [];
@@ -115,6 +121,15 @@ try {
     const blocked = errors.splice(seen).filter((e) => /Blocked opening .* sandboxed frame whose 'allow-popups' permission is not set/.test(e));
     ok(c.pages().length === pages && fr.url() === before && blocked.length === 1 && !offsite.length, "clicking it in the room's frame opens no window and leaves the page where it is (the frame has no allow-popups); nothing leaves Studio",
       JSON.stringify({ pages: c.pages().length, url: fr.url() === before, blocked, offsite }));
+
+    // the figures drawn from data work in the frame: a path lights its boxes, a step moves on; the embedded font loads under the CSP
+    const drawn = await fr.evaluate(async () => { const on = () => document.querySelector("article.step.on"), go = (n) => [...document.querySelectorAll("#outline button")].find((b) => b.textContent.includes(n)).click();
+      go("Architecture"); [...on().querySelectorAll(".seg button")][1].click(); const lit = [...on().querySelectorAll("g.on .nt")].map((x) => x.textContent);
+      go("Sequence"); on().querySelector("[data-key=next]").click(); const step = on().querySelector(".gnote b")?.textContent, link = on().querySelector(".gnote a")?.getAttribute("href");
+      await document.fonts.ready; return { lit, step, link, font: [...document.fonts].some((f) => /Geist/.test(f.family) && f.status === "loaded") }; });
+    ok(drawn.lit.length === 3 && drawn.step === "2. Charge the order" && drawn.link === ROWS[2].ref && drawn.font,
+      "in the frame, the drawn architecture lights a path, the sequence steps on with its evidence link, and the embedded font loads", JSON.stringify(drawn));
+    await w.screenshot({ path: join(shots, "6-sequence-1440-light.png") });
 
     // #q=<code> on the page's own address opens the first hit (the frame's address, as a link to the page would carry it)
     await w.evaluate(() => { const f = document.querySelector('[data-explain-frame="1"]'); f.dataset.src = f.src; f.src = "about:blank"; });

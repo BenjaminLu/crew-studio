@@ -33,6 +33,9 @@ export type Candidate = { env: string; service: string; repository: string; path
   entry: Entry; reach: Reach[]; envRefs: { name: string; value: string | null }[]; coRelease: CoRelease[]; released: string[]; key: string };
 export type Unanalysed = { env: string; service: string; path: string; tag: string | null; why: L };
 export type Verdict = { verdict: "needs_update" | "not_needed" | "cannot_tell"; reason: string; refs: string[]; at: string; failed?: boolean };
+/** A "may be missed" candidate that still asks for the captain: judged to need the update and not marked not needed. The
+ *  merged row's "a service still lags", the release brief's Before going live and a Mission's warning all read it. */
+export const asksCaptain = (c: { verdict?: { verdict?: string } | null; ok?: unknown }) => c.verdict?.verdict === "needs_update" && !c.ok;
 
 const MAX_LINES = 5000, MAX_LINE = 500;
 const unq = (s: string) => s.trim().replace(/^(["'])(.*)\1$/, "$2");

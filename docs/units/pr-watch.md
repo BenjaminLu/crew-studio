@@ -1,6 +1,6 @@
 # Unit pr-watch: every pull request I am on, its state, what it waits for and who
 
-What: a top-level **Pull requests** page (`#/prs`), in the sidebar right after Inbox, with a count of the rows whose next
+What: a top-level **Pull requests** page (`#/prs`), in the sidebar right after Unfiled (docs/units/backbone-nav.md), with a count of the rows whose next
 step is approve or merge. One list, across projects and repositories; a repository need not be a registered Studio
 project (a row shows the project's mark when it is one, a grey "·" mark when not). One row per open pull request.
 
@@ -716,11 +716,11 @@ sends nothing) and `/follow/slack-dm {card,login,text,name}` (the confirmed Slac
 23. A service a release may have missed (`bun tests/pr-watch-missed.ts`, `bun tests/pr-watch-missed-ui.mjs`, against the
     fictional GitHub's addMissedLayout): the entry from a manifest's command (flow and block lists, a build folder, Go
     `cmd/<name>`, not derivable, Python not analysed), changed declarations from hunks, TypeScript and Go closures with
-    their chains, the co-release counts; the incident reproduced (a release moved reader and pricer-a only): writer and
-    pricer-b are candidates, janitor (nothing it reaches changed) never appears, migrator (no command) and exporter
-    (Python) are "not analysed"; the stubbed judge marks writer needs_update and pricer-b not_needed, the row stays live
+    their chains, the co-release counts; the incident reproduced (a release moved reader and scheduler-a only): writer and
+    scheduler-b are candidates, janitor (nothing it reaches changed) never appears, migrator (no command) and exporter
+    (Python) are "not analysed"; the stubbed judge marks writer needs_update and scheduler-b not_needed, the row stays live
     and says a service still lags; an open deploy pull request flags writer on the next merge before it merges (and not
-    pricer-b, which that merge does not reach); the brief lists writer; a cache hit asks nothing and reads no tree or
+    scheduler-b, which that merge does not reach); the brief lists writer; a cache hit asks nothing and reads no tree or
     source again; Not needed, a restart, Undo; the writer moving clears it; a 502 on the entry is "not analysed this
     refresh", not kept, and the next refresh finds writer; past the check's read cap the refresh completes and says "not
     analysed"; a refresh budget that fits the list alone still fits with the check on, also with a deploy pull request

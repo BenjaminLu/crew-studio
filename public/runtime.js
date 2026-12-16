@@ -28,7 +28,9 @@ const PR_PRESETS = [["PR follow-through", "PR 跟進", { kind: "hook", do: "pr.s
 const KINDS = [["agent", "Agent", "代理"], ["check", "Check", "檢查"], ["card", "Card", "卡片"], ["loop", "Refine loop", "精修迴圈"], ["hook", "Hook", "掛勾"]];
 const NW = 150, NH = 52;
 const clone = (o) => JSON.parse(JSON.stringify(o));
-const rerender = () => { if (["workflows", "runs", "run"].includes(S.route?.name)) render(); };
+// another page that draws the start helpers (window.crewStart: the Mission page) redraws itself where #/runs would
+const START_HOST = { redraw: null };
+const rerender = () => { if (["workflows", "runs", "run"].includes(S.route?.name)) render(); else START_HOST.redraw?.(); };
 
 // ---------- live updates: the page's one event stream (app.js's, through window.liveListen) ----------
 const live = { listeners: new Set() };
@@ -1521,6 +1523,20 @@ async function startOwnRun(body){
   try{return await api("/api/wruns",body);}
   catch(e){const j=e.staffing;if(e.code==="staffing_incomplete"){await staffingConfirm(j,true);return null;}if(e.code!=="staffing_confirmation_required")throw e;if(!await staffingConfirm(j,false))return null;return api("/api/wruns",{...body,staffingConfirm:j.hash,claudeVerification:j.claudeVerification});}
 }
+// Starting a Task from another page (the Mission page's Start a task, public/missions.js) is the #/runs start, not a copy:
+// the same workflow list (/api/wf: selectable, not held), the same project picker and declared inputs, the same values, and
+// startOwnRun (the staffing confirmation as it is). The caller passes its own redraw for when these helpers redraw, and
+// releases it when its panel closes or the page changes.
+window.crewStart = {
+  workflows: async () => { const w = await api("/api/wf"); setWorkflowNames(w.names); RN.wfs = w.workflows;
+    return (w.workflows || []).filter((x) => !x.held && x.selectable !== false).map((x) => ({ id: x.id, name: x.displayName || x.name, description: x.description || "" })); },
+  fields: (id, redraw) => { START_HOST.redraw = redraw; return id ? [startProjectPicker(id), startParamInputs(id)] : []; },
+  release: () => { START_HOST.redraw = null; },
+  blocked: (id) => !id || startBlocked(id),
+  start: async (body) => { const id = body.workflow;
+    try { return await startOwnRun({ ...body, params: { ...startParamValues(id), ...startProjectValue(id) }, ...startStaffingExpected(id) }); }
+    catch (e) { if (/^(staffing_|project_)/.test(e.code || "") && RN.startOptions) delete RN.startOptions[id]; throw e; } },
+};
 const DRAFT_LIVE={fn:null};window.liveListen?.("wfdraft",()=>DRAFT_LIVE.fn?.());
 // ---------- readiness gate (src/readiness): stages 1-5, problems with step / reason / fix, briefs, repair rounds ----------
 const GATE_LIVE=new Set();window.liveListen?.("wfgate",e=>{let d=null;try{d=JSON.parse(e?.data??"null");}catch{}for(const f of GATE_LIVE)f(d);});

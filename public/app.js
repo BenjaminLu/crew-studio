@@ -72,7 +72,7 @@ const routes = { board: viewBoard, inbox: viewInbox, crew: viewCrew, activity: v
 /** the route the address names now (route() draws it): name, its path parts and its query */
 function hashRoute() {
   // a route may carry a query after "?" (#/run/R-1?card=SC-2, #/runs?project=studio): S.route.query
-  const raw = location.hash.replace(/^#\/?/, "") || "board", qi = raw.indexOf("?");
+  const raw = location.hash.replace(/^#\/?/, "") || "missions", qi = raw.indexOf("?");
   const [name, ...rest] = (qi < 0 ? raw : raw.slice(0, qi)).split("/");
   const query = new URLSearchParams(qi < 0 ? "" : raw.slice(qi + 1));
   const normalized = name === "tasks" ? (/^R-\d+$/.test(rest[0] || "") ? "run" : "runs") : name;
@@ -200,11 +200,15 @@ function soft() {
   if (pressing) { deferred = true; deferredOn = null; afterPress(() => { deferred = false; render(); }); return updateNav(); }
   render();
 }
+/** the crew at work: firstmate's rounds and Studio's agents (Settings' Crew entry shows it, public/backbone.js) */
+function crewAtWork() { return S.crew.filter((c) => c.alive).length + (window.studioAgents?.count() || 0); }
 function updateNav() {
   const n = S.pending.length + (window.studioCards?.count() || 0); // firstmate's cards and Studio's own
   const needs = $("#navNeeds"); needs.hidden = !n; needs.textContent = n;
   $("#navInbox").textContent = n || "";
-  $("#navCrew").textContent = (S.crew.filter((c) => c.alive).length + (window.studioAgents?.count() || 0)) || ""; // firstmate's rounds and Studio's agents
+  // the Inbox is in the sidebar only while it holds open cards (or is the page open): some cards show on no Mission yet
+  const ib = $('.nav-item[data-view="inbox"]'); if (ib) ib.hidden = !n && S.route?.name !== "inbox";
+  $("#navCrew").textContent = crewAtWork() || "";
   document.title = n ? `(${n}) Crew Studio` : "Crew Studio";
 }
 
@@ -509,7 +513,7 @@ function crewTile(c) {
     h("div", { class: "tile-top" }, avaFor(c.name, "ava lg"),
       h("div", {}, h("div", { class: "tile-name" }, c.name, h("span", { class: "faint", style: "font-weight:400" }, ` · ${c.role}`)),
         h("div", { class: "tile-task" }, [c.task, c.round ? T(`round ${c.round}`, `第 ${c.round} 回合`) : null, c.attempt ? `#${c.attempt}` : null].filter(Boolean).join(" · "))),
-      h("span", { class: "st", style: `color:var(--${c.alive ? "accent" : "text-3"})` }, h("span", { class: `d${c.alive ? " pulse" : ""}` }), c.alive ? T("working", "工作中") : T("finished", "已結束"))),
+      h("span", { class: "st", style: c.alive ? "color:var(--text);font-weight:600;--st-dot:var(--run)" : "color:var(--text-3)" }, h("span", { class: `d${c.alive ? " pulse" : ""}` }), c.alive ? T("working", "工作中") : T("finished", "已結束"))),
     h("div", { class: "act" }, act(c.activity) || c.lines?.at(-1)?.text || "\u00a0"),
     h("div", { style: "position:relative" }, term(c.lines || []), c.alive ? h("span", { class: "live" }, h("i"), "LIVE") : null),
     h("div", { class: "tile-stats" }, h("span", { class: "vbadge" }, `${c.vendor || "?"}${c.model ? " · " + c.model : ""}`),

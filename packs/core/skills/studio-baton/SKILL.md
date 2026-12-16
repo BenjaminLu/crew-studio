@@ -65,9 +65,32 @@ if it does not, draw from the code or the document and say the drawing is
 your reading of it. The one thing never to ship is no diagram at all — a
 page of prose is the thing this format replaces.
 
-**Components, not text.** Every section is a component — `chain`,
-`boundary`, `compare`, `matrix`, `steps`, `stats`, or an SVG `figure` —
-with at most a two-sentence lead (`references/components.md`). Text lists
+**One page, one conclusion, one picture.** A section's `heading` is the
+conclusion in a sentence the reader could repeat ("Two gaps left before
+merge"), not a topic ("Risks"). Under it sits one picture. Everything else
+waits behind a click: a path, a step, a pin, a row. `verify.py` counts what a
+reader sees before clicking — tables and cards included, 200 Chinese
+characters or 140 English words — and fails a fuller page. Split it, or move
+the detail behind the row; never shrink the type.
+
+**Draw the system, not only the change.** When the work touches more than one
+component, the packet carries the pictures that apply, drawn from data
+(`components.md` § Drawn from data):
+
+| the work touches | draw |
+|---|---|
+| two or more components | `architecture` — one map; each flow is a path on it, each problem a pin |
+| an order that matters, async work, retries | `sequence` |
+| rows that change state | `lifecycle` — timeline, states and the rows written, together |
+| new or changed tables | `tables` |
+
+**Before and after share a page.** One above the other, columns aligned —
+that is the `chain`. Never behind a tab or a switch: readers miss the second
+half. Switches are for independent things (two flows, two entities).
+
+**Components, not text.** Every section is a component — `architecture`,
+`sequence`, `lifecycle`, `tables`, `chain`, `boundary`, `compare`, `matrix`,
+`steps`, `stats`, or an SVG `figure` — with at most a two-sentence lead (`references/components.md`). Text lists
 and three-box before/after cards are retired: they read as plain text, which
 is what this format replaces. `verify.py` fails a section that is mostly
 sentences.
@@ -89,7 +112,9 @@ or "✗ blocked" is the card title restated; `verify.py` rejects it.
 end-to-end checks, logs, source reads — each explicitly marked `verified`,
 `code-only` or `absent` (no default; a chip without one fails `verify.py`). A pull request packet opens with a proof matrix (claims ×
 evidence type) so a reviewer sees in one glance what is shown and what is only
-asserted (`**One system map, drawn the same everywhere.** The packet declares its
+asserted (§ Pull requests: review proof below).
+
+**One system map, drawn the same everywhere.** The packet declares its
 systems once (`systems`, spec.md § systems). For a change or a proposal it is
 the **target** system, not production today. The boundary map and every
 runbook draw it; the architecture and sequence figures of that state must
@@ -99,8 +124,6 @@ always sits under that map with each row numbered where it fails — a bare
 table of error codes is refused. With runbooks present the boundary map carries only its
 pins; each failure mode is one row in one runbook, never repeated. Pages carry full-text search; `#q=<code>`
 deep-links an alert to its runbook row.
-
-## Pull requests: review proof` below).
 
 **Do not guess.** The reader cannot tell your inferences from your facts, so
 do not mix them. Deployment state — whether a migration ran, whether users
@@ -223,14 +246,15 @@ then how to pull more: the specs it cites, the code that would implement it.
    shape in `references/spec.md`. Lean. Typical sections, each dropped if its
    source is empty:
    - *What this is* — one paragraph a person could repeat
-   - *What talks to what* — the design doc's architecture diagram, adapted;
-     drawn from the code and labelled as inferred when there is none
+   - *What talks to what* — an `architecture` section from the design doc's
+     structure; from the code and labelled as inferred when there is none
    - *Proof matrix* — PR route: claims × evidence (rule above)
    - *The change itself* — one `chain` per change or claim (rule above)
-   - *The order's life* — the state machine, each transition openable to its
-     one database transaction — full set, never a subset (`diagrams.md`)
-   - *One payment, in order* — the sequence diagram, real loops and
-     fallbacks kept, labels reworded for the reader
+   - *The order's life* — a `lifecycle`: every step the rows go through, with
+     what each write changes — full set, never a subset (`diagrams.md`)
+   - *One payment, in order* — a `sequence`, real loops and fallbacks kept,
+     labels reworded for the reader
+   - *Where it is stored* — `tables`, when tables are new or changed
    - *Roads not taken* and *next steps* — the abandoned paths, from the
      session
    - *What to watch* — risks only, each traceable; an empty list is a

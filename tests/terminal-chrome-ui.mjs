@@ -1,7 +1,9 @@
 import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // The terminal page's chrome in a real browser (public/terminals.js, public/term-keys.js, docs/units/web-terminal.md
-// "Tabs, panes and keys"): one slim strip of tabs (a title and a state dot each) and a ⋯ menu, and the terminal is the rest.
-//   no pane has a bar or a button; the terminal is at least the window's height less 48 px at 1440 x 900;
+// "Tabs, panes and keys", "The page"): the session list beside one slim strip (the list's button, tabs with a title and a state
+// dot each, a new tab, ⋯), each pane under a slim header, a status bar, and the terminal is the rest.
+//   a pane's header names it and holds only harmless actions (split, zoom, ⋯, close pane: never Stop or Remove); the terminal
+//   is at least the window's height less 104 px at 1440 x 900;
 //   every action the page once had a button for is a ⌘ chord on a Mac (Launch, Stop, Restart, Remove, Send for review,
 //   Retry, Open in a Studio window, new and close tab, split, zoom, clear, close pane, go to, keys, the menu itself), and
 //   each is an item of the ⋯ menu that does the same; the menu's ? lists the keys; plain keys and Ctrl chords reach the shell;
@@ -79,22 +81,117 @@ try {
 
   // ---------- a Mac, in a Studio window (every ⌘ chord reaches the page), 1440 x 900 ----------
   const ctx = await context(), p = await ctx.newPage(); p.on("pageerror", (e) => errors.push(`mac: ${e}`));
+  // the Pull requests page's list (GET /api/prs), stubbed: a pull request on each branch the shells here run on
+  const PRS = { rows: [["main", 7], ["agent/chrome", 8]].map(([headRef, n]) => ({ id: `example/orbit-app#${n}`, number: n, title: `feat: pr ${n}`, project: { id: "orbit", name: "orbit-app" }, headRef, next: { kind: "approve", rule: "approvals", who: [] } })), merged: [] };
+  await ctx.route(/\/api\/prs$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(PRS) }));
   await p.goto(`${base}/?window=studio#/terminals`); await seen(p.locator("[data-preset=shell]"));
+  // nothing yet: the same layout as ever, the session list beside an empty pane area that holds the launcher (no old page)
+  const empty = await p.evaluate(() => ({ list: !!document.querySelector(".wt-full > .wt-sl"), strip: !!document.querySelector(".wt-work > .wt-bar"), bar: !!document.querySelector(".wt-work > .wt-sbar"),
+    inline: !!document.querySelector("[data-term-void] .wt-new [data-preset=shell]") && !!document.querySelector("[data-term-void] .wt-new #termCmd") && !!document.querySelector("[data-term-void] [data-term-warning]"),
+    old: document.querySelectorAll(".wt-grid, .wt-side, .wt-launch, [data-lt='terminals'], .wt-item").length, pop: document.querySelectorAll("[data-term-launchpop]").length }));
+  ok(empty.list && empty.strip && empty.bar && empty.inline && !empty.old && !empty.pop, "no terminal yet: the session list, the strip and the status bar, and the empty pane area holds the launcher (presets, project, warning, command)", JSON.stringify(empty));
   await p.locator("[data-preset=shell]").click();
   ok(await until(async () => (await panes(p)).length === 1), "a shell starts in a tab of its own");
   const t1 = (await focused(p)).term; await settle(p, t1);
 
-  // the chrome: one strip (tabs and ⋯), no pane bar, no header, no hints, no banner
-  const chrome = await p.evaluate(() => ({ paneButtons: document.querySelectorAll(".wt-pane button, .wt-pane a, .wt-pane select, .wt-pane input:not(.xterm-helper-textarea)").length,
+  // the chrome: the session list, one strip (the list's button, tabs, a new tab, ⋯), a slim header over each pane, the status bar
+  const chrome = await p.evaluate(() => ({ heads: [...document.querySelectorAll(".wt-stage .wt-pane")].map((e) => e.firstElementChild?.classList.contains("wt-ph")),
+    headActs: [...document.querySelectorAll(".wt-pane .wt-ph button")].map((b) => b.dataset.paneAct),
+    headText: document.querySelector(".wt-pane .wt-ph")?.textContent || "",
+    paneOther: document.querySelectorAll(".wt-pane a, .wt-pane select, .wt-pane input:not(.xterm-helper-textarea), .wt-xterm button").length,
     bars: document.querySelectorAll(".wt-pbar, .wt-dhead, .wt-status, .wt-appwin, .wt-tools, [data-term-status], [data-term-appwin]").length,
-    stripButtons: [...document.querySelectorAll(".wt-full button")].filter((b) => !b.closest(".wt-launch, .wt-veil, .wt-pop")).map((b) => b.textContent.trim()),
-    tab: [...document.querySelectorAll(".wt-tabs [data-term-tab]")].map((e) => [...e.children].map((c) => c.className)) }));
-  ok(chrome.paneButtons === 0 && chrome.bars === 0, "no pane has a bar or a button; no header, key hints or banner over the terminal", JSON.stringify(chrome));
-  ok(chrome.stripButtons.length === 1 && chrome.stripButtons[0] === "⋯", "the only button on the page is ⋯", JSON.stringify(chrome.stripButtons));
-  ok(JSON.stringify(chrome.tab) === JSON.stringify([["wt-dot working", "wt-tname"]]), "a tab is a state dot and a title", JSON.stringify(chrome.tab));
-  const area = await p.evaluate(() => { const x = document.querySelector(".wt-xterm").getBoundingClientRect(), side = document.querySelector(".side").getBoundingClientRect(); return { h: x.height, w: x.width, vh: innerHeight, beside: innerWidth - side.width }; });
-  ok(area.h >= area.vh - 48, `the terminal is the window's height less at most 48 px (${Math.round(area.h)} of ${area.vh})`, JSON.stringify(area));
-  ok(area.w >= area.beside - 24, `and the width beside the rail less at most 24 px (${Math.round(area.w)} of ${area.beside})`, JSON.stringify(area));
+    stripButtons: [...document.querySelectorAll(".wt-bar > button, .wt-bar > .wt-more > button")].map((b) => b.dataset.termList ? "list" : b.dataset.termNewtab ? "newTab" : b.dataset.termGoto ? "goto" : b.dataset.termKeysBtn ? "keys" : b.dataset.termMenu ? "menu" : b.textContent.trim()),
+    tab: [...document.querySelectorAll(".wt-tabs [data-term-tab]")].map((e) => [...e.children].map((c) => c.className)),
+    listed: [...document.querySelectorAll(".wt-sl [data-sl-row]")].map((e) => e.dataset.slRow), counts: document.querySelector(".wt-sbar [data-term-counts][aria-live]")?.dataset.termCounts,
+    live: document.querySelectorAll(".wt-sbar[role=status], .wt-sbar[aria-live]").length, checkouts: document.querySelectorAll("[data-sl-checkout], .wt-wh").length,
+    branch: document.querySelector(".wt-sl [data-sl-row] [data-sl-branch]")?.dataset.slBranch, project: document.querySelector(".wt-sl [data-sl-project]")?.dataset.slProject }));
+  ok(chrome.heads.length === 1 && chrome.heads.every(Boolean) && /Shell/.test(chrome.headText) && /orbit-app/.test(chrome.headText) && /main/.test(chrome.headText), "the pane has a slim header: its agent, name, project, branch and state", JSON.stringify(chrome));
+  ok(JSON.stringify(chrome.headActs) === JSON.stringify(["splitRight", "splitDown", "menu", "closePane"]) && chrome.paneOther === 0 && chrome.bars === 0, "its buttons are split right, split down, ⋯ and close pane: no Stop, no Remove, nothing else over the terminal", JSON.stringify(chrome));
+  ok(JSON.stringify(chrome.stripButtons) === JSON.stringify(["list", "newTab", "goto", "keys", "menu"]), "the strip's buttons: the session list, a new tab, Go to, the key table, ⋯", JSON.stringify(chrome.stripButtons));
+  ok(JSON.stringify(chrome.tab) === JSON.stringify([["wt-dot working", "wt-tname", "wt-tk"]]) && await p.locator(".wt-tabs .wt-tk").first().innerText() === "⌘1", "a tab is a state dot, a title and its chord (⌘1)", JSON.stringify(chrome.tab));
+  // working reads apart from secondary text and from idle: a solid slate dot that breathes (a still halo with less motion),
+  // and the word in --text at 600, not in the slate
+  const runMark = () => p.evaluate(() => { const d = getComputedStyle(document.querySelector(".wt-tabs .wt-dot.working")), w = getComputedStyle(document.querySelector(".wt-ph .wt-ps.working")), root = getComputedStyle(document.documentElement);
+    const probe = document.createElement("i"); probe.style.color = root.getPropertyValue("--text"); document.body.append(probe); const text = getComputedStyle(probe).color; probe.remove();
+    return { anim: d.animationName, halo: d.boxShadow, bg: d.backgroundColor, word: w.color, weight: w.fontWeight, text }; });
+  const rm = await runMark();
+  ok(rm.anim === "runpulse" && rm.word === rm.text && +rm.weight >= 600, "a working terminal: its dot breathes, its word is --text at 600", JSON.stringify(rm));
+  await p.emulateMedia({ reducedMotion: "reduce" }); const still = await runMark(); await p.emulateMedia({ reducedMotion: "no-preference" });
+  ok(still.anim === "none" && still.halo !== "none", "asked for less motion, the dot stands still with a halo instead", JSON.stringify(still));
+  ok(JSON.stringify(chrome.listed) === JSON.stringify([t1]) && /^\d+ \d+ \d+ \d+$/.test(chrome.counts || ""), "the session list lists it; the status bar counts the states", JSON.stringify(chrome));
+  // the session list's search box and an input method (Chrome's IME layer over CDP): nothing filters while it composes, the
+  // committed text filters once; Enter and Esc while composing are the input method's; a live redraw never replaces the box
+  { const cdp = await ctx.newCDPSession(p), box = p.locator("[data-sl-q]"), shown = () => p.locator(".wt-sl [data-sl-row]").count();
+    const tagged = () => p.$eval("[data-sl-q]", (e) => e.__ime === 1 && document.activeElement === e);
+    await box.focus(); await p.$eval("[data-sl-q]", (e) => { e.__ime = 1; }); const n0 = await shown(), mid = [];
+    for (const st of ["x", "xu", "xuy"]) { await cdp.send("Input.imeSetComposition", { text: st, selectionStart: st.length, selectionEnd: st.length }); await p.waitForTimeout(150);
+      const c = await shown(), v = await box.inputValue(); if (c !== n0 || v !== st) mid.push({ st, c, v }); }
+    ok(!mid.length, "while xuy composes in the list's search box, the list does not filter", JSON.stringify(mid));
+    await cdp.send("Input.insertText", { text: "Shell" }); await p.waitForTimeout(300);
+    ok(await tagged() && await box.inputValue() === "Shell" && await shown() === 1, "the committed word filters once: Shell finds the shell (a free word), the box the same element with the focus");
+    await box.fill(""); await p.waitForTimeout(100); await box.focus();
+    await cdp.send("Input.imeSetComposition", { text: "sh", selectionStart: 2, selectionEnd: 2 }); await p.waitForTimeout(100);
+    const url0 = p.url();
+    for (const key of ["Enter", "Escape"]) await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code: key, windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+    await p.waitForTimeout(250);
+    ok(await box.inputValue() === "sh" && await tagged() && p.url() === url0, "Enter and Esc while composing open nothing and clear nothing (the focus stays in the box)", JSON.stringify({ v: await box.inputValue(), url: p.url(), url0, focus: await p.evaluate(() => document.activeElement?.className) }));
+    await cdp.send("Input.insertText", { text: "sh" }); await p.waitForTimeout(150); await box.fill(""); await p.keyboard.press("Enter"); await p.waitForTimeout(150);
+    ok(await tagged() && p.url() === url0, "Enter in an empty box opens nothing");
+    // a live redraw while the captain types: a terminal starts elsewhere, the list takes it in, the box stays the same
+    await box.focus(); await p.keyboard.type("she");
+    const extra = await p.evaluate(() => fetch("/api/terminals", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project: "orbit", command: "exit 0", cols: 80, rows: 24 }) }).then((r) => r.json()).then((j) => j.terminal.id));
+    await until(async () => (await p.evaluate(() => crewTerminals.list.length)) >= 2, 6000); await p.waitForTimeout(400);
+    ok(await tagged() && await box.inputValue() === "she", "a live redraw while typing in the box keeps the box, its text and its focus");
+    await p.evaluate(async (id) => { await fetch(`/api/terminals/${id}/dismiss`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }); }, extra);
+    await box.fill(""); await p.keyboard.press("Escape"); await p.locator(".wt-xterm").click(); }
+  ok(chrome.project === "orbit" && chrome.checkouts === 0 && chrome.branch === "main", "the list groups by project only (no worktree level), the branch as the row's own metadata", JSON.stringify(chrome));
+  ok(chrome.live === 0, "only the counts are a live region, not the whole bar", JSON.stringify(chrome));
+
+  // what the eye sees: a text colour over the first opaque background under it, through every ancestor's opacity
+  const seenContrast = (p, sel) => p.evaluate((sel) => {
+    const el = document.querySelector(sel); if (!el) return null;
+    const rgba = (c) => { const m = c.match(/[\d.]+/g).map(Number); return { rgb: m.slice(0, 3), a: m[3] ?? 1 }; };
+    let bg = null, op = 1; for (let e = el; e; e = e.parentElement) { const cs = getComputedStyle(e); op *= +cs.opacity; if (!bg) { const b = rgba(cs.backgroundColor); if (b.a > 0.99) bg = b.rgb; } }
+    bg ??= [255, 255, 255]; const c = rgba(getComputedStyle(el).color), a = c.a * op, seen = c.rgb.map((v, i) => v * a + bg[i] * (1 - a));
+    const hex = (x) => "#" + x.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+    return { ratio: +window.crewTermTheme.contrast(hex(seen), hex(bg)).toFixed(2), opacity: +op.toFixed(2), color: hex(seen), bg: hex(bg) };
+  }, sel);
+  const area = await p.evaluate(() => { const x = document.querySelector(".wt-xterm").getBoundingClientRect(), side = document.querySelector(".side").getBoundingClientRect(), sl = document.querySelector(".wt-sl").getBoundingClientRect();
+    return { h: x.height, w: x.width, vh: innerHeight, beside: innerWidth - side.width - sl.width }; });
+  ok(area.h >= area.vh - 104, `the terminal is the window's height less at most 104 px: the strip, its header, the status bar (${Math.round(area.h)} of ${area.vh})`, JSON.stringify(area));
+  ok(area.w >= area.beside - 24, `and the width beside the rail and the session list less at most 24 px (${Math.round(area.w)} of ${area.beside})`, JSON.stringify(area));
+  // the list folds away in place (the terminal keeps its process and takes the width) and comes back
+  await p.locator("[data-term-list]").click();
+  ok(await until(async () => (await p.locator(".wt-sl").isHidden()) && await p.evaluate(() => document.querySelector(".wt-xterm").getBoundingClientRect().width > innerWidth - document.querySelector(".side").getBoundingClientRect().width - 30)), "the strip's list button folds the session list away; the terminal takes the width");
+  await p.locator("[data-term-list]").click();
+  ok(await until(async () => p.locator(".wt-sl").isVisible()), "and brings it back");
+  // the pane header's buttons, the session list's rows, the new-tab button and the status bar's Keys, by a click each
+  await p.locator(`.wt-pane[data-term-pane="${t1}"] .wt-ph [data-pane-act="splitRight"]`).click();
+  ok(await until(async () => (await panes(p)).length === 2 && (await focused(p)).term !== t1), "the header's split right splits, the new pane focused");
+  const t2 = (await focused(p)).term; await settle(p, t2);
+  await p.locator(`.wt-pane[data-term-pane="${t1}"] .wt-xterm`).click(); await p.keyboard.type("echo CONTRAST-ONE"); await p.keyboard.press("Enter");
+  await until(async () => /CONTRAST-ONE/.test(await rows(p, t1)));
+  await p.locator(`.wt-pane[data-term-pane="${t2}"] .wt-xterm`).click(); await p.waitForTimeout(150);
+  const dim = await seenContrast(p, `.wt-pane:not(.focus)[data-term-pane="${t1}"] .xterm-rows span`), lit = await seenContrast(p, `.wt-pane.focus[data-term-pane="${t2}"] .xterm-rows span`);
+  ok(dim && lit && dim.opacity === 1 && dim.ratio >= 4.5 && lit.ratio >= 4.5, `text in an unfocused pane keeps 4.5:1, as in the focused one (${dim?.ratio}:1, ${lit?.ratio}:1); only the header dims`, JSON.stringify({ dim, lit }));
+  await p.locator(`.wt-sl [data-sl-row="${t1}"]`).click();
+  ok(await until(async () => (await focused(p))?.term === t1 && await p.evaluate(() => !!document.activeElement?.closest(".wt-pane.focus .wt-xterm"))), "a session row focuses its pane and gives it the keys");
+  await p.locator(`.wt-pane[data-term-pane="${t2}"] .wt-ph [data-pane-act="menu"]`).click();
+  ok(await seen(p.locator("[data-term-menu-pop]"), 3000) && (await focused(p)).term === t2, "the header's ⋯ focuses its pane and opens the menu for it");
+  await p.keyboard.press("Escape");
+  await p.locator(`.wt-pane[data-term-pane="${t2}"] .wt-ph [data-pane-act="closePane"]`).click();
+  ok(await until(async () => (await panes(p)).length === 1 && (await list(p)).some((t) => t.id === t2 && t.running)), "the header's × closes the pane; its terminal keeps running");
+  // a row in no tab (its pane just closed) still reads at 4.5:1: its label is a colour, never an opacity
+  const off = await until(() => seenContrast(p, `.wt-sl [data-sl-row="${t2}"].off .wt-st`));
+  ok(off && off.ratio >= 4.5 && off.opacity === 1, `a row in no tab reads at 4.5:1 or more (${off?.ratio}:1, opacity ${off?.opacity})`, JSON.stringify(off));
+  const nt0 = (await tabs(p)).length;
+  await p.locator("[data-term-newtab]").click();
+  ok(await until(async () => (await tabs(p)).length === nt0 + 1 && (await tabs(p)).at(-1).sel), "the strip's + opens a new tab");
+  await p.waitForTimeout(400); await p.keyboard.press("Alt+Shift+Meta+KeyW");
+  ok(await until(async () => (await tabs(p)).length === nt0 && (await focused(p))?.term === t1), "and closing it comes back to the first");
+  await p.locator("[data-sb-keys]").click();
+  ok(await seen(p.locator("[data-term-help]"), 3000), "the status bar's Keys opens the key table");
+  await p.keyboard.press("Escape"); await until(async () => !(await p.locator("[data-term-help]").count()));
   await shot(p, "chrome-1440.png");
 
   // plain keys and Ctrl chords are the shell's
@@ -187,6 +284,45 @@ try {
   await p.locator("#termCmd").fill("");
   await p.keyboard.press("Alt+Meta+KeyN");
   ok(await until(async () => !(await p.locator(".wt-new").count())), "and again closes it");
+  // the launcher over the panes is a popover; Esc closes it and the keys go back to the terminal
+  await p.keyboard.press("Alt+Meta+KeyN");
+  ok(await until(async () => (await p.locator("[data-term-launchpop] .wt-new #termCmd").count()) === 1 && (await panes(p)).length > 0), "⌥⌘N opens the launcher as a popover over the panes (the panes stay)");
+  await p.keyboard.press("Escape");
+  ok(await until(async () => !(await p.locator("[data-term-launchpop]").count()) && await p.evaluate(() => !!document.activeElement?.closest(".wt-xterm"))), "Esc closes it; the terminal has the keys");
+  // the popover opens the new terminal where it is asked to: beside the focused pane (Split right), or a tab; Cancel closes it
+  { const before = (await panes(p)).length, tabs0 = (await tabs(p)).length;
+    await p.keyboard.press("Alt+Meta+KeyN"); await seen(p.locator("[data-term-launchpop] [data-open-in=right]"), 3000);
+    ok(await p.locator('[data-term-launchpop] [data-open-in="tab"]').getAttribute("aria-pressed") === "true", "the popover opens a new tab unless asked otherwise");
+    await p.locator("[data-term-launchpop] [data-open-in=right]").click();
+    await p.locator("[data-term-launchpop] #termCmd").fill("echo split-launch; exec cat"); await p.locator("[data-term-launchpop] #termCmd").press("Enter");
+    ok(await until(async () => (await panes(p)).length === before + 1 && (await tabs(p)).length === tabs0 && !(await p.locator("[data-term-launchpop]").count()), 10000), "Open in › Split right: it opens beside the focused pane, in the same tab");
+    await p.keyboard.press("Meta+KeyW"); await until(async () => (await panes(p)).length === before);
+    await p.keyboard.press("Alt+Meta+KeyN"); await seen(p.locator("[data-term-launch-cancel]"), 3000); await p.locator("[data-term-launch-cancel]").click();
+    ok(await until(async () => !(await p.locator("[data-term-launchpop]").count())), "Cancel closes the popover"); }
+  // the popover never outlives a move elsewhere: a session row, a tab chord, Go to; Tab stays inside it; Esc closes it
+  // wherever the focus is, and never reaches the terminal
+  { const isOpen = () => p.locator("[data-term-launchpop]").count();
+    const openPop = async () => { if (!(await isOpen())) await p.keyboard.press("Alt+Meta+KeyN"); await seen(p.locator("[data-term-launchpop] #termCmd"), 3000); };
+    const shut = async () => { if (await isOpen()) await p.locator("[data-term-launch-cancel]").click(); await until(async () => !(await isOpen())); };
+    await p.keyboard.press("Meta+KeyT"); await until(async () => (await tabs(p)).length >= 2, 8000); await p.waitForTimeout(400);
+    const other = (await tabs(p)).length;
+    await openPop();
+    const cur0 = (await focused(p)).term, rowId = (await list(p)).find((t) => t.running && t.id !== cur0)?.id;
+    await p.locator(`.wt-sl [data-sl-row="${rowId}"] .wt-st`).click();
+    ok(await until(async () => !(await isOpen()), 3000), "a click on a session row closes the popover"); await shut();
+    await openPop();
+    await p.keyboard.press(`Meta+Digit${other}`);
+    ok(await until(async () => !(await isOpen()), 3000), "a tab chord (⌘1–9) closes it"); await shut();
+    await openPop();
+    await p.keyboard.press("Shift+Meta+KeyO");
+    ok(await until(async () => !(await isOpen()) && (await p.locator("[data-term-picker]").count()) === 1, 3000), "Go to closes it"); await p.keyboard.press("Escape"); await shut();
+    await p.locator(".wt-xterm").first().click(); await spy(p);
+    await openPop();
+    await p.locator("[data-term-launchpop] [data-preset]").first().focus(); await p.keyboard.press("Shift+Tab");
+    ok(await p.evaluate(() => !!document.activeElement?.closest(".wt-launchpop")) && await isOpen() === 1 && await p.locator("[data-term-launchpop][aria-modal=true]").count() === 1, "Shift+Tab from its first control stays inside it (a modal dialog)");
+    await p.keyboard.press("Escape");
+    ok(await until(async () => !(await isOpen()), 3000) && !(await reached(p)).some((k) => /^Escape/.test(k)), "Esc closes it and never reaches the terminal", JSON.stringify(await reached(p))); await shut();
+    await p.keyboard.press("Alt+Shift+Meta+KeyW"); await until(async () => (await tabs(p)).length === other - 1, 5000); }
   await viaMenu(p, "launch");
   ok(await until(async () => (await p.locator(".wt-new #termCmd").count()) && await p.evaluate(() => document.activeElement?.id === "termCmd")), "launch: ⋯ › launch opens it too");
   const GC = "git -c user.name=A -c user.email=a@example.invalid";
@@ -194,6 +330,8 @@ try {
   await p.locator("#termCmd").press("Enter");
   ok(await until(async () => { lid = urlId(p); return lid && (await list(p)).some((t) => t.id === lid && !t.running && t.git?.end?.commits === 1); }, 15000), "a command run from the launcher commits on a branch and ends");
   ok(await until(async () => (await tabs(p)).find((x) => x.sel)?.state === "done"), "its tab's dot says done");
+  const ended = await until(async () => { const c = await seenContrast(p, `.wt-sl [data-sl-row="${lid}"].ended .wt-st`); return c; });
+  ok(ended && ended.ratio >= 4.5 && ended.opacity === 1, `an ended terminal's row in the list reads at 4.5:1 or more (${ended?.ratio}:1)`, JSON.stringify(ended));
   const dot = await p.evaluate(() => { const d = document.querySelector('.wt-tabs [aria-selected="true"] .wt-dot'); return { label: d.getAttribute("aria-label"), check: getComputedStyle(d, "::before").content }; });
   ok(/Done/.test(dot.label) && /✓/.test(dot.check), "done is a check mark with its word as the label, not a colour alone", JSON.stringify(dot));
   ok(await until(async () => (await p.locator('[data-term-menu-ready="review"]').count()) === 1), "Send for review is ready: a dot on ⋯ says so");
@@ -227,15 +365,26 @@ try {
   // asks gets the ring and the tinted name
   const mark = () => p.evaluate(() => { const tab = document.querySelector('.wt-tabs [aria-selected="true"]'), d = tab.querySelector(".wt-dot"), n = tab.querySelector(".wt-tname");
     return { state: d.dataset.termState, asks: d.dataset.termAsks ?? null, cls: d.className, ring: getComputedStyle(d).boxShadow, name: getComputedStyle(n).color,
-      plain: getComputedStyle(document.querySelector(".wt-tabs .wt-tab:not([aria-selected='true']) .wt-tname") || n).color, human: getComputedStyle(document.documentElement).getPropertyValue("--human").trim(), label: d.getAttribute("aria-label") }; });
+      plain: getComputedStyle(document.querySelector(".wt-tabs .wt-tab:not([aria-selected='true']) .wt-tname") || n).color, human: getComputedStyle(document.documentElement).getPropertyValue("--human").trim(), label: d.getAttribute("aria-label"),
+      fill: getComputedStyle(d).backgroundColor, edge: getComputedStyle(d).borderTopWidth, edgeOn: (() => { const hex = (c) => "#" + c.match(/\d+/g).slice(0, 3).map((v) => (+v).toString(16).padStart(2, "0")).join("");
+        let b = null; for (let e = d.parentElement; e && !b; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (!/rgba\(.*,\s*0\)$/.test(c) && c !== "transparent") b = c; }
+        return +window.crewTermTheme.contrast(hex(getComputedStyle(d).borderTopColor), hex(b || "rgb(255,255,255)")).toFixed(2); })() }; });
   const idleId = await fresh(() => p.keyboard.press("Meta+KeyT"), true);
   const idle = await until(async () => { const m = await mark(); return m.state === "waiting" ? m : null; }, 10000);
-  ok(idle && !idle.asks && /\bidle\b/.test(idle.cls) && idle.ring === "none" && /Idle/.test(idle.label), "an idle shell at its prompt: a plain dot, no ring, labelled idle", JSON.stringify(idle));
+  ok(idle && !idle.asks && /\bidle\b/.test(idle.cls) && idle.ring === "none" && /Idle/.test(idle.label) && /rgba\(0, 0, 0, 0\)|transparent/.test(idle.fill) && parseFloat(idle.edge) >= 1 && idle.edgeOn >= 3, "an idle shell at its prompt: a hollow grey ring, not the asking ring, labelled idle", JSON.stringify(idle));
   const askId = await fresh(async () => { await p.keyboard.press("Alt+Meta+KeyN"); await seen(p.locator("#termCmd")); await p.locator("#termCmd").fill("printf 'Apply the migration? [y/N] '; read a"); await p.locator("#termCmd").press("Enter"); }, true);
   const asks = await until(async () => { const m = await mark(); return m.asks === "1" ? m : null; }, 10000);
   ok(asks && /\bwaiting\b/.test(asks.cls) && asks.ring !== "none" && asks.name !== idle?.name && /Waiting for you/.test(asks.label), "a program that asks: the ring, the tinted name, labelled waiting for you", JSON.stringify(asks));
   await shot(p, "chrome-idle-vs-asking.png");
   ok(idleId !== askId, "two different terminals");
+  // a session row with its pull request's chip: no link inside another; a click on the row (not the chip) opens the
+  // terminal, a click on the chip opens the pull request on the Pull requests page
+  ok(await until(async () => (await p.locator(`.wt-sl [data-sl-row="${idleId}"] [data-sl-pr="example/orbit-app#8"]`).count()) === 1) && await p.evaluate(() => !document.querySelector(".wt-sl a a, .wt-sl a button, .wt-sl button a")),
+    "a row whose branch has a pull request shows its chip, and no link in the list sits in another", await p.evaluate(() => document.querySelector(".wt-sl")?.innerHTML.slice(0, 400)));
+  await p.locator(`.wt-sl [data-sl-row="${idleId}"] .wt-sb`).click();
+  ok(await until(async () => (await focused(p))?.term === idleId), "a click on the row beside the chip (its branch) opens that terminal");
+  await p.locator(`.wt-sl [data-sl-row="${idleId}"] [data-sl-pr]`).click();
+  ok(await until(async () => decodeURIComponent(new URL(p.url()).hash) === "#/prs?pr=example/orbit-app#8"), "a click on the chip opens the pull request on the Pull requests page", p.url());
   await ctx.close();
 
   // ---------- a Mac in a browser tab: Open in a Studio window; no Remote Control item ----------
@@ -253,6 +402,53 @@ try {
   ok(await until(async () => (await q.locator(".wt-xterm .xterm-rows").last().innerText().catch(() => "")).includes("Continue here"), 10000) && !(await items(q)).includes("remote") && await q.locator("[data-term-remote-sheet], .wt-qr").count() === 0,
     "Claude Code printing a session link: the menu has no Remote Control item, the page no link sheet or QR code");
   await ctxT.close();
+
+  // ---------- every terminal ended: the list holds them all (the ended in a folded group), the pane area the launcher ----------
+  {
+    const ctxE = await context(), e = await ctxE.newPage(); e.on("pageerror", (x) => errors.push(`ended: ${x}`));
+    await e.goto(`${base}/?window=studio#/missions`); await e.waitForTimeout(500);
+    await e.evaluate(async () => { for (const t of (await (await fetch("/api/terminals")).json()).terminals) if (t.running) await fetch(`/api/terminals/${t.id}/kill`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }); });
+    await until(async () => !(await list(e)).some((t) => t.running), 10000);
+    const all = await list(e), exited = all.filter((t) => t.state === "exited").length;
+    await e.goto(`${base}/?window=studio#/terminals`); await seen(e.locator("[data-term-void]"), 10000); await e.waitForTimeout(400);
+    const st = await e.evaluate(() => ({ void: !!document.querySelector("[data-term-void] .wt-new #termCmd"), tabs: document.querySelectorAll(".wt-tabs [data-term-tab]").length, group: document.querySelector("[data-sl-ended-group]")?.dataset.slEndedGroup,
+      folded: document.querySelector("[data-sl-ended]")?.getAttribute("aria-expanded"), rows: document.querySelectorAll(".wt-sl [data-sl-row]").length, old: document.querySelectorAll(".wt-grid, .wt-launch, [data-lt='terminals'], .wt-item").length }));
+    ok(st.void && st.tabs === 0 && +st.group === all.length && st.folded === "false" && st.rows === 0 && !st.old, `every terminal ended (${all.length}): no tab opens by itself, the empty pane area holds the launcher, and the list folds them into "Ended · ${all.length}"`, JSON.stringify(st));
+    await shot(e, "chrome-all-ended.png");
+    await e.locator("[data-sl-ended]").click();
+    ok(await until(async () => (await e.locator("[data-sl-ended-group] [data-sl-row]").count()) === all.length && (await e.locator("[data-sl-ended]").getAttribute("aria-expanded")) === "true"), "the Ended toggle shows every ended terminal");
+    const dimmed = await e.evaluate(() => [...document.querySelectorAll("[data-sl-ended-group] [data-sl-row] .wt-dot")].every((d) => /\b(exited|done)\b/.test(d.className)));
+    ok(dimmed, "each with its ended mark (a brick × or a teal check)");
+    await e.reload(); await seen(e.locator("[data-term-void]"), 10000);
+    ok(await until(async () => (await e.locator("[data-sl-ended]").getAttribute("aria-expanded")) === "true"), "and stays shown after a reload (this browser's choice)");
+    // the list's search: free words, state: and project:; Esc clears it
+    const q = e.locator("[data-sl-q]");
+    await q.fill("state:exited"); await e.waitForTimeout(150);
+    ok(await e.locator(".wt-sl [data-sl-row]").count() === exited, `state:exited lists the ${exited} that exited`, String(await e.locator(".wt-sl [data-sl-row]").count()));
+    await q.fill("project:orbit"); await e.waitForTimeout(150);
+    ok(await e.locator(".wt-sl [data-sl-row]").count() === all.length, "project:orbit lists every one of the project's");
+    await q.fill("no-such-terminal-zz"); await e.waitForTimeout(150);
+    ok(await e.locator("[data-sl-nomatch]").count() === 1 && await e.locator(".wt-sl [data-sl-row]").count() === 0, "a search with no match says so");
+    await q.press("Escape");
+    ok(await until(async () => (await q.inputValue()) === "" && (await e.locator(".wt-sl [data-sl-row]").count()) === all.length), "Esc clears the search");
+    // an ended terminal opens in a pane, its output shown, view only (no Stop: Remove and Restart)
+    const one = all.find((t) => !t.running).id;
+    await e.locator(`.wt-sl [data-sl-row="${one}"] .wt-st`).click();
+    ok(await until(async () => (await panes(e)).some((x) => x.term === one && x.focus) && !(await e.locator("[data-term-void]").count())), "a click on an ended row opens it in a pane");
+    // a link to a terminal that is gone, with a tab stored: the empty area says so, and Launch… is its launcher
+    await e.evaluate(() => { location.hash = "#/terminals/T-gone-0000"; }); await seen(e.locator('[data-term-void="gone"]'), 5000);
+    await e.keyboard.press("Alt+Meta+KeyN");
+    ok(await until(async () => e.evaluate(() => !!document.activeElement?.closest("[data-term-void]") && document.activeElement?.id === "termCmd")), "at a gone terminal's address, with a tab stored, ⌥⌘N takes the empty area's launcher");
+    await e.evaluate(() => { location.hash = "#/terminals"; }); await seen(e.locator(".wt-stage .wt-pane"), 5000);
+    // launching from the empty state (every tab closed again): the inline launcher starts a terminal in a tab of its own
+    await e.keyboard.press("Alt+Shift+Meta+KeyW"); await seen(e.locator("[data-term-void]"), 5000);
+    await e.locator("[data-term-menu]").click(); await seen(e.locator("[data-term-menu-pop]"), 3000);
+    const noPane = await e.$$eval("[data-term-menu-pop] [data-term-mi]", (xs) => xs.map((x) => x.dataset.termMi)); await e.keyboard.press("Escape");
+    ok(!["splitRight", "splitDown", "zoom", "clear", "renameTab", "closePane", "closeTab"].some((a) => noPane.includes(a)) && noPane.includes("newTab") && noPane.includes("launch"), "with no pane open the ⋯ menu offers no pane or tab action", JSON.stringify(noPane));
+    await e.locator("[data-term-void] #termCmd").fill("echo from-empty; exec cat"); await e.locator("[data-term-void] [data-term-run]").click();
+    ok(await until(async () => (await panes(e)).length === 1 && !(await e.locator("[data-term-void]").count()) && /from-empty/.test(await rows(e, (await focused(e)).term)), 10000), "from the empty state the inline launcher starts a terminal in a tab of its own");
+    await ctxE.close();
+  }
 
   // ---------- 390 px, and Traditional Chinese ----------
   const ctxP = await context({ width: 390, height: 844, lang: "zh-TW" }), r = await ctxP.newPage(); r.on("pageerror", (e) => errors.push(`phone: ${e}`));

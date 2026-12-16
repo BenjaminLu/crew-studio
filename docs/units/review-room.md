@@ -101,7 +101,9 @@ newest 200; a skill's run and a question read them all in `reviews.md`, each fen
 
 **A pull request's state.** The room shows it as GitHub does (`prState`): open, draft, each reviewer's latest verdict and at
 which head (approved counts only at the current head and with no changes requested), merged or closed, and when it was
-read. A merged or closed pull request's room stays readable and takes no paid run. An open pull request whose commits Studio
+read. A merged or closed pull request's room stays readable and takes no turn. A merged one still takes paid pages and
+follow-ups (a page about merged work is still wanted; `runs` in the room's view, `takesRuns`); a closed one takes none. A page
+made after the room finished is saved to the Library as its next version. An open pull request whose commits Studio
 has not fetched yet takes no paid run either; the room says so with the reason (never that it is closed), and Check for new
 commits tries again, unless the repository is over the cache's cap.
 
@@ -111,7 +113,8 @@ says "N new commits since the last page" (or that the branch was rewritten) (`mo
 pull request again in the background, at most once a minute from the last attempt (`PR_RECHECK_MS`); "Check for new commits"
 (`POST …/check`, the desktop captain only, at most once every five seconds a room, else 429 `rate_limited`) reads it at once;
 a branch's head is read from its Task. No background loop. Before any paid run on a pull request read more than five minutes
-ago (`CREW_REVIEW_PR_FRESH_MS`), Studio reads it again first (`beforePaid`): merged or closed since, the run is refused; a
+ago (`CREW_REVIEW_PR_FRESH_MS`), Studio reads it again first (`beforePaid`): closed without a merge since, the run is refused
+(merged since, it goes on); a
 read that fails refuses it too (`stale`).
 
 **A directory of any GitHub repository.** `https://github.com/<owner>/<repo>` (its default branch's root) or
@@ -286,14 +289,17 @@ Quality first: a skill's run is not one model round.
   pick has no skill: the stage asks for one ("Pick the skill that explains this room", `[data-explain-noskill]`) and the picker
   says so. A room once set to the old tutor's board (`state.tutor`) is explained with the default skill like any other. baton
   (the built-in, or the captain's own copy by the id `baton`) runs with Studio's adapter (`BATON_ADAPTER`), pinned with it: the
-  room's materials are its record (never git, gh or a session transcript), diagram-design is read from the skill's folder, and
+  room's materials are its record (never git, gh or a session transcript), diagram-design is read from the skill's folder (only
+  for a picture baton cannot draw from data: architecture, sequence, database lifecycle and table maps need no SVG), and
   its render, verify and snapshot scripts run through `skill_run`. baton's failure-mode table (its runbook, under the boundary
   map) is required, as upstream's `verify.py` requires it on the engineer register: a row's evidence is a permalink at the
   room's head commit (`/blob/<sha>/<path>#La-Lb`, the lines found in `head/`, in place of upstream's `git grep`), a mode whose
   handling the materials do not show stays in the table but is never `handled` and is an open question, and a document room
   cites the document's sentence instead (`planned` only where the document says so). Such head-commit permalinks (a row's
   evidence, upstream's code links) are the only links the page carries; in the room's frame (no `allow-popups`) they open no
-  window, so they are read there by their label and open from the downloaded page. The page's own search (`/`), its `#q=<code>`
+  window, so they are read there by their label and open from the downloaded page. A page shows one
+  conclusion and one picture; detail opens on a click, and `verify.py` fails a page that shows too many words before one. Its
+  fonts (Geist) are embedded, which the room's CSP allows (`font-src data:`). The page's own search (`/`), its `#q=<code>`
   deep link and its row-to-map links work inside the frame.
 - **Opening a room starts it** (the captain's decision): when `autoRun` is on (default) and the room is explained with the
   default skill, opening it (`POST …/explain/auto`, sent once per room and head by the page; never from a paired phone)
@@ -793,7 +799,8 @@ Done when (each line proved by the named suite; `bun run test:review-room` runs 
     readable. — review-room-anywhere "Check for new commits reads GitHub again …", "the next page is made at the new head …",
     "once a page was made at the new head, the room no longer says new commits …", "a paid page is refused until the commits
     are fetched again …", "the next check fetches the commits again …", "an approval at the current head …", "a paid page on a
-    pull request read a while ago reads it again first …", "merged on GitHub: …", "a fork's pull request …".
+    pull request read a while ago reads it again first …", "merged on GitHub: …", "a fork's pull request …", "closed on GitHub
+    without a merge: …".
 11. A pull request no Task made runs on the project's crew reviewer: the first confirmed run makes one host Task bound to the
     crew, whose receipt names the crew reviewer; nothing is written before; no crew is a clear refusal. —
     review-room-anywhere "an external pull request's room offers …", "without the confirmation nothing starts …", "the first
