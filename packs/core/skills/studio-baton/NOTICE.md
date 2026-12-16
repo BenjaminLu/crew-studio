@@ -5,7 +5,7 @@ This folder is Crew Studio's built-in copy of baton, the review room's default w
 baton: https://github.com/BenjaminLu/baton, commit b85ec1f231f48910294cda22d2f0322c08d443c2. SKILL.md, requirements.txt,
 references/ (boundary-review.md, components.md, diagrams.md, extraction.md, pipeline.md, spec.md), scripts/ (export_pdf.py,
 figures.py, render.py, snapshot.py, verify.py), templates/ (packet.html, fonts/) and examples/packet.json are copied byte
-for byte. Its README.md and AGENTS.md (for baton's own contributors) are left out, and so is tests/: baton's own unit tests
+for byte. Its README.md and AGENTS.md (for baton's own contributors) and its .gitignore are left out, and so is tests/: baton's own unit tests
 (test_attacks.py, test_drawn.py, test_failures.py, test_links.py, test_row_links.py, test_soft_breaks.py, test_system_map.py, test_verify.py) check its
 scripts and template where baton is developed. A packet's build never runs them, and every file here is part of the skill
 the review room's model reads and Studio pins, so they would only add to both. baton's license is MIT
@@ -27,7 +27,7 @@ pinned one runs without a confirmation.
 
 MIT License (baton)
 
-Copyright (c) Benjamin Lu
+Copyright (c) 2026 Benjamin Lu
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

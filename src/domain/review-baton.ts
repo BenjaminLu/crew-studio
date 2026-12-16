@@ -14,7 +14,7 @@ export const BATON_PIN = {
   /** its own id, beside any baton the captain imported (that one is the captain's skill: picked per room, confirmed) */
   id: "studio-baton", name: "baton (built in)",
   sha256: "450ee40f8fa0d9aaa894ceaa90c45151f7a6e0f76b91040450ad898264857e0e",
-  filesSha256: "e8e050e0d6b39c5901385f83268df5afca4e5e7d1ff8d9af0aed2b64075b61b5",
+  filesSha256: "6a056f1ac74a39d129a7102dc6f8a97227cc3e864ecf7ba49f100ddac6dcea9e",
   upstream: { repo: "https://github.com/BenjaminLu/baton", commit: "b85ec1f231f48910294cda22d2f0322c08d443c2" },
   /** each script and the lockfile, by sha256: what the approval in advance covers (requirements.txt pins OpenCC's wheels) */
   scripts: {
@@ -131,11 +131,16 @@ Boundary review (the last section, every room)
   Code you read that handles nothing is \`unhandled\`. \`"failures": []\` only when no mode applies, with the reason in \`ok\`.
 
 Diagrams
-- Architecture, a sequence, a database lifecycle and a table map are drawn from data (references/components.md "Drawn from
-  data"; examples/packet.json uses all four): you give the boxes, lines and steps and write no SVG. Draw the ones the
-  change touches. An edge's \`evidence\` names the file and lines you read in the materials; a step's \`ref\` is a head-commit
-  permalink like a failure row's. In a document room a step has no \`ref\`: its \`evidence\` quotes the document's sentence.
-- Only a picture none of those can draw is an inline SVG figure. There is no diagram-design skill to invoke: its guidance is
+- When references/components.md has the section "Drawn from data", architecture, a sequence, a database lifecycle and a table
+  map are drawn from data (examples/packet.json uses all four): you give the boxes, lines and steps and write no SVG. Draw
+  the ones the change touches. A copy of baton without that section is older and cannot draw them: use SVG figures there.
+- An edge's \`evidence\` names the file and lines you read in the materials. A step's \`ref\` is a head-commit permalink like a
+  failure row's (verify.py does not check that a step's link is pinned to the commit: you do). When the code is not in the
+  materials, the step has no \`ref\`: its \`evidence\`, like the edge's, names what you read instead (lines of diff.txt,
+  pull-request.md, a review). What nothing in the materials shows is not drawn.
+- In a document room a step has no \`ref\`: its \`evidence\` quotes the document's sentence, and so does its \`more\`, since the
+  page shows \`more\` and not \`evidence\`. An edge's \`evidence\` cites the document's heading.
+- Any other picture is an inline SVG figure. There is no diagram-design skill to invoke: its guidance is
   in this skill's folder, diagram-design/SKILL.md and a subset of its references (a file it names that is not there is
   left out; skip that part). Draw it by those rules and baton's embedding contract (references/diagrams.md): colours as
   the packet's CSS variables, data-node="<latin-id>" on every selectable shape, data-en / data-hant / data-hans on every <text>.
@@ -144,7 +149,8 @@ Diagrams
   the code links references/spec.md asks for; never another URL. A step's \`ref\` follows the same rule. The room's frame
   opens no window, so a link's label must say what it points at.
 - The packet has one system map (\`systems\`, references/spec.md "systems"): the boundary map and every runbook draw it,
-  and every figure with \`edges\` says its \`view\` and \`state\` and draws the same systems by the same names.
+  and every figure with \`edges\` says its \`view\` and \`state\` and draws the same systems by the same names. An architecture or
+  sequence section drawn from data says its \`state\` only.
 
 Building and checking the page
 - One page, one conclusion, one picture. verify.py fails a page that shows too many words before a click: split it, or put

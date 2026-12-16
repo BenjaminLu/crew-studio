@@ -48,8 +48,9 @@ ok(good.code === 0 && /^ok — .*failure modes/.test(good.out) && !/warning/.tes
 // a document room (the adapter's document route): layer proposal, rows cite the document's sentence, no ref, planned where it says so
 { const p = packet(); p.layer = "proposal"; delete p.range; p.repo = "Checkout retries, a proposal (v2)";
   p.sections[1].rows = p.sections[1].rows.map(({ ref, ...row }, i) => ({ ...row, source: `doc:Failure handling, item ${i + 1}`, ...(i === 3 ? { planned: true } : {}) }));
+  const seq = p.sections.find((x) => x.kind === "sequence"); seq.steps = seq.steps.map(({ ref, ...st }) => ({ ...st, evidence: "doc:Checkout", more: "“The total is priced before the charge.”" }));
   const r = build("document", p);
-  ok(r.code === 0 && /<span class="fplan">/.test(r.html), "a document room's rows (source, no ref, planned where the document says so) pass verify.py; the page says not built yet", r.out.slice(0, 400)); }
+  ok(r.code === 0 && /<span class="fplan">/.test(r.html), "a document room's rows (source, no ref, planned where the document says so) and steps (evidence, the quote in more) pass verify.py; the page says not built yet", r.out.slice(0, 400)); }
 
 { const p = packet(); delete p.sections.find((x) => x.kind === "sequence").steps[1].ref; const r = build("step-no-ref", p);
   ok(r.code === 1 && /no `ref` or `evidence`/.test(r.out), "a sequence step with no evidence fails verify.py (the adapter: each step comes from the materials)", r.out.slice(0, 300)); }

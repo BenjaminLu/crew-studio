@@ -9,7 +9,7 @@
   `dist/sandbox/resolved-address-guard.js` and `dist/sandbox/address.js` (the denied address classes, the cloud metadata
   list, the IPv4-in-IPv6 decoding and the loopback-name rule). The Apache License 2.0 text is at
   https://www.apache.org/licenses/LICENSE-2.0.
-- **baton, vendored** (MIT License, copyright (c) Benjamin Lu; https://github.com/BenjaminLu/baton, commit
+- **baton, vendored** (MIT License, copyright (c) 2026 Benjamin Lu; https://github.com/BenjaminLu/baton, commit
   b85ec1f231f48910294cda22d2f0322c08d443c2): SKILL.md, requirements.txt, references/, scripts/, examples/ and templates/,
   copied byte for byte into `packs/core/skills/studio-baton/`, the review room's built-in default skill, with a subset of
   **diagram-design** (MIT License, copyright (c) 2025 Cathryn Lavery; commit 5d59b9b6bd4d7abc08bef2bb0fce8cfa525a203c: its

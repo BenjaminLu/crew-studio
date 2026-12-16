@@ -30,9 +30,9 @@ const rules: Rule[] = [
 const publicAttribution = new Map<string,string>([
  ["skins/captain/LICENSE.txt:3","0b744944c7f97122742417ed9293aa005079a2392d189913eab704590c476760"],
  // the vendored baton, the review room's built-in default skill (packs/core/skills/studio-baton/NOTICE.md, its pin in src/domain/review-baton.ts)
- ["THIRD_PARTY_NOTICES.md:12","05f7cb99f32d4f77f76be79d233ceb70cf0b92fc526b8a2da58718d982891383"],
+ ["THIRD_PARTY_NOTICES.md:12","5373238b5266df9bd9f37f52320744adeead062cb69bdc1a66204f79d13efa46"],
  ["packs/core/skills/studio-baton/NOTICE.md:5","a3aaefa0e1deb044965371365fb3704ebe7283f493b8dcbfd8f0d575748a1856"],
- ["packs/core/skills/studio-baton/NOTICE.md:30","765b91112284b6626e5743d21b152bef37ab40e749aad16cac3cdbfd33d71639"],
+ ["packs/core/skills/studio-baton/NOTICE.md:30","0b744944c7f97122742417ed9293aa005079a2392d189913eab704590c476760"],
  ["src/domain/review-baton.ts:18","2c103a39de8a87e6920bb0e262a6af99589eedd386de34f4c2da98ef61ff6ff7"],
 ]);
 const publicLine=(f:string,n:number,line:string)=>publicAttribution.get(`${f}:${n}`)===createHash("sha256").update(line).digest("hex");

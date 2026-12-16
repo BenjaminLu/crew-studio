@@ -5,9 +5,10 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // materials and never git, gh or a transcript.
 //        bun tests/review-baton.ts
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkedTempDir } from "./lib/git-hygiene.mjs";
+import { folderTools } from "../src/agent";
 import { Skills } from "../src/skills";
 import { BATON_ADAPTER, BATON_PIN, batonUpstreamOf, isPinnedBaton } from "../src/domain/review-baton";
 
@@ -102,12 +103,19 @@ ok(/except a failure row's `action`: write its hans by hand/.test(BATON_ADAPTER)
   ok(/def check_drawn/.test(vp) && /def check_page_size/.test(vp) && /Drawn from data/.test(co) && existsSync(join(dir, "examples/packet.json")),
     "upstream checks the drawn figures and the page size, and has the reference and the example the adapter names"); }
 ok(/drawn from data/.test(BATON_ADAPTER) && /write no SVG/.test(BATON_ADAPTER) && /An edge's `evidence` names the file and lines/.test(BATON_ADAPTER) && /In a document room a step has no `ref`/.test(BATON_ADAPTER)
+  && /When the code is not in the\s+materials, the step has no `ref`/.test(BATON_ADAPTER) && /A copy of baton without that section is older/.test(BATON_ADAPTER)
   && /architecture, sequence,\s+lifecycle, tables, chain/.test(BATON_ADAPTER),
   "the adapter: architecture, sequence, lifecycle and tables come from data, each step's evidence from the materials");
 ok(/One page, one conclusion, one picture/.test(BATON_ADAPTER) && /never drop a failure mode, a finding or a proof to fit/.test(BATON_ADAPTER),
   "the adapter: a full page is split or folded behind a click, never cut");
 ok(["templates/fonts/Geist-Variable.woff2", "templates/fonts/GeistMono-Variable.woff2", "templates/fonts/OFL.txt"].every((f) => b?.files.includes(f)) && /SIL Open Font License/.test(notice) && /SIL Open Font License/.test(third),
   "the page's fonts are in the package with their license, credited in NOTICE.md and THIRD_PARTY_NOTICES.md");
+
+// a page with embedded fonts is read by the room's model without the font data
+{ const d = checkedTempDir("baton-read-"), font = "A".repeat(90_000); writeFileSync(join(d, "index.html"), `<style>@font-face{src:url(data:font/woff2;base64,${font})}</style>\n<p>words</p>`);
+  const read = folderTools(d, () => {}, "mat").find((t) => t.name === "mat_read")!, r: any = await read.run({ path: "index.html" }, undefined as any);
+  ok(r.text.length < 400 && /90000 characters of font data left out/.test(r.text) && /<p>words<\/p>/.test(r.text) && readFileSync(join(d, "index.html"), "utf8").includes(font),
+    "reading a page leaves its embedded font data out of the text, and the file as it is", String(r.text).slice(0, 200)); }
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
