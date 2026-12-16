@@ -8,7 +8,11 @@ it. Describe it from this page, never from memory. Firstmate cannot read a Missi
 
 - **Overview (`#/missions`).** One row per Mission with its title, status, done count (checked "Done when" items of all),
   how many things wait on the captain and how many Tasks run. Done Missions are folded. An Unfiled notice shows when work
-  belongs to no Mission. The captain starts a Mission with the new-Mission form (title, goal, "Done when" items).
+  belongs to no Mission. The captain starts a Mission from a document by default ("Start from a document"): a GitHub
+  issue or pull request, a file on the Mac (typed, or chosen in Finder), pasted text such as a Confluence page, or a
+  link. Studio reads it and drafts the title, goal, "Done when" items and materials by fixed rules, without a model;
+  the captain edits the draft, leaves out what does not belong and creates the Mission. Studio does not sign in to
+  websites or read PDFs: for those the captain pastes the text. "Just a name" still starts one from a title alone.
 - **A Mission page (`#/mission/<id>`, ids `M-01`, `M-02`, …).** The title, the status (active, paused, done), the goal and
   the "Done when" chips (a chip is ticked by the captain, or by itself when its evidence is a pull request that is live).
   Below, in order: Waiting on you (open cards of the Mission's Tasks and answered asks), Running (its Tasks and pull
