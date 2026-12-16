@@ -166,7 +166,8 @@ try {
   ok(await state(fresh) === 'none' && /Not asked yet/.test(await row(fresh).innerText()), 'a new material reads Not asked yet', await row(fresh).innerText());
   await p.waitForFunction((x) => document.querySelector(`[data-material-open="${x}"]`)?.title === 'Opens its room and makes a first page', fresh, { timeout: 4000 }).catch(() => {});
   ok(await row(fresh).locator('[data-material-open]').getAttribute('title') === 'Opens its room and makes a first page', 'with no page yet, the row says its room makes the first one');
-  { const b = await row(fresh).boundingBox(); await p.mouse.click(b.x + b.width / 2, b.y + b.height - 3); } // not on the title: the whole row opens it
+  // not on the title: the whole row opens it (scrolled into view first: the Terminals section sits above Materials)
+  { await row(fresh).scrollIntoViewIfNeeded(); const b = await row(fresh).boundingBox(); await p.mouse.click(b.x + b.width / 2, b.y + b.height - 3); }
   ok(await inRoom('DOC-'), 'a click on a file row lands in its room', p.url());
   await back(); await p.waitForTimeout(300);
   ok(await state(fresh) === 'none', 'back on the Mission, nothing was asked', await state(fresh));
