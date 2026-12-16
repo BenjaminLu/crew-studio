@@ -1,20 +1,31 @@
 /* Web terminals (public/terminals.js): #/terminals, the Firstmate panel's Terminals tab */
 .wt-page{max-width:none}
-.wt-grid{display:grid;grid-template-columns:minmax(260px,320px) minmax(0,1fr);gap:16px;align-items:start}
-.wt-side{display:flex;flex-direction:column;gap:12px;min-width:0}
-.wt-new{display:flex;flex-direction:column;gap:10px}
+/* the launcher (inline in the empty pane area, or a popover over the panes): agent presets in one compact row, the project,
+   the sandbox warning as one quiet line, a command */
+.wt-new{display:flex;flex-direction:column;gap:6px;padding:16px;min-width:0;box-shadow:var(--shadow-1)}
+.wt-new.wt-popped{box-shadow:var(--shadow-2)}
+.wt-new-h{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.wt-new-h b{font-size:14px;flex:1;min-width:0}
+.wt-lab{font-size:12px;color:var(--text-2);font-weight:500;margin-top:6px}
 .wt-row{display:flex;gap:8px;align-items:center;min-width:0}
-.wt-row label{font-size:12px;color:var(--text-2)}
-.wt-row select,.wt-row input{flex:1;min-width:0;font:inherit;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)}
+.wt-row select,.wt-row input{flex:1;min-width:0;font:inherit;font-size:13px;padding:6px 8px;min-height:34px;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface);color:var(--text)}
 .wt-row input{font-family:var(--f-mono, ui-monospace, monospace);font-size:12.5px}
-.wt-warn{margin:0;font-size:12px;color:var(--warn);background:var(--warn-soft);border-radius:8px;padding:6px 8px;overflow-wrap:anywhere}
+.wt-row select:focus,.wt-row input:focus{outline:2px solid var(--brand);outline-offset:1px;border-color:var(--brand)}
 .wt-presets{display:flex;flex-wrap:wrap;gap:6px}
-.wt-list{display:flex;flex-direction:column;gap:4px}
-.wt-item{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);text-decoration:none}
-.wt-item[aria-current="page"]{border-color:var(--accent);background:var(--accent-soft)}
-.wt-iname{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wt-iproj{font-size:12px;grid-column:1/-1}
-.wt-iask{grid-column:1/-1;font-size:12px;color:var(--human);overflow-wrap:anywhere}
+.wt-preset{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;padding:5px 10px 5px 6px;font-size:12.5px;font-weight:500;min-height:32px}
+.wt-preset:hover:not(:disabled){border-color:var(--text-3);background:var(--surface-2)}
+.wt-preset:disabled{opacity:.5;cursor:default}
+.wt-warn{margin:2px 0 0;font-size:12px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wt-warn::before{content:"⚠ ";color:var(--warn)}
+/* no pane open: the pane area says so and holds the launcher */
+.wt-void{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:minmax(0,560px);justify-content:center;align-content:center;padding:24px 16px}
+.wt-void-in{display:grid;gap:14px;min-width:0}
+.wt-void-t{text-align:center}
+.wt-void-t b{display:block;font-size:16px;color:var(--text)}
+.wt-void-t p{margin:4px 0 0}
+/* Launch… over the panes */
+.wt-work{position:relative}
+.wt-launchpop{position:absolute;inset:38px 0 28px;z-index:20;display:grid;grid-template-columns:minmax(0,560px);justify-content:center;align-content:start;padding:8vh 16px 16px;background:color-mix(in srgb,var(--scrim) 60%,transparent);overflow:auto}
 .wt-detail{display:flex;flex-direction:column;gap:10px;min-width:0}
 .wt-dhead{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
 .wt-title{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
@@ -26,7 +37,6 @@
    the last column ran under the scrollbar); xterm's viewport is painted by the theme, never by its stylesheet's black */
 .wt-xterm .xterm{display:block;height:100%;padding:6px}
 .wt-xterm .xterm .xterm-viewport{background:transparent}
-.wt-empty{min-height:200px;justify-content:center;align-items:center}
 .chat-tabs{display:flex;gap:4px;padding:6px 12px;border-bottom:1px solid var(--border)}
 .chat-tabs button{font:inherit;font-size:13px;border:0;background:none;color:var(--text-2);padding:4px 10px;border-radius:7px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
 .chat-tabs button[aria-selected="true"]{background:var(--surface-2);color:var(--text);font-weight:600}
@@ -39,7 +49,6 @@
 .ct-row{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;justify-content:space-between;padding:8px 10px;border:1px solid var(--border);border-radius:8px;color:var(--text);text-decoration:none;background:var(--surface)}
 .ct-name{font-weight:600;min-width:0}
 .ct-ask{flex-basis:100%;font-size:12px;color:var(--human);overflow-wrap:anywhere}
-@media (max-width:900px){.wt-grid{grid-template-columns:minmax(0,1fr)}.wt-xterm{height:60vh}}
 .wt-review{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px}
 /* focus mode (app.js pageFocus sets body[data-focus="terminal"] on #/terminals): the side bar is the rail, no chat panel or
    its button, and the page takes the rest of the window, Orca-like: the session list beside the work area (the strip of
@@ -57,7 +66,10 @@ body[data-focus="terminal"] #view{height:100%}
 .wt-tbtn{border:0;background:none;color:var(--text-3);width:30px;height:30px;display:grid;place-items:center;border-radius:6px;flex:none;padding:0}
 .wt-tbtn:hover{background:var(--surface-2);color:var(--text)}
 .wt-tbtn[aria-pressed="true"]{color:var(--text)}
-.wt-sl-go{margin:0 10px 8px;display:flex;align-items:center;gap:8px;border:1px solid var(--border);background:var(--surface-2);border-radius:8px;padding:6px 10px;color:var(--text-3);font-size:12.5px;text-align:left;flex:none}
+.wt-sl-go{margin:0 10px 8px;display:flex;align-items:center;gap:8px;border:1px solid var(--border);background:var(--surface-2);border-radius:8px;padding:0 10px;color:var(--text-3);font-size:12.5px;flex:none}
+.wt-sl-go:focus-within{border-color:var(--brand);outline:2px solid var(--brand);outline-offset:1px}
+.wt-sl-q{flex:1;min-width:0;border:0;background:none;padding:6px 0;font:inherit;font-size:12.5px;color:var(--text);outline:none}
+.wt-sl-q::placeholder{color:var(--text-3)}
 .wt-sl-go:hover{border-color:var(--border-strong);color:var(--text-2)}
 .wt-sl-go kbd{margin-left:auto}
 .wt-sl-body{overflow:auto;min-height:0;flex:1;padding:0 6px 12px}
@@ -89,6 +101,12 @@ body[data-focus="terminal"] #view{height:100%}
 .wt-st{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wt-sr{font-size:11px;color:var(--text-3);white-space:nowrap;font-variant-numeric:tabular-nums}
 .wt-tabno{font:600 10px/1 var(--f-mono);border:1px solid var(--border-strong);border-radius:4px;padding:2px 4px;color:var(--text-3)}
+.wt-sended{margin-top:8px}
+.wt-sended-t{width:100%;border:0;background:none;color:var(--text-2);text-align:left;border-radius:7px;cursor:pointer}
+.wt-sended-t:hover{background:var(--surface-2);color:var(--text)}
+.wt-chev{width:10px;display:inline-block;color:var(--text-3)}
+.wt-sproj-n{font-family:var(--f-sans);color:var(--text-3);flex:none;white-space:nowrap}
+.wt-srest{font-family:var(--f-sans);color:var(--text-3)}
 .wt-snone{padding:12px 8px;margin:0;font-size:12.5px}
 .wt-sl-foot{border-top:1px solid var(--border);padding:8px 14px;font-size:11.5px;color:var(--text-3);flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wt-ag{font:600 11px/1 var(--f-mono);width:18px;height:18px;border-radius:5px;display:inline-grid;place-items:center;flex:none;background:var(--surface-3);color:var(--text-2)}
@@ -96,13 +114,20 @@ body[data-focus="terminal"] #view{height:100%}
    new tab and the ⋯ menu */
 .wt-bar{display:flex;align-items:stretch;gap:2px;min-width:0;flex:none;height:38px;padding:0 6px 0 4px;background:var(--surface);border-bottom:1px solid var(--border)}
 .wt-bar>.wt-tbtn{align-self:center}
-.wt-tabs{display:flex;flex:1;min-width:0;overflow-x:auto;gap:2px;scrollbar-width:none;align-items:stretch}
+.wt-tabs{display:flex;flex:0 1 auto;min-width:0;overflow-x:auto;gap:2px;scrollbar-width:none;align-items:stretch}
 .wt-tab{display:flex;align-items:center;gap:8px;padding:0 12px;font-size:12.5px;color:var(--text-2);cursor:pointer;white-space:nowrap;flex:none;position:relative}
 .wt-tab:hover{background:var(--surface-2);color:var(--text)}
 .wt-tab[aria-selected="true"]{background:var(--term-surface);color:var(--text);font-weight:600}
 .wt-tab[aria-selected="true"]::before{content:"";position:absolute;left:8px;right:8px;top:0;height:2px;border-radius:0 0 2px 2px;background:var(--brand)}
 .wt-tab[aria-selected="true"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:var(--term-surface)}
 .wt-tname{max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.wt-tk{font:500 10.5px var(--f-mono);color:var(--text-3)}
+.wt-pend{font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 3 auto}
+.wt-keys b{font-size:13px}
+.wt-openin{align-self:flex-start}
+body .wt-new .seg.wt-openin{flex-direction:row}
+.wt-new-f{display:flex;align-items:center;gap:10px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);font-size:12px}
+.wt-new-f .faint{flex:1;min-width:0}
 /* a state is a shape as well as a colour (it is read without the hue too): working a solid slate dot that breathes, waiting
    an amber dot in a ring with the tab's name tinted, idle a hollow grey ring, exited a brick ×, done a teal check mark; its
    words are the mark's label and title */
@@ -116,10 +141,8 @@ body[data-focus="terminal"] #view{height:100%}
 .wt-dot.done{width:auto;height:auto;border-radius:0;background:none}
 .wt-dot.done::before{content:"✓";color:var(--ok);font:700 11px/1 var(--f-mono, ui-monospace, monospace)}
 .wt-tabs.over{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent)}
-.wt-bar>.wt-ltog{order:-1}.wt-bar>.wt-tabs{order:0}.wt-bar>.wt-newtab{order:1}.wt-bar>.wt-more{order:3;align-self:center}
-.wt-bar[data-more]:not([data-more=""])::after{content:attr(data-more);order:2;flex:none;align-self:center;font-size:11.5px;color:var(--text-2);padding:0 2px}
-.wt-launch{display:grid;grid-template-columns:minmax(260px,420px) minmax(0,1fr);gap:12px;flex:none;align-items:start;padding:10px;background:var(--bg);border-bottom:1px solid var(--border)}
-.wt-launch .wt-list{max-height:260px;overflow:auto}
+.wt-bar>.wt-ltog{order:-1}.wt-bar>.wt-tabs{order:0}.wt-bar>.wt-newtab{order:2}.wt-bar>.wt-bar-gap{order:3}.wt-bar>.wt-goto{order:4}.wt-bar>.wt-keys{order:5}.wt-bar>.wt-more{order:6;align-self:center}
+.wt-bar[data-more]:not([data-more=""])::after{content:attr(data-more);order:1;flex:none;align-self:center;font-size:11.5px;color:var(--text-2);padding:0 2px}
 .wt-full .wt-detail{flex:1;min-height:0;gap:0}
 .wt-full .wt-refused{margin:6px 10px}
 .wt-stage{flex:1;min-height:0;display:flex}
@@ -153,7 +176,7 @@ body[data-focus="terminal"] #view{height:100%}
 .wt-pa{display:flex;flex:none}
 .wt-pbtn{border:0;background:none;color:var(--text-3);width:24px;height:24px;display:grid;place-items:center;border-radius:5px;padding:0}
 .wt-pbtn:hover,.wt-ph .wt-pbtn:hover{background:var(--surface-3);color:var(--text)}
-@container (max-width:560px){.wt-pb{display:none}}
+@container (max-width:560px){.wt-pb,.wt-pend{display:none}}
 @container (max-width:440px){.wt-pw{display:none}.wt-pbtn[data-pane-act^="split"],.wt-pbtn[data-pane-act="zoom"]{display:none}}
 .wt-gone{position:absolute;top:36px;right:8px;z-index:3;max-width:calc(100% - 16px);font-size:12px;color:var(--warn);background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:2px 8px;pointer-events:none}
 .wt-full .wt-xterm{flex:1;height:auto;min-height:120px;border:0;border-radius:0;background:var(--term-surface)}
@@ -185,10 +208,9 @@ body[data-focus="terminal"] #view{height:100%}
   body[data-focus="terminal"] #main{padding:0}
   /* no room for the session list: Go to (the ⋯ menu, ⇧⌘O) finds a terminal; the strip and the status bar stay */
   .wt-full,.wt-full.no-list{grid-template-columns:minmax(0,1fr)}
-  .wt-full>.wt-sl,.wt-bar>.wt-ltog,.wt-sbar>.wt-sb-hint,.wt-sb-keys>span{display:none}
+  .wt-full>.wt-sl,.wt-bar>.wt-ltog,.wt-bar>.wt-goto,.wt-bar>.wt-keys,.wt-tk,.wt-sbar>.wt-sb-hint,.wt-sb-keys>span{display:none}
   .wt-sbar,.wt-sbar>.wt-sb-counts{gap:10px}
   .wt-full .wt-xterm{min-height:200px}
-  .wt-launch{grid-template-columns:minmax(0,1fr)}
   .wt-help{grid-template-columns:minmax(0,1fr)}
 }
 .wt-refused{flex-basis:100%;margin:0;font-size:12px;color:var(--bad);background:var(--bad-soft);border-radius:8px;padding:6px 8px;overflow-wrap:anywhere}

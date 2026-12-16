@@ -27,13 +27,15 @@ The sidebar has a **Terminals** item (its own icon, right after Firstmate, also 
 
 The state is on `<body>` and in `PAGE_FOCUS`, outside `#view`, so a `render()` changes nothing.
 
-With a terminal shown, the page is laid out as Orca lays out its agents (the captain approved the look, 2026-12-16): the
-**session list** beside the **work area**, which is one slim strip of tabs, the tab's panes, each under a slim header, and a
-**status bar**. Each pane's fit addon follows every resize, and its PTY gets the new size (`…/resize`). At 1440 x 900 the
+The page has one layout in every state, as Orca lays out its agents (the captain approved the look, 2026-12-16): the
+**session list** beside the **work area**, which is one slim strip of tabs, the tab's panes, each under a slim header (or,
+with no pane open, the empty pane area and its launcher), and a **status bar**. There is no other page state: no separate
+launcher page and no paginated card list (until 2026-12-17 the page fell back to both whenever no tab was open, and showed
+the card list under Launch…). Each pane's fit addon follows every resize, and its PTY gets the new size (`…/resize`). At 1440 x 900 the
 terminal is the window's height less at most 104 px (the strip, its pane's header, the status bar) and the width beside the
 rail and the list.
 
-- **The session list** (264 px; `.wt-sl`) lists every terminal Studio holds, grouped by project. Studio's terminals are
+- **The session list** (264 px; `.wt-sl`) lists every terminal Studio holds, running and ended, grouped by project. Studio's terminals are
   Mission-based, not worktree-based as Orca's are (the captain, 2026-12-16): **the list will group by Mission once a
   terminal carries its Mission**, a link that comes with that feature. Until then it groups by project only, with no
   worktree level. A terminal's row is its mark, its agent's glyph, its label, and its tab's number while another tab shows
@@ -44,18 +46,29 @@ rail and the list.
   it waits for, linking to its row there. The focused row carries the ink bar; a row in no tab, or ended, has its
   label in `--text-3` (never an opacity: it stays 4.5:1). Above the projects, **Waiting on you** lists the terminals that
   ask (a question or a permission menu: the tabs' ring), each with its question. A row opens its terminal as Go to does
-  (its tab, or a new one) and gives it the keys; a modified click is the browser's. The head has Launch (+) and a Go to
-  button with its chord; the foot counts the sessions and how many ended. The strip's first button folds the list away
+  (its tab, or a new one) and gives it the keys; a modified click is the browser's; an ended one opens with its output,
+  view only, as ever. The ended terminals in no tab fold into one **Ended · N** group at the foot (its toggle opens and
+  folds it, kept in this browser as `crew.term.ended`, folded at first), each row with its project, its branch and its
+  ended mark (a brick × or a teal check), so a long tail of ended shells never buries the live ones; an ended terminal in a
+  tab stays with its project. The **search box** under the head filters the list as it is typed: free words over a
+  terminal's name, id, project, command, branch and question, and `state:` (working, waiting, idle, done, exited, ended,
+  in either language) and `project:` as the old list's filters did (a value matches from its start, in either Chinese
+  script; `crewListTools.parse`); a search shows every match, ended ones too, where it belongs; Enter opens the first
+  match, Esc clears it. The head has Go to (its chord, ⇧⌘O) and Launch (+); the foot counts the sessions and how many
+  ended. The strip's first button folds the list away
   and back (in place, kept in `crew.term.list`); at 760 px and below there is no list (Go to finds a terminal).
 - **The strip** (38 px): the list's button, the tabs (each a title and one mark for its state, the panes' most pressing
   first: working a solid slate dot that breathes (a still halo when the system asks for less motion), a program that asks
   (its question or permission menu) an amber dot in a ring with the tab's name tinted, a shell or agent idle at its own
   prompt a hollow grey ring, exited a brick ×, done a teal check mark, so it reads without the colour; the words are its label and title, each pane's name, state and question in the tab's title; more tabs
-  than fit fade out with a +N count; the selected tab carries the ink line), a new tab (+) and the **⋯** menu.
+  than fit fade out with a +N count; the selected tab carries the ink line; each of the first nine shows its chord, ⌘1–9),
+  a new tab (+) right after them, and at the right Go to (its search icon), the key table (?) and the **⋯** menu (a phone
+  keeps the tabs, + and ⋯).
 - **A pane's header** (30 px): its mark, agent, label, project (and folder when it differs), branch, state (the question,
   while it asks), "Zoomed" while zoomed, and the pane's actions: split right, split down, zoom (with two panes or more), ⋯
   (the menu, for this pane) and close pane (its terminal keeps running). Never Stop or Remove: those stay the menu's last
-  items, so no single click ends an agent. The focused pane's header carries the ink focus line; the other panes'
+  items, so no single click ends an agent. An ended pane's header names its two keys, ⌥⌘R restart (when it can) and
+  ⌥⌘⌫ remove. The focused pane's header carries the ink focus line; the other panes'
   headers are dimmed (in colour, not opacity), and their terminals never are, so every ANSI colour keeps 4.5:1. A narrow pane drops the branch, then the folder and the split and zoom buttons.
 - **The status bar** (28 px): how many terminals are working, waiting on you, idle and ended (the bar's one live region,
   `aria-live` polite, changed in place), the reminder that keys go to
@@ -76,12 +89,21 @@ says when something waits there: Send for review is ready. The arrows, Home and 
 leaves it (Tab) closes it. After an item the keys go back to the terminal, unless the item opened a sheet or the
 launcher's field. It is drawn in place, never with a full render, so the terminals keep their focus and selection.
 Over the terminal the page adds one line only when it needs the captain: a refused Send for review (it stays until the
-next try), and on a pane a quiet notice while its output waits (too many views). **Launch…** opens the launcher (agent
-presets, a command, every terminal listed) above the panes with its command field focused; starting a terminal closes it;
-it starts open while nothing is running. A phone sees the
+next try), and on a pane a quiet notice while its output waits (too many views).
+
+**The launcher** is the prototype's new-session flow as far as Studio has its data: the agent presets (the CLIs found on
+PATH, and the shell) as one compact row, the project (a select), the sandbox warning as one quiet line (in full in its
+title), and a command of the captain's own with Run. With no pane open (nothing has run yet, every terminal ended, every
+tab closed, or a link names a terminal that is gone) the pane area says so in one line and holds the launcher itself; a
+first visit opens a tab for every running terminal and, with none running, opens none. With panes open, **Launch…**
+(⌥⌘N, the ⋯ menu's item, the list's +) opens the same launcher as a popover over the panes with its command field
+focused; Launch… again, Esc or a click beside it closes it, and the keys go back to the terminal; starting a terminal
+closes it. The popover also asks where the new terminal opens, **Open in**: a new tab (each time it opens), split right
+or split down beside the focused pane; its foot says that closing a pane never stops a terminal, with Cancel. With no pane
+open, Launch… focuses the empty area's command field. A phone sees the
 same strip, headers and status bar; a phone allowed to drive keeps every item, and a view-only device's menu leaves out what starts, stops or sends (and its headers the splits); at 760 px and below the sidebar stays the top bar (its theme
-and gear row is hidden on this page), there is no session list, the panes take the screen's width and the menu fits it. With no tab at all, the page
-is the launcher and the list, as before.
+and gear row is hidden on this page), there is no session list, the panes take the screen's width and the menu fits it; with no pane open the empty area and
+its launcher take the screen's width.
 
 ## Tabs, panes and keys
 

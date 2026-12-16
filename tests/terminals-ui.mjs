@@ -94,6 +94,8 @@ try {
     && /agent\/seeded · 1 commit\(s\) beyond main/.test(await p.locator('[data-term-review="T-seeded-before1"]').innerText()), "it keeps its git end and Send for review; no Restart in place");
   await unmenu(p);
   await p.goto(base + "/#/terminals");
+  // the ended terminal's tab is open: the launcher is Launch…'s popover over it
+  await launch(p);
   await p.locator("#termCmd").fill("printf 'Proceed with deploy? [y/N] '; read a; echo answer:$a; sleep 1");
   await p.locator("[data-term-run]").click();
   ok(await until(async () => /#\/terminals\/T-(?!seeded)/.test(p.url())), "Run opens the new terminal", p.url());

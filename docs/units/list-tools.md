@@ -1,7 +1,7 @@
 # Unit: list-tools — one search, filter and paging toolbar for every list page
 
 Every list page in the sidebar has the same toolbar above its rows: Tasks, Inbox, Workflows, Skills, Projects, Crew,
-Terminals, Library, Review room and Activity. One component draws it (`public/list-tools.js`, styles in `public/list-tools.css`);
+Library, Review room and Activity. One component draws it (`public/list-tools.js`, styles in `public/list-tools.css`);
 a page hands it its rows and how to read them and gets back one element: the toolbar, the page of rows (drawn by the
 page's own row function) and the paging footer.
 
@@ -51,7 +51,7 @@ Chinese is typed through an input method, so the search box is built around its 
   stuck, and the page's new box filters normally.
 
 The UI test drives compositions through Chrome's DevTools protocol (`Input.imeSetComposition`, `Input.insertText`):
-Pinyin (r → ru → ruan → 软) and Zhuyin-style (ㄖ → ㄖㄨ → ㄖㄨㄢ → ㄖㄨㄢˇ → 軟) on Tasks, Terminals (Launch… open) and
+Pinyin (r → ru → ruan → 软) and Zhuyin-style (ㄖ → ㄖㄨ → ㄖㄨㄢ → ㄖㄨㄢˇ → 軟) on Tasks and
 Activity (no request until the commit), and Crew with a live poll landing mid-composition. A real keyboard and input
 method were not driven.
 
@@ -69,7 +69,6 @@ left (`soft()` in `public/app.js`).
 | Skills | source, used by a node, workflow | name, recently added | Role skills stay below. |
 | Projects | kind, status | name, busiest | |
 | Crew `#/crew` | status (was Recent / Working), role, model, project | newest, oldest | The 40-round cap is paging now. |
-| Terminals | state, project | recently used, name | The page's list (and the list under Launch… beside the tabs). The jump menu keeps its own search. |
 | Library | type, time (was the type and time switches), status, project | newest, title | Artifacts and merged code in one list; a page draws its artifacts as cards and its code as rows. |
 | Review room | zone, repository, state | by zone, newest | Under "by zone", a page's rooms are drawn in their zones and repositories, each zone counting all its matches; 封存 is folded unless filtering. The search box keeps `data-room-search`. |
 | Activity | type, actor, task | newest, oldest | Filtered and paged by the server; `#/activity/<task>` is the task facet. |
@@ -85,9 +84,12 @@ A list the server caps is never filtered over its first rows only:
   `X-Total-Count` says how many there are; the panel says when it shows the newest 200 of more.
 
 The other lists' endpoints answer every row (`/api/wruns`, `/api/wf`, `/api/skills`, `/api/projects/overview`,
-`/api/crew/live`, `/api/terminals`, `/api/artifacts`, `/api/review-room`); the toolbar filters them in the page. The
+`/api/crew/live`, `/api/artifacts`, `/api/review-room`); the toolbar filters them in the page. The
 Library's merged code is what the GitHub sync keeps (its newest 50 merged pull requests, `MERGED_KEPT` in
 src/github.ts): when it holds that many, the list says so.
+
+The Terminals page left this toolbar on 2026-12-17: its session list has one search box of its own that reads the same
+`state:` and `project:` words (`crewListTools.parse`, docs/units/web-terminal.md).
 
 ## Tests
 
