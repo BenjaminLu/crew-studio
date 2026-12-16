@@ -569,14 +569,24 @@ The tutor answers the room's questions and runs its pages: every paid run of a r
 room's tutor (`tutorFor`). It is the **tutor seat**: not Firstmate, not the worker, not the reviewer, but the reviewer role's
 member or a stand-in for it (`TUTOR_ROLE = "reviewer"`), read-only.
 
-**The captain's pick.** The tutor is not hard-wired to a vendor: the header's tutor pill opens a picker (`[data-tutor-open]`)
-listing Studio's default (or Automatic) and every model this machine has (`view().tutors`: codex, claude, cursor, …), each with
-how independent it is from the change's author, shown as information and never enforced (the author's own model can be
-picked; the label says so). Every model can be picked: one not verified on this machine, held (out of quota, quota unreadable,
-stale facts) or in its verification backoff shows the reason next to it as a warning. "Other model…" (in the picker and under
-Studio's default) takes any model by hand: a provider Studio runs (`tutorProviders`: the ones staffing runs, codex, claude and
-cursor, and any this machine lists) and a free model id (at most 120 characters, no spaces, not starting with `-`); it is
-stored like any pick and listed after the machine's models as entered by hand. The room's pick (`POST
+**The captain's pick.** The tutor is not hard-wired to a vendor: the header's tutor button (`[data-tutor-open]`, 「導師：claude ·
+claude-opus-5-5 ▾」, kept in the header on a phone too) opens a picker, and Studio's default on the room list
+(`[data-tutor-default-open]`, 「自動 ▾」) opens the same picker in place. The picker is short: Studio's default (or Automatic),
+then per provider only its main models, then "Other model…" last. The main models (`main` on each of `view().tutors`;
+`src/domain/model-shortlist.ts`) are derived from the ids this machine lists: a model's effort, speed and thinking variants
+(`claude-opus-5-5-high-fast`) collapse into one entry, the newest version of each family wins (`gpt-6-luna` over
+`gpt-5.6-luna`), the vendor's default family first and then its first three families in its own order, `auto` first when the
+vendor lists it; the one curated part is Claude's families (Opus, Sonnet, Haiku), kept in `MAIN_FAMILIES`. The current pick
+is always shown, in its provider's group, and is the one pressed (`aria-pressed`). "Other model…" opens every model id this
+machine lists, searchable (every word of the search matches the provider and id), and below it the form that takes any model
+by hand: a provider Studio runs (`tutorProviders`: the ones staffing runs, codex, claude and cursor, and any this machine
+lists) and a free model id (at most 120 characters, no spaces, not starting with `-`), stored like any pick and listed after
+the machine's models as entered by hand. Each model says how independent it is from the change's author, shown as
+information and never enforced (the author's own model can be picked; the label says so). Every model can be picked: one
+held (out of quota, quota unreadable) or in its verification backoff shows the reason next to it as a warning. Facts that
+expired are not a hold (`stale`): the picker says so once, quietly, under the list ("Last verification expired (codex,
+claude): Studio verifies the model again before it runs." / 「上次驗證已過期」), and models not verified on this machine yet
+are said the same way, never on each model. The room's pick (`POST
 /api/review-room/<room>/tutor {pick: {provider, model} | null}`, desktop captain, refused on a room that takes no run; null goes
 back to the default) wins over Studio's default (`POST /api/review-room/settings {tutor}`, the room list's select; null is
 Automatic, below); only a malformed pick is refused (`bad_request`). A picked tutor that cannot run is never refused up front
@@ -606,9 +616,15 @@ rework, as staffed and as it ran). A member left to its vendor's default model i
    project's crew".
 3. When nothing that differs from the author can run, the author's own model is used only when this machine has no
    other model at all ("Same model as the author: a fresh context, not an independent opinion. Only one model is
-   usable…"). Another vendor that is signed in but held (out of quota, quota unreadable, stale facts) is waited for: the
+   usable…"). Another vendor that is signed in but held (out of quota, quota unreadable) is waited for: the
    room says "The tutor waits: …" and runs nothing. Without provider facts nothing is relaxed; with nothing usable at all
    the room says so (`no_tutor`).
+
+A model whose only hold is that its provider facts expired (`stale`, `src/domain/independence.ts`) counts as usable for the
+tutor everywhere above, and for a directory's or a document's Automatic pick: its facts are old, not bad, and Studio verifies
+it again before the paid run (below). So a machine whose facts all expired still has an Automatic tutor, never `no_tutor`
+(this repository's issue 182); a verification that does not pass refuses that run with its reason and
+puts the model in its backoff, and Automatic then moves on to the next one.
 
 The offer carries the level (`independence: {level: vendor | model | same, adaptive, outside, en, zh}`) and the header shows it
 as "Tutor: … — Different vendor from the author" (or "Same vendor as the author, different model", or the same-model text, with
@@ -617,7 +633,7 @@ directory on its Automatic pick (Subjects, above). A page's tutor is read again 
 offer asks to confirm again.
 
 **Verified by Studio.** Before the paid run, Studio reads what this machine has again (the offer may change: a changed offer
-is answered with the current one) and verifies the chosen member itself when it is signed in but not verified yet
+is answered with the current one) and verifies the chosen member itself when it is signed in but not verified yet, or its facts expired
 (`engine.deps.ensurePick`: one bounded request per model, kept for its window), recorded on the Task's ledger
 (`staffing-auto-verify`). One that is not signed in, out of quota or not offered is refused with the reason, before anything is
 paid (`no_tutor`). A model entered by hand is not verified first (above).

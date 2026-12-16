@@ -209,6 +209,18 @@ try {
     ok(sh.data.doc?.type === "pdf" && sh.data.doc.version === 3 && sh.data.doc.versions === 3 && /^[0-9a-f]{64}$/.test(sh.data.doc.sha256) && sh.untrusted.includes("doc.name") && JSON.stringify(sh.data.doc.name).includes("Reading list.pdf") && !JSON.stringify(sh.data).includes("Shared reading list service"),
       "studio_get room:DOC-… gives the document's type, version and sha256, its name marked untrusted, never the title its author wrote", JSON.stringify({ doc: sh.data.doc, u: sh.untrusted })); }
   ok(room.taskEntry(hosts[0])?.href === `#/room/${id}` && room.taskEntry(hosts[0])?.host === true, "the host Task's page links back to the document's room");
+  // ---------- every model's facts expired, no tutor picked (this repository's issue 182): Automatic still
+  // offers this machine's default, and its page runs once Studio has verified that model again ----------
+  { const real = (E.deps as any).usableModels; let fresh = false; const verified: any[] = [];
+    (E.deps as any).usableModels = () => real().map((u: any) => fresh ? u : { ...u, runnable: false, held: `${u.provider}'s facts expired`, stale: true });
+    (E.deps as any).ensurePick = async (p: any) => { verified.push(p); fresh = true; return { state: "ready", verified: [`tutor: ${p.provider} ${p.model}`] }; };
+    const st: any = await room.openDoc({ name: "stale-facts.md", base64: b64("# Stale facts\n\nA plan read while every model's facts had expired.\n") }, "captain"), sv: any = room.view(st.id, true);
+    ok(!sv.offer?.error && sv.offer.provider === "codex" && sv.offer.model === "c-1" && !sv.offer.warning && sv.tutors.length === 2 && sv.tutors.every((u: any) => u.stale === true && u.held === null && u.runnable === true),
+      "a document room with every model's facts expired: Automatic offers this machine's default instead of refusing with no_tutor, and lists no model as held", JSON.stringify({ offer: sv.offer, tutors: sv.tutors }));
+    script.push(baton("Stale facts")); const rs = await pageIn(st.id);
+    ok(rs?.status === "done" && verified.length === 1 && verified[0].provider === "codex" && verified[0].model === "c-1" && selects.at(-1)?.pick.model === "c-1",
+      "its page runs on that model: Studio verified it again first (one bounded request)", JSON.stringify({ r: rs && [rs.status, rs.error], verified }));
+    (E.deps as any).usableModels = real; delete (E.deps as any).ensurePick; }
   ok(fetched.every((x) => x.startsWith(H.toolUrl)), "no request left Studio: a document is never fetched, only read", JSON.stringify(fetched.filter((x) => !x.startsWith(H.toolUrl))));
 } finally { globalThis.fetch = realFetch; for (const r of E.list()) if (!["succeeded", "failed", "cancelled"].includes(r.status)) await E.cancel(r.id, "cleanup"); H.stop(); }
 end();

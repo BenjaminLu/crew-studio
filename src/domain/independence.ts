@@ -7,7 +7,8 @@ import type {StaffingFacts} from '../firstmate-staffing';
 export type Member={provider:string;model:string|null};
 /** A model on this machine: verified (or verifiable by Studio itself), runnable now or held with its reason. A held model
  *  still counts for every independence rule: a vendor out of quota or with stale facts is waited for, never worked around. */
-export type Usable={provider:string;model:string;efforts:string[];verified:boolean;runnable:boolean;held?:string;isDefault?:boolean};
+/** stale: held only because the provider facts expired (quota fine, signed in): a verification Studio runs itself would admit it */
+export type Usable={provider:string;model:string;efforts:string[];verified:boolean;runnable:boolean;held?:string;stale?:boolean;isDefault?:boolean};
 export type Level='vendor'|'model'|'same';
 const RANK:Record<Level,number>={same:0,model:1,vendor:2};
 /** a model left to the vendor's default is unknown: on the same vendor it may be the other one's, so it counts as the same */
@@ -24,7 +25,8 @@ export function usableModels(facts:StaffingFacts[],now=Date.now()):Usable[]{
  for(const f of facts){if(f.support!=='supported')continue;
   const signedIn=f.auth==='verified'||f.login==='logged-in';if(!signedIn)continue;
   const held=f.quota==='exhausted'?`${f.provider} is out of quota`:f.quota!=='available'&&!(f.provider==='claude'&&f.quota==='unknown')?`${f.provider}'s quota could not be read`:f.expires<=now?`${f.provider}'s facts expired`:undefined;
-  const add=(m:{id:string;efforts?:string[]},verified:boolean)=>{if(m?.id&&!out.some(u=>u.provider===f.provider&&u.model===m.id))out.push({provider:f.provider,model:m.id,efforts:m.efforts??[],verified,runnable:!held,...held?{held}:{},...f.default?.model===m.id?{isDefault:true}:{}});};
+  const stale=held===`${f.provider}'s facts expired`;
+  const add=(m:{id:string;efforts?:string[]},verified:boolean)=>{if(m?.id&&!out.some(u=>u.provider===f.provider&&u.model===m.id))out.push({provider:f.provider,model:m.id,efforts:m.efforts??[],verified,runnable:!held,...held?{held}:{},...stale?{stale:true}:{},...f.default?.model===m.id?{isDefault:true}:{}});};
   for(const m of f.models??[])add(m,true);
   if(f.provider==='claude'||f.provider==='cursor')for(const m of f.candidates??[])add(m,false);}
  return out;}

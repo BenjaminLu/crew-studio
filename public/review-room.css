@@ -97,13 +97,10 @@ body[data-focus="room"] .main { overflow: hidden !important; padding: 0 !importa
 @media (max-width: 760px) {
   .rr-room { grid-template-rows: 44px minmax(0, 1fr) auto; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); }
   .rr-head { gap: 6px; }
-  .rr-back span, .rr-htitle span, .rr-pills .rr-pill:not([data-pr-state]), [data-room-check], [data-room-github], [data-room-save], [data-room-library], .rr-head .rr-back[href^="#/inbox"] { display: none; }
+  .rr-back span, .rr-htitle span, .rr-pills .rr-pill:not([data-pr-state]):not([data-tutor-open]), [data-room-check], [data-room-github], [data-room-save], [data-room-library], .rr-head .rr-back[href^="#/inbox"] { display: none; }
   .rr-htitle b { font-size: 14px; }
 }
 
-/* a labelled control in a line (Studio's default tutor) */
-.rr-imgopt { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; color: var(--text-2); margin: 6px 0 2px; }
-.rr-imgopt input { margin-top: 3px; }
 
 /* ---------- amber: what needs attention (the paste note) ---------- */
 :root {
@@ -121,20 +118,39 @@ body[data-focus="room"] .main { overflow: hidden !important; padding: 0 !importa
 
 #view:fullscreen { background: var(--bg); }
 
-/* the tutor picker: the header's tutor pill opens it; Studio's default on the room list */
-.rr-tutor { cursor: pointer; font: inherit; font-size: 12px; text-align: left; }
-.rr-tutor:hover { border-color: var(--rr-marker); }
+/* the tutor picker: the header's tutor button opens it; Studio's default on the room list opens the same picker in place.
+   The button reads as a control (ink text, a strong border, a caret that is never cut); the pick is marked in ink (palette A) */
+.rr-tutor { cursor: pointer; font: inherit; font-size: 12px; text-align: left; display: inline-flex; align-items: center; gap: 6px; color: var(--text); border-color: var(--border-strong); font-weight: 600; max-width: 360px; flex: 0 1 auto; }
+.rr-tutor:hover { border-color: var(--accent); background: var(--surface-2); }
+.rr-tutor:disabled { opacity: .55; cursor: default; }
+.rr-tutor.warn, .rr-tutor.bad { border-color: currentColor; }
+.rr-tutorwho { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-tutorcaret { flex: none; font-size: 10px; }
 .rr-tutormenu { position: fixed; top: 64px; right: 24px; left: auto; max-height: calc(100vh - 160px); overflow: auto; width: min(560px, calc(100vw - 32px)); z-index: 40; }
 .rr-tutormenu > p { margin: 0; font-size: 12px; max-width: 60ch; }
-.rr-tutordefault { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
-.rr-tutordefault select { max-width: 100%; }
+.rr-tutordefault { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; font-size: 12.5px; color: var(--text-2); }
+.rr-tutordefault .rr-tutor { height: 32px; line-height: 30px; font-size: 13px; }
+.rr-tutorpicker { display: grid; gap: 6px; margin-top: 8px; padding: 10px; max-width: 560px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-sizing: border-box; }
+.rr-tutoropt { padding: 6px 10px; }
+.rr-tutoropt[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.rr-tutoropt b { font-weight: 600; overflow-wrap: anywhere; }
+.rr-tutoropt .rr-pill { max-width: 100%; white-space: normal; height: auto; min-height: 22px; line-height: 1.35; padding-top: 2px; padding-bottom: 2px; }
+.rr-tutorgroup { display: grid; gap: 4px; }
+.rr-tutorprov { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); margin: 4px 0 0 2px; }
+.rr-tutorfacts { margin: 2px 0 0; font-size: 12px; }
+.rr-tutormore { justify-content: space-between; }
+.rr-tutormore .faint { font-size: 12px; }
+.rr-tutorsearch { display: grid; gap: 6px; }
+.rr-tutorsearch .input { width: 100%; min-width: 0; box-sizing: border-box; }
+.rr-tutorall { display: grid; gap: 4px; max-height: 280px; overflow: auto; overscroll-behavior: contain; padding-right: 2px; }
+.rr-tutorall .rr-regenopt { padding: 6px 10px; }
 
 .rr-othermodel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
 .rr-othermodel .input { width: auto; min-width: 0; max-width: 100%; }
 .rr-othermodel input.input { flex: 1 1 180px; }
 .rr-othermodel > p { flex-basis: 100%; margin: 0; font-size: 12px; }
-.rr-tutordefaults .rr-othermodel { margin-top: 8px; }
-@media (max-width: 760px) { .rr-tutormenu { right: 16px; top: 56px; } }
+@media (max-width: 760px) { .rr-tutormenu { right: 16px; top: 56px; } .rr-pills .rr-tutor { max-width: 46vw; } }
+@media (max-width: 560px) { .rr-tutoropt, .rr-tutordefault .rr-tutor { min-height: 44px; } }
 
 /* ---------- "Explain with": the room presented by one of the captain's skills (public/review-explain.js) ---------- */
 .rx-pick { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; flex: none; margin-left: auto; }

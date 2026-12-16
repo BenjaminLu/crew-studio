@@ -136,6 +136,27 @@ try {
   // another vendor signed in but held (quota unreadable): the tutor waits, it never falls back to the author's model
   e.deps.usableModels = () => U(["codex", "worker-model"], ["claude", "claude-x", { runnable: false, held: "claude is out of quota" }]);
   { const o: any = room.view(card.id).offer; ok(o.code === "no_tutor" && /The tutor waits: claude is out of quota/.test(o.error ?? ""), "a held vendor relaxes nothing: the tutor waits with the reason", JSON.stringify(o)); }
+  // every model's provider facts expired (stale; this repository's issue 182), nothing picked: stale facts
+  // are no hold. Automatic keeps its choice, the list says the facts are stale (never "may not run"), and Studio verifies the chosen
+  // model again with one bounded request before the paid run
+  { let fresh = false; const verified: any[] = [];
+    e.deps.usableModels = () => U(["codex", "worker-model"], ["codex", "reviewer-model"], ["claude", "claude-x"]).map((u: any) => fresh ? u : { ...u, runnable: false, held: `${u.provider}'s facts expired`, stale: true });
+    e.deps.ensurePick = async (p: any) => { verified.push(p); fresh = true; return { state: "ready", verified: [`tutor: ${p.provider} ${p.model}`] }; };
+    const v: any = room.view(card.id);
+    ok(!v.offer.error && v.offer.provider === "codex" && v.offer.model === "reviewer-model" && v.offer.picked === "auto" && v.offer.warning === null && v.tutors.length === 3 && v.tutors.every((t: any) => t.stale === true && t.held === null),
+      "every model's facts expired: Automatic does not refuse (no no_tutor), it keeps the approved reviewer, and no model is listed as held", JSON.stringify({ offer: v.offer, tutors: v.tutors }));
+    const { t, rec } = await turn();
+    ok(t?.status === "done" && t.model === "reviewer-model" && verified.length === 1 && verified[0].model === "reviewer-model" && rec.data.model === "reviewer-model",
+      "its page runs: Studio verified the stale model again first, then the run went on it", JSON.stringify({ t: t && [t.status, t.model, t.error], verified }));
+    // a stale model whose verification does not pass is refused with the reason, nothing paid
+    fresh = false; e.deps.ensurePick = async () => { throw new Error("Studio verified the tutor role's codex reviewer-model with one bounded request and it did not pass."); };
+    const runs = h.agents.jobs.size, refusal: any = await refusedBy(() => generate());
+    ok(refusal?.code === "no_tutor" && /did not pass/.test(refusal.message) && h.agents.jobs.size === runs, "a stale model that does not pass its verification is refused with the reason; nothing is paid", refusal?.message);
+    // stale is not out of quota: a vendor out of quota is still waited for
+    e.deps.usableModels = () => U(["codex", "worker-model", { runnable: false, held: "codex's facts expired", stale: true }], ["claude", "claude-x", { runnable: false, held: "claude is out of quota" }]);
+    const w: any = room.view(card.id).offer;
+    ok(w.code === "no_tutor" && /The tutor waits: claude is out of quota/.test(w.error ?? ""), "out of quota stays a hold: the tutor still waits for it, stale facts beside it change nothing", JSON.stringify(w));
+    delete e.deps.ensurePick; }
   // one model on this machine: the tutor runs on the author's own model, never refused, said plainly
   e.deps.usableModels = () => U(["codex", "worker-model"]);
   { const { o, t, rec } = await turn();

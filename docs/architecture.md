@@ -356,6 +356,8 @@ verification Studio runs itself. A model is **runnable** when its facts are fres
 quota is always unknown and its execution receipt admits it); a vendor that is signed in but out of quota, whose quota
 cannot be read, or whose facts expired is **held**, with the reason. A held vendor still counts for every independence
 rule: it is waited for, never worked around (as the native queue's vendor policy holds, docs/units/native-queue-vendor-policy.md).
+The one exception is the review room's tutor: a model held only because its facts expired (`stale`) counts as usable there,
+since Studio verifies it again before the paid run (docs/units/review-room.md, "The tutor").
 
 - **Verification by Studio.** Before a Board start (`POST /api/wruns`) and before a review room run, every role (or the
   tutor's member) that is signed in but not verified yet, or whose facts went stale, is verified by Studio itself

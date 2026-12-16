@@ -28,6 +28,7 @@ import { localUnrestricted } from "../local-execution";
 import type { Engine, AgentPick } from "../runtime/engine";
 import type { SCard } from "../runtime/cards";
 import { PROVIDERS as CREW_PROVIDERS } from "./crew";
+import { mainModels } from "./model-shortlist";
 import { bestOf, defaultEffort, degradedWhy, levelAgainst, required, LEVEL_TEXT, type Level, type Usable } from "./independence";
 import { installExplainer } from "./review-explain";
 import { docRoomId, readDocument } from "./review-doc";
@@ -252,6 +253,11 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   const subjectRecord = (k: Key, s: { run: any; head: string; base: string }, room: Room | null): Subject & { head: string; base: string } =>
     k.kind === "pr" || k.kind === "dir" || k.kind === "doc" ? { ...(room?.subject ?? { kind: k.kind, room: k.id }), task: s.run?.id ?? null, head: s.head, base: s.base }
     : { kind: k.kind, room: k.id, task: s.run?.id ?? null, branch: s.run?.ctx.branch ?? null, url: s.run?.ctx.pr?.url ?? null, head: s.head, base: s.base };
+  /** what this machine has, as the tutor reads it (src/domain/independence.ts): a model held only because its provider facts
+   *  expired (stale) counts as usable. Its facts are old, not bad: before the paid run Studio verifies it again with one bounded
+   *  request (admit → engine.deps.ensurePick), and a verification that does not pass refuses the run with its reason and puts
+   *  the model in its backoff, so Automatic moves on to the next one. Out of quota or quota unreadable stays held. */
+  const usableNow = (): Usable[] | null => ((engine.deps.usableModels?.() ?? null) as Usable[] | null)?.map((u) => u.stale ? { ...u, runnable: true, held: undefined } : u) ?? null;
   type Tutor = { pick: AgentPick; level: Level; adaptive: boolean; outside: boolean; label: { en: string; zh: string }; warning?: { en: string; zh: string } | null;
     /** picked: the captain picked it (a room's, Studio's default, a regeneration); unlisted: not on this machine's model list */
     picked?: boolean; unlisted?: boolean };
@@ -267,8 +273,8 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
     const writers = run.def.nodes.filter((n: any) => (n.kind === "agent" || n.kind === "loop") && (n.mode === "build" || n.role === makerRole || n.args?.producer === "build"));
     const makers = [...writers.flatMap((n: any) => { try { return [engine.x(run, n, run.nodes[n.id]).pick()]; } catch { return []; } }),
       ...run.steps.filter((s: any) => writers.some((n: any) => n.id === s.node) && s.provider).map((s: any) => ({ provider: s.provider, model: s.model }))] as AgentPick[];
-    // what this machine has (src/domain/independence.ts): runnable now, or held (out of quota, quota unreadable, stale facts)
-    const usable = (engine.deps.usableModels?.() ?? null) as Usable[] | null;
+    // what this machine has (src/domain/independence.ts): runnable now (stale facts included: usableNow), or held (out of quota, quota unreadable)
+    const usable = usableNow();
     // a member left to the vendor's default model is that vendor's actual default, before anything is judged
     const resolve = (p: AgentPick): AgentPick => p.model || !usable ? p : { ...p, model: usable.find((u) => u.provider === p.provider && u.isDefault)?.model ?? null };
     const approved = resolve(approved0);
@@ -319,22 +325,26 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
    *  runs now and is verified (what Automatic chooses from). extra: picks the captain made that the list lacks (a model entered
    *  by hand), listed after it with why. */
   const tutorsOf = (run: any, current: { provider: string; model: string | null } | null, extra: { provider: string; model: string }[] = []) => {
-    const usable = (engine.deps.usableModels?.() ?? null) as Usable[] | null;
+    const usable = usableNow();
     const group = run && !isHostRun(run) && !isFreeHostRun(run) ? makersOf(run, usable) : [];
     const cur = (p: string, m: string | null) => !!current && current.provider === p && (current.model ?? null) === m;
     const listed = (usable ?? []).map((u) => { const backoff = !!engine.deps.verifyBackoff?.({ provider: u.provider, model: u.model } as AgentPick);
       return { provider: u.provider, model: u.model, effort: defaultEffort(u), verified: !!u.verified, listed: true, runnable: !!u.runnable && !!u.verified && !backoff,
         held: !u.runnable ? (u.held ?? "it cannot run now") : !u.verified ? "not verified on this machine yet" : backoff ? "its verification is being retried" : null,
+        // stale: its facts expired (said once for its provider on the page, never as a hold); isDefault: the vendor's default
+        ...(u.stale ? { stale: true } : {}), ...(u.isDefault ? { isDefault: true } : {}),
         level: group.length ? levelAgainst({ provider: u.provider, model: u.model }, group) : null, current: cur(u.provider, u.model) }; });
     const more = extra.filter((p, i) => !listed.some((u) => u.provider === p.provider && u.model === p.model) && extra.findIndex((q) => q.provider === p.provider && q.model === p.model) === i)
       .map((p) => ({ provider: p.provider, model: p.model, effort: null, verified: false, listed: false, runnable: false, held: UNLISTED,
         level: group.length ? levelAgainst({ provider: p.provider, model: p.model }, group) : null, current: cur(p.provider, p.model) }));
-    return [...listed, ...more];
+    // main: on the picker's short list (src/domain/model-shortlist.ts); every other id is under "Other model…"
+    const main = new Set(mainModels(listed));
+    return [...listed.map((u) => ({ ...u, main: main.has(`${u.provider}|${u.model}`) })), ...more.map((u) => ({ ...u, main: false }))];
   };
   /** what a pick that is not on this machine's model list is said to be (entered by hand) */
   const UNLISTED = "not reported on this machine (entered by hand): the vendor decides";
   /** the providers a tutor may be entered by hand for: the ones staffing runs (src/domain/crew.ts), and any this machine lists */
-  const tutorProviders = () => [...new Set<string>([...CREW_PROVIDERS, ...(((engine.deps.usableModels?.() ?? null) as Usable[] | null) ?? []).map((u) => u.provider)])];
+  const tutorProviders = () => [...new Set<string>([...CREW_PROVIDERS, ...(usableNow() ?? []).map((u) => u.provider)])];
   /** a tutor's {provider, model} as the captain sent it: any model of a provider Studio runs, the model a free id (no blank, no
    *  control character, not an option); nothing else is refused here. Whether it runs is the vendor's answer, on the turn. */
   const tutorArg = (want: any): { provider: string; model: string } => {
@@ -382,7 +392,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   /** a directory room's tutor when the captain picked none (Automatic): a model this machine runs now and has verified, the
    *  machine's default first. There is no change and no author: independence does not apply, and is not claimed. */
   const autoDirTutor = (kind: "dir" | "doc" = "dir"): Tutor => {
-    const usable = (engine.deps.usableModels?.() ?? null) as Usable[] | null, list = tutorsOf(null, null).filter((u) => u.runnable);
+    const usable = usableNow(), list = tutorsOf(null, null).filter((u) => u.runnable);
     const u = list.find((x) => usable?.some((y) => y.provider === x.provider && y.model === x.model && y.isDefault)) ?? list[0];
     const what = kind === "doc" ? { en: "document", zh: "文件" } : { en: "directory", zh: "目錄" };
     if (!u) throw refuse(`No model this machine runs now and has verified can be this ${what.en}'s tutor: sign in, or pick a tutor / 這台機器目前沒有已驗證、能用的模型可當這個${what.zh}的導師：請登入，或選一位導師`, "no_tutor");
