@@ -67,14 +67,17 @@ export class MissionStore {
     return out.sort((a, b) => rank(a.status) - rank(b.status) || (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
   }
 
-  create(a: { title: string; goal?: string; done?: string[]; emoji?: string }): Mission {
+  /** one write: a done item is text or {text, checked}; materials and PRs come already checked (src/mission-routes.ts) */
+  create(a: { title: string; goal?: string; done?: (string | { text: string; checked?: boolean })[]; emoji?: string;
+    materials?: { kind: string; ref: string; title: string }[]; prs?: string[] }): Mission {
     if (!cap(a.title, 120).trim()) throw new Error("title is required");
     mkdirSync(this.root, { recursive: true });
     const id = allocate(this.dir, "M", { width: 2, existing: () => readdirSync(this.root).map((n) => n.replace(/\.json$/, "")) });
     const now = new Date().toISOString();
     const m = validate({ schema: 1, id, title: a.title, goal: a.goal ?? "", status: "active", emoji: a.emoji ?? null,
-      done: (a.done ?? []).map((text, i) => ({ id: `d${i + 1}`, text, checked: false, evidence: null })),
-      materials: [], tasks: [], prs: [], asks: [], createdAt: now, updatedAt: now });
+      done: (a.done ?? []).map((x, i) => ({ id: `d${i + 1}`, text: typeof x === "string" ? x : x.text, checked: typeof x === "string" ? false : x.checked === true, evidence: null })),
+      materials: (a.materials ?? []).map((x, i) => ({ id: `m${i + 1}`, kind: x.kind as MaterialKind, title: x.title, ref: x.ref, source: "manual" as const, addedAt: now })),
+      tasks: [], prs: [...(a.prs ?? [])], asks: [], createdAt: now, updatedAt: now });
     this.save(m);
     return m;
   }

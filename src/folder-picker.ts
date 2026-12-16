@@ -6,7 +6,8 @@
 // unsupported and the page hides the button. `run` is injectable so tests never open a real dialog.
 import { spawn } from "node:child_process";
 
-export type PickRun = (cmd: string, args: string[], o: { timeoutMs: number; signal?: AbortSignal }) =>
+/** `maxOut`: how much of stdout and stderr is kept, in characters (64,000 unless set; a Mission's document reads up to 2 MB) */
+export type PickRun = (cmd: string, args: string[], o: { timeoutMs: number; signal?: AbortSignal; maxOut?: number }) =>
   Promise<{ code: number | null; stdout: string; stderr: string; timedOut?: boolean }>;
 export type PickResult = { path: string } | { cancelled: true };
 export type PickedPath = { path: string; folder: boolean };
@@ -42,11 +43,11 @@ const MAX_PICKED = 100;
 
 export const spawnRun: PickRun = (cmd, args, o) => new Promise((resolve) => {
   const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
-  let stdout = "", stderr = "", timedOut = false, done = false;
+  let stdout = "", stderr = "", timedOut = false, done = false; const max = o.maxOut ?? 64_000;
   // decoded as a stream, so a character split across two chunks stays whole
   child.stdout.setEncoding("utf8"); child.stderr.setEncoding("utf8");
-  child.stdout.on("data", (b) => { if (stdout.length < 64_000) stdout += b; });
-  child.stderr.on("data", (b) => { if (stderr.length < 64_000) stderr += b; });
+  child.stdout.on("data", (b) => { if (stdout.length < max) stdout += b; });
+  child.stderr.on("data", (b) => { if (stderr.length < max) stderr += b; });
   const kill = () => { try { child.kill("SIGTERM"); } catch {} };
   const timer = setTimeout(() => { timedOut = true; kill(); }, o.timeoutMs);
   o.signal?.addEventListener("abort", kill, { once: true });

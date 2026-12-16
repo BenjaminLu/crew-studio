@@ -1,6 +1,9 @@
 // The HTTP layer for Missions (src/missions.ts). Desktop reads need Studio's session; a phone cannot write.
 //   GET  /api/missions            summaries (with each Mission's PRs by stage) + how much work is unfiled
-//   POST /api/missions            create
+//   POST /api/missions            create, in one write: title, goal, done items (text or {text, checked}), materials and
+//                                 PRs; every part is checked first, so a refusal creates nothing
+//   POST /api/missions/intake     (desktop) read a document (GitHub issue or PR, a file, pasted text, a link) and answer a
+//                                 draft (src/mission-intake.ts); creates nothing
 //   GET  /api/missions/unfiled    the work that belongs to no active or paused Mission (PRs not live first)
 //   GET  /api/missions/<id>       one Mission with its tasks, PRs (stage, PR watch's row, missed services; the captain's
 //                                 first) and what waits on the captain
@@ -8,11 +11,12 @@
 //   POST /api/missions/<id>[/done|/link|/materials|/asks|/delete]
 //   POST /api/missions/pick-paths (desktop, macOS) a Finder dialog for files and folders, several at once
 //                                 (src/folder-picker.ts): answers {paths:[{path, folder}]} or {cancelled:true} and adds
-//                                 nothing; the page then sends them to /materials as addMany. A Mission's read carries
-//                                 pathPicker: whether the page offers the button.
+//                                 nothing; the page then sends them to /materials as addMany. The overview's read and a
+//                                 Mission's carry pathPicker: whether the page offers the button.
 // A linked task or PR that Studio no longer knows is kept and shown with found:false. There are no cost fields.
 import { hasSession } from "./csrf";
 import { FolderPickerError, type FolderPicker } from "./folder-picker";
+import { IntakeError, intake, type ReadDeps } from "./mission-intake";
 import { MissionStore, applyLive, byYouFirst, liveChanges, missionPending, missionSummary, notLive, prEntry, recordedLive, unfiled, type CardRef, type Mission, type MissionStatus, type PrRow } from "./missions";
 
 export type MissionDeps = { dataDir: string; session: string;
@@ -21,12 +25,36 @@ export type MissionDeps = { dataDir: string; session: string;
   prRows: () => (PrRow & { title: string; url: string; repo: string; number: number })[] | null;
   artifacts?: () => { id: string; title: string; url: string | null }[];
   /** shared with the Add local project form, so only one Finder dialog is ever open */
-  picker?: Pick<FolderPicker, "supported" | "pickMany"> };
+  picker?: Pick<FolderPicker, "supported" | "pickMany">;
+  /** reading a document for a new Mission: GitHub's fetch and Studio's token (absent: GitHub "not connected"), the
+   *  textutil runner, the platform; src/server.ts passes the real ones, tests stubs */
+  intake?: Omit<ReadDeps, "signal"> };
 
 class Bad extends Error {}
 const str = (v: unknown, what: string) => { if (typeof v !== "string" || !v.trim()) throw new Bad(`${what} is required`); return v; };
 const KINDS = ["link", "pr", "file", "folder", "artifact", "room"];
 const MAX_ADD = 100;
+/** one material as a write sends it: a known kind and a reference of that kind's shape */
+const material = (a: any) => { if (!a || typeof a !== "object") throw new Bad("each material is an object"); const kind = String(a.kind), ref = str(a.ref, "ref");
+  if (!KINDS.includes(kind)) throw new Bad("unknown material kind"); checkRef(kind, ref); return { kind, ref, title: a.title ? String(a.title) : ref }; };
+const list = (v: unknown, what: string) => { if (v === undefined) return []; if (!Array.isArray(v)) throw new Bad(`${what} is a list`); return v; };
+/** a create's body, every part checked before anything is written */
+function createArgs(b: any) {
+  const done = list(b.done, "done").map((x: any) => {
+    if (typeof x === "string") return { text: x, checked: false };
+    if (!x || typeof x !== "object" || typeof x.text !== "string") throw new Bad("each done item is text or {text, checked}");
+    if (x.checked !== undefined && typeof x.checked !== "boolean") throw new Bad("checked is true or false");
+    return { text: x.text, checked: x.checked === true };
+  }).filter((x: { text: string }) => x.text.trim());
+  if (done.length > 100) throw new Bad("too many done items (max 100)");
+  const mats = list(b.materials, "materials"); if (mats.length > MAX_ADD) throw new Bad(`at most ${MAX_ADD} materials at once`);
+  const materials: { kind: string; ref: string; title: string }[] = [];
+  for (const x of mats.map(material)) if (!materials.some((y) => y.kind === x.kind && y.ref === x.ref)) materials.push(x);
+  const prs: string[] = [];
+  for (const r of list(b.prs, "prs")) { const ref = str(r, "pr"); checkRef("pr", ref); if (ref.length > 200) throw new Bad("a PR reference is longer than 200 characters"); if (!prs.some((y) => y.toLowerCase() === ref.toLowerCase())) prs.push(ref); }
+  if (prs.length > 200) throw new Bad("too many prs (max 200)");
+  return { title: String(b.title ?? ""), goal: b.goal === undefined ? undefined : String(b.goal), done, materials, prs, emoji: b.emoji ? String(b.emoji) : undefined };
+}
 
 function checkRef(kind: string, ref: string) {
   if (kind === "link") { let u: URL; try { u = new URL(ref); } catch { throw new Bad("a link must be an http(s) URL"); } if (u.protocol !== "http:" && u.protocol !== "https:") throw new Bad("a link must be an http(s) URL"); }
@@ -93,8 +121,7 @@ export function createMissionRoutes(d: MissionDeps) {
       const ref = str(b.ref, "ref"), list = b.kind === "task" ? m.tasks : m.prs, at = list.findIndex((x) => key(x) === key(ref));
       if (b.on === true && at < 0) list.push(ref); else if (b.on === false && at >= 0) list.splice(at, 1); else if (typeof b.on !== "boolean") throw new Bad("on is true or false");
     } else if (sub === "materials") {
-      const one = (a: any) => { if (!a || typeof a !== "object") throw new Bad("each material is an object"); const kind = String(a.kind), ref = str(a.ref, "ref");
-        if (!KINDS.includes(kind)) throw new Bad("unknown material kind"); checkRef(kind, ref); return { kind, ref, title: a.title ? String(a.title) : ref }; };
+      const one = material;
       const push = (x: { kind: string; ref: string; title: string }) => {
         let n = m.materials.length + 1; while (m.materials.some((y) => y.id === `m${n}`)) n++;
         m.materials.push({ id: `m${n}`, kind: x.kind as any, title: x.title, ref: x.ref, source: "manual", addedAt: new Date().toISOString() });
@@ -138,6 +165,15 @@ export function createMissionRoutes(d: MissionDeps) {
       catch (e: any) { if (e instanceof FolderPickerError) return json({ error: e.message, tw: e.tw, code: e.code }, e.status);
         return json({ error: "The Finder dialog could not be opened. Paste the path instead.", tw: "無法開啟 Finder 選擇視窗，請直接貼上路徑。", code: "failed" }, 500); }
     }
+    if (id === "intake" && !sub) {
+      if (req.method !== "POST") return json({ error: "use POST" }, 405);
+      if (who.kind !== "desktop") return json({ error: "do this on the Mac", code: "desktopOnly" }, 403);
+      if (!hasSession(req, d.session)) return json({ error: "Studio session required" }, 401);
+      const b: any = await req.json().catch(() => null);
+      try { return json(await intake(b?.source, { ...d.intake, signal: req.signal })); }
+      catch (e: any) { if (e instanceof IntakeError) return json({ error: e.message, tw: e.tw, code: e.code }, e.status);
+        return json({ error: "Studio could not read that document.", tw: "Studio 讀不了這份文件。", code: "failed" }, 500); }
+    }
     if (!["", "done", "link", "materials", "asks", "delete"].includes(sub)) return null;
     const write = req.method === "POST";
     if (!write && req.method !== "GET") return null;
@@ -151,12 +187,13 @@ export function createMissionRoutes(d: MissionDeps) {
           const missions = store.list().map((m) => remember(m, rowOf));
           // prsOpen: PRs no active Mission follows that are not in production yet
           return json({ missions: missions.map((m) => missionSummary(m, cards, runs, rowOf)),
-            unfiled: { tasks: u.tasks.length, prs: u.prs.length, cards: u.cards.length, prsOpen: u.prs.filter((p) => notLive(p.stage)).length } });
+            unfiled: { tasks: u.tasks.length, prs: u.prs.length, cards: u.cards.length, prsOpen: u.prs.filter((p) => notLive(p.stage)).length },
+            pathPicker: !!d.picker?.supported && who.kind === "desktop" });
         }
         const b: any = await req.json().catch(() => null);
         if (!b || typeof b !== "object") throw new Bad("send a JSON object");
-        const done = Array.isArray(b.done) ? b.done.filter((x: unknown) => typeof x === "string" && x.trim()) : [];
-        try { return json(store.create({ title: String(b.title ?? ""), goal: b.goal === undefined ? undefined : String(b.goal), done, emoji: b.emoji ? String(b.emoji) : undefined }), 201); }
+        const args = createArgs(b);
+        try { return json(store.create(args), 201); }
         catch (e: any) { throw new Bad(e.message); }
       }
       if (id === "unfiled" && !write && !sub) return json(unfiledNow());

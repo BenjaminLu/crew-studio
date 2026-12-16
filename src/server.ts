@@ -49,7 +49,7 @@ import { homedir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { Board } from "./board";
 import { FmState, type Card, type Ev } from "./fm";
-import { GitHub, MERGED_KEPT } from "./github";
+import { GitHub, MERGED_KEPT, findToken } from "./github";
 import { Store } from "./store";
 import { TOOLS, toolByName, type ToolCtx } from "./tools";
 import { manualFor } from "./manual";
@@ -668,7 +668,9 @@ const SESSION = sessionToken(DATA);
 const folderPicker = createFolderPicker();
 const projectOverview = createProjectOverview({ dataDir: DATA, projects: new Projects(DATA), engine: runtime.engine, session: SESSION, worktrees, artifacts: m3.store, protectedRoots: PROTECTED, prepareLocalProject: runtime.prepareLocalProject, folderPicker });
 // Missions: a goal the captain drives and the Tasks and PRs that serve it (src/mission-routes.ts)
+// a new Mission's document: GitHub read with Studio's token (env, settings or gh), textutil through the picker's runner
 const missionRoutes = createMissionRoutes({ dataDir: DATA, session: SESSION, picker: folderPicker,
+  intake: { fetch: (u, i) => fetch(u, i), token: () => findToken(DATA).token },
   runs: () => runtime.engine.list().map((r) => ({ id: r.id, title: r.title, status: r.status, workflow: r.workflow })),
   openCards: () => runtime.engine.cards.list({ open: true }).map((c) => ({ id: c.id, run: c.run, kind: c.kind, title: c.title })),
   prRows: () => { try { const v: any = prWatch.view(); if (v.enabled === false) return null;
