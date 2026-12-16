@@ -175,6 +175,10 @@ try {
   const liveOnM1 = (await list()).terminals.filter((t) => t.mission === "M-01" && t.running).map((t) => t.id);
   ok(sec.length === liveOnM1.length && sec.every((r) => r.mark && r.label && r.folder && liveOnM1.includes(r.id)) && !sec.some((r) => r.id === gone || r.id === s1 || r.id === older),
     "its running terminals only: each a state mark, its label and folder", JSON.stringify({ sec, liveOnM1 }));
+  // the rule changed with the dock (docs/units/missions.md, UI): an ended terminal leaves the Mission page (a lead excepted:
+  // the latest stays) and stays on the Terminals page, in its Mission's group or the Ended fold
+  ok(sec.length === 3 && !sec.some((r) => r.id === gone) && (await list()).terminals.some((t) => t.id === gone && !t.running && t.mission === "M-01"),
+    "an ended terminal of the Mission (exit 3) is not on the Mission page any more: it stays listed for the Terminals page", JSON.stringify(sec.map((r) => r.id)));
   ok(sec[0].id === started?.id, "the latest first", JSON.stringify(sec.map((r) => r.id)));
   await shot(p, "mission-page-1440.png");
   await p.locator(`[data-dock-open="${a1}"]`).click();

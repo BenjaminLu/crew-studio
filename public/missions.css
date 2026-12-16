@@ -358,3 +358,6 @@ button.ms-meta-lead:focus-visible{outline:2px solid var(--brand);outline-offset:
 .ms-chain-c.run{color:var(--text);font-weight:600;border-color:var(--run)}
 /* a plan row's name keeps room: its actions wrap under it before the name is cut short */
 .ms-plan .ms-pr > .ms-row-main{flex:1 1 160px;min-width:140px}
+.ms-unsb{font-size:12px;color:var(--text-3)}
+.ms-lead-note{margin:-4px 0 6px;text-align:right}
+.toast .ms-unsb{color:inherit;opacity:1;font-size:11.5px}

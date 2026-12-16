@@ -112,12 +112,14 @@ try {
   await shot(p, "mission-before-1440-light.png");
 
   // ---------- 開工 ----------
+  ok(await p.locator("[data-lead-unsandboxed]").innerText() === "不在沙箱內：以你的使用者完整權限執行", "beside 開工 one quiet line says the lead is not sandboxed");
   await p.locator('[data-mission-start-lead="plan"]').click();
-  const toastT = await until(async () => { const t = await p.locator(".toast").allInnerTexts(); return t.find((x) => /開工/.test(x)); });
+  const toastT = await until(async () => { const t = await p.locator("[data-lead-toast-main]").allInnerTexts(); return t.find((x) => /開工/.test(x)); });
   ok(toastT === "用預設 crew 開工：Claude Code · Opus（可在設定改）", "開工 says it in one toast, with no dialog", JSON.stringify([toastT, dialogs]));
+  ok(await p.locator("[data-lead-toast-unsandboxed]").first().innerText() === "不在沙箱內：以你的使用者完整權限執行", "and the toast says the lead is not sandboxed");
   ok(dialogs.length === 0 && await p.locator(".modal, [role=dialog][aria-modal=true]").count() === 0, "no confirmation of any kind");
   const ls = await until(async () => { const l = await leads(p); return l.length === 1 && l; });
-  ok(ls && ls[0].kind === "claude" && ls[0].cwd === notes && /^claude --model opus/.test(ls[0].command), "exactly one lead terminal: Claude Code on Opus, in the Mission's first folder, under the Mission", JSON.stringify(ls));
+  ok(ls && ls[0].kind === "claude" && ls[0].cwd === notes && /^claude --permission-mode default --model opus/.test(ls[0].command), "exactly one lead terminal: Claude Code on Opus, in the Mission's first folder, under the Mission", JSON.stringify(ls));
   const leadId = ls?.[0]?.id;
   const first = await until(() => p.evaluate(() => document.querySelector("[data-dock-pane]")?.dataset.dockPane));
   ok(first === leadId, "the lead is the dock's first pane", `${first} vs ${leadId}`);
@@ -185,7 +187,7 @@ try {
   await until(async () => (await list(p)).terminals.find((t) => t.id === leadId)?.running === false, 8000);
   await p.goto(`${base}/?window=studio#/mission/M-01`); await seen(p.locator('[data-mission-start-lead="plan"]'), 15000); await p.waitForTimeout(400);
   await p.locator('[data-mission-start-lead="plan"]').click();
-  const sonnet = await until(async () => { const t = await p.locator(".toast").allInnerTexts(); return t.find((x) => /Sonnet/.test(x)); });
+  const sonnet = await until(async () => { const t = await p.locator("[data-lead-toast-main]").allInnerTexts(); return t.find((x) => /Sonnet/.test(x)); });
   ok(sonnet === "用預設 crew 開工：Claude Code · Sonnet（可在設定改）" && (await until(async () => (await leads(p)).find((t) => t.running && /--model sonnet/.test(t.command)))), "the model chosen in Settings is the one 開工 starts", JSON.stringify(sonnet));
 
   // ---------- a Mission with no folder ----------
@@ -206,6 +208,12 @@ try {
   ok(await seen(p.locator('.wt-pane.ro [data-sb-takeover="R-7"]')) && await p.locator('.wt-pane.ro textarea').count() === 0, "opened there, it is the same read-only pane with 在 Terminal 接手");
   await shot(p, "terminals-1440-light.png");
   ok(!COST.test(await p.locator(".wt-sl").innerText()), "no cost words on the Terminals page", (await p.locator(".wt-sl").innerText()).match(COST)?.[0]);
+  // a done Mission's lead runs on: its group says Done; a lead is never offered File under
+  await p.evaluate(() => fetch("/api/missions/M-01", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: "done" }) }));
+  await p.goto(`${base}/?window=studio#/terminals`); await seen(p.locator('[data-sl-mission-done="M-01"]'), 15000);
+  ok(await p.locator('[data-sl-mission-done="M-01"]').count() === 1 && (await leads(p)).some((t) => t.running), "a Mission marked done: its lead runs on, and its group says Done");
+  await p.evaluate(() => fetch("/api/missions/M-01", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: "active" }) }));
+  ok(await p.evaluate(() => [...document.querySelectorAll("[data-sl-assign]")].every((b) => !b.closest("[data-sl-row]")?.querySelector(".wt-st")?.textContent?.includes("主 agent"))), "no File under on a lead's row");
   await ctx.close();
 
   // ---------- widths, themes, a phone ----------

@@ -482,6 +482,7 @@ function runningSec(d, id) {
     h("div", { class: "sec-head" }, h("h2", { id: "msRun" }, T("PR plan", "PR 計畫")),
       d.prs.length ? h("span", { class: "faint ms-plan-n" }, T(`${d.prs.length} · ${repos.size} repo${repos.size === 1 ? "" : "s"} · ${live} live`, `${d.prs.length} 個 · ${repos.size} 個 repo · ${live} 已上線`)) : null,
       h("span", { class: "x-grow" }), leadButton(d.mission, id)),
+    leadButton(d.mission, id) && !liveLead(id) ? h("p", { class: "ms-unsb ms-lead-note", "data-lead-unsandboxed": "1" }, unsandboxed()) : null,
     leadErr(id), startPanel(d, id),
     h("div", { class: "card ms-list" }, empty ? h("div", { class: "ms-empty-row" }, T("No Tasks or PRs yet. Add one below, or file it from Unfiled.", "還沒有任務或 PR。在下面加，或從未歸檔加入。")) : null,
       d.prs.map(prRow), d.tasks.map(taskRow), h("div", { class: "ms-foot" }, link, h("div", { class: "ms-plan-acts" }, startButton(d, id), h("a", { class: "btn ghost sm", href: "#/unfiled" }, T("From Unfiled", "從未歸檔加入"))), errBox(id, "running"))));
@@ -717,6 +718,8 @@ async function pickPaths(id) {
 // the model Settings names, Opus by default), a toast says so. A Mission with a live lead focuses it instead. The lead's
 // terminal is the dock's first pane: the real xterm, typed into, answered and stopped as on the Terminals page.
 const LEAD_KEY = "crew.lead.model";
+/** the lead is a terminal: not sandboxed, as the launcher says of every terminal (docs/units/web-terminal.md) */
+const unsandboxed = () => T("Not sandboxed: runs with your user's full permissions", "不在沙箱內：以你的使用者完整權限執行");
 const leadModel = () => store.get(LEAD_KEY, "opus") || "opus";
 const termsOf = (id) => (window.crewTerminals?.list || []).filter((t) => t.mission === id);
 const liveLead = (id) => termsOf(id).find((t) => t.role === "lead" && t.running) || null;
@@ -726,7 +729,9 @@ async function startLead(id) {
   try {
     const r = await fetch("/api/terminals/lead", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mission: id, model: leadModel(), cols: 120, rows: 32 }) });
     const j = await r.json().catch(() => ({})); if (!r.ok || j.error) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { code: j.code });
-    toast(j.existing ? T("The lead agent is already running: here it is.", "主 agent 已經在跑：在這裡。") : T(`Started on the default crew: Claude Code · ${j.label} (change it in Settings)`, `用預設 crew 開工：Claude Code · ${j.label}（可在設定改）`));
+    toast(j.existing ? T("The lead agent is already running: here it is.", "主 agent 已經在跑：在這裡。")
+      : h("span", { "data-lead-toast": "1" }, h("span", { "data-lead-toast-main": "1" }, T(`Started on the default crew: Claude Code · ${j.label} (change it in Settings)`, `用預設 crew 開工：Claude Code · ${j.label}（可在設定改）`)),
+        h("br"), h("span", { class: "ms-unsb", "data-lead-toast-unsandboxed": "1" }, unsandboxed())));
     MS.leading = null; await TM?.load?.(); TM?.dockFocus?.(j.terminal.id);
   } catch (e) {
     MS.errs.set(`${id}:lead`, e.code === "noFolder" ? T("This Mission knows no folder on this Mac yet: add a folder (or a pull request of a repository you have here) to its materials, then start.", "這個任務目標在這台 Mac 上還沒有資料夾：先在「資料」加一個資料夾（或一個本機有 checkout 的 repo 的 PR），再開工。")

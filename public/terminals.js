@@ -11,7 +11,7 @@ const TM = { refused: new Map(), list: null, presets: [], missions: [], canWrite
   // the launcher's Mission and folder: the Mission the captain came from (?mission=), else the last one used
   mission: store.get("crew.term.mission", ""), cwd: store.get("crew.term.cwd", ""), pathPicker: false, picking: false, assign: null, tab: store.get("crew.chat.tab", "chat") };
 window.crewTerminals = TM;
-const getJ = async (u) => { const r = await fetch(u); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j; };
+const getJ = async (u) => { const r = await fetch(u); const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { code: j.code, body: j }); return j; };
 const sendJ = (method) => async (u, b) => { const r = await fetch(u, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(b ?? {}) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j; };
 const postJ = sendJ("POST"), patchJ = sendJ("PATCH");
 const STATE = { working: ["run", () => T("Working", "執行中")], waiting: ["human", () => T("Waiting for you", "等你")], done: ["ok", () => T("Done", "完成")], exited: ["bad", () => T("Exited", "已結束")] };
@@ -347,7 +347,9 @@ async function termOp(id, op) {
   try { const j = await postJ(`/api/terminals/${id}/${op}`, {}); if (op === "restart") { closePane(id); const w = where(id); if (w) { w.pn.term = j.terminal.id; saveLay(); } await load(); location.hash = `#/terminals/${encodeURIComponent(j.terminal.id)}`; return; }
     if (op === "review") { toast(T(`Sent for review as ${j.terminal.review.run}`, `已送審：${j.terminal.review.run}`)); await load(); location.hash = `#/run/${j.terminal.review.run}`; return; }
     if (op === "dismiss") { closePane(id); TM.list = (TM.list || []).filter((t) => t.id !== id); location.hash = "#/terminals"; } await load(); }
-  catch (e) { const msg = String(e.message || e); toast(msg); if (op === "review") { TM.refused.set(id, msg); redraw(); } }
+  catch (e) { const msg = String(e.message || e); toast(msg); if (op === "review") { TM.refused.set(id, msg); redraw(); }
+    // Restart of an ended lead while another lead of its Mission runs: refused, and the running one is shown instead
+    if (op === "restart" && e.code === "leadLive" && e.body?.live && (TM.list || []).some((t) => t.id === e.body.live)) { await load(); choose(e.body.live); } }
 }
 
 // ---------- tabs and panes (docs/units/web-terminal.md, "Tabs, panes and keys") ----------
@@ -598,7 +600,7 @@ function sessionBody(ft) {
   // a row is a block, not a link: its link is the top line (the keyboard's stop; Enter opens), and the line under it holds the
   // folder and branch (an Unfiled row's "File under a Mission…" too), the one under that the pull request's own link, so no
   // link sits in another; a click anywhere on the row but those opens
-  const row = (t, withMission) => { const b = branchOf(t), pr = prOf(t, gitOf(t)?.branch), fld = folderName(t), unf = !missionOf(t) && TM.canWrite;
+  const row = (t, withMission) => { const b = branchOf(t), pr = prOf(t, gitOf(t)?.branch), fld = folderName(t), unf = !missionOf(t) && TM.canWrite && t.role !== "lead";
     return h("div", { class: `wt-srow${unf ? " unf" : ""}${ft?.id === t.id ? " cur" : ""}${tabNo.has(t.id) ? "" : " off"}${t.running ? "" : " ended"}${asking(t) ? " asks" : ""}`, "data-sl-row": t.id,
       onclick: (e) => { if (e.target.closest?.(".wt-prchip, .wt-assign, .wt-assign-pop")) return; openRow(t)(e); } },
       h("a", { class: "wt-slink", href: `#/terminals/${encodeURIComponent(t.id)}`, "data-term-row": t.id, "aria-current": ft?.id === t.id ? "true" : null,
@@ -638,7 +640,7 @@ function sessionBody(ft) {
   const mids = TM.missions.filter((m) => groups.has(m.id) || sbOf.has(m.id));
   const mgroups = mids.map((m) => { const ts = (groups.get(m.id) || []).sort(recent), leads = ts.filter((t) => t.role === "lead"), rest = ts.filter((t) => t.role !== "lead"), sbs = sbOf.get(m.id) || [];
     return h("div", { class: "wt-mgrp", "data-sl-mission": m.id },
-      h("div", { class: "wt-mh" }, missionMark(m), h("span", { class: "wt-mt", title: m.title }, m.title), h("span", { class: "faint wt-mn" }, `· ${ts.length + sbs.length}`),
+      h("div", { class: "wt-mh" }, missionMark(m), h("span", { class: "wt-mt", title: m.title }, m.title), m.status === "done" ? h("span", { class: "badge ok wt-mdone", "data-sl-mission-done": m.id, title: T("This Mission is done: its terminals run on until you stop them", "這個任務目標已完成：它的 terminal 照常執行，直到你停掉") }, T("Done", "已完成")) : null, h("span", { class: "faint wt-mn" }, `· ${ts.length + sbs.length}`),
         h("a", { class: "wt-mgo", href: `#/mission/${encodeURIComponent(m.id)}`, "data-sl-mission-link": m.id, title: T(`Open the Mission: ${m.title}`, `打開任務目標：${m.title}`) }, T("Mission", "任務目標"), icon("chev", "ic xs"))),
       leads.map((t) => row(t)), sbs.map(sbRow), rest.length && (leads.length || sbs.length) ? h("div", { class: "wt-sother" }, T("Other terminals", "其他 terminal")) : null, rest.map((t) => row(t))); });
   const unf = unfiled.length ? h("div", { class: "wt-unf", "data-sl-unfiled": String(unfiled.length) },
@@ -719,7 +721,7 @@ function missionChip(t) {
   const m = missionOf(t);
   if (!m) return h("span", { class: "wt-pm none", "data-pane-mission": "" }, T("Unfiled", "未歸檔"));
   return h("a", { class: "wt-pm", href: `#/mission/${encodeURIComponent(m.id)}`, "data-pane-mission": m.id, title: T(`Mission: ${m.title}`, `任務目標：${m.title}`),
-    onclick: (e) => e.stopPropagation(), onmousedown: (e) => e.stopPropagation() }, missionMark(m), h("span", {}, m.title));
+    onclick: (e) => e.stopPropagation(), onmousedown: (e) => e.stopPropagation() }, missionMark(m), h("span", {}, m.title), m.status === "done" ? h("span", { class: "wt-pm-done" }, T(" · done", " · 已完成")) : null);
 }
 // the status bar: how many terminals are in each state, and the key table
 function statusBar() {
@@ -1106,8 +1108,8 @@ TM.dockEl = (mid, o = {}) => {
   if (!ts.length) return h("section", { class: "ms-sec ms-dock", "data-sec": "terminals", "data-mission-dock": mid, "aria-labelledby": "msTerm" }, head,
     h("div", { class: "ms-dock-empty", "data-mission-term-none": "1" }, o.canStart && TM.canWrite && o.start
       ? h("div", {}, h("div", { class: "ms-dock-ill", "aria-hidden": "true" }, h("i"), h("i"), h("i")), h("b", {}, T("Once you start, the lead agent's terminal is here", "開工後，主 agent 的 terminal 在這裡")),
-        h("p", { class: "faint" }, T("One terminal carries the whole Mission: it reads the brief, works in each repository and dispatches its own subagents, which you see in its output. A PR handed to a workflow runs in its sandbox, as a read-only pane here.",
-          "一個 terminal 帶整個任務目標：讀 brief、在各個 repo 動手、自己派 subagent（在它的輸出裡看得到）。交給 workflow 的 PR 在沙盒跑，這裡會多一個唯讀窗格。")),
+        h("p", { class: "faint" }, T("One terminal carries the whole Mission: it reads the brief, works in each repository and dispatches its own subagents, which you see in its output. Like every terminal it is not sandboxed: it runs with your user's full permissions. A PR handed to a workflow runs in that workflow's own sandbox instead, shown here as a read-only pane.",
+          "一個 terminal 帶整個任務目標：讀 brief、在各個 repo 動手、自己派 subagent（在它的輸出裡看得到）。它跟所有 terminal 一樣不在沙箱內：以你的使用者完整權限執行。交給 workflow 的 PR 則在那個 workflow 自己的沙盒裡跑，這裡會多一個唯讀窗格。")),
         h("button", { type: "button", class: "btn primary", "data-mission-start-lead": "dock", onclick: o.start }, icon("play", "ic sm"), T("Start", "開工")))
       : h("p", { class: "faint" }, T("No terminal on this Mission now.", "這個任務目標現在沒有終端機。"))));
   const pane = (t, span) => h("div", { class: `wt-pane ms-dpane${t.id === focus ? " focus" : ""}${t.sandbox ? " ro" : ""}`, "data-dock-pane": t.id, style: span > 1 ? `grid-column:span ${span}` : null,
