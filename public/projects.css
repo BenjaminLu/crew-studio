@@ -18,7 +18,7 @@
 .pj-side-msg.bad{color:var(--bad)}
 .pj-side-skel{height:36px;margin:2px 10px}
 .sdot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--text-3)}
-.sdot.run{background:var(--accent)}.sdot.human{background:var(--human)}.sdot.bad{background:var(--bad)}.sdot.warn{background:var(--warn)}.sdot.ok{background:var(--ok)}
+.sdot.run{background:var(--run)}.sdot.human{background:var(--human)}.sdot.bad{background:var(--bad)}.sdot.warn{background:var(--warn)}.sdot.ok{background:var(--ok)}
 .pmark.p2{background:var(--a2);color:var(--a2t)}.pmark.p3{background:var(--a3);color:var(--a3t)}.pmark.p6{background:var(--a6);color:var(--a6t)}
 /* collapsed sidebar: marks only */
 @media (min-width: 761px){

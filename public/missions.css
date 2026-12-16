@@ -37,7 +37,7 @@ a.ms-unfiled:hover{box-shadow:inset 0 0 0 1px var(--warn)}
 .ms-card{position:relative;display:grid;gap:12px;align-content:start;padding:18px 16px 14px;border-radius:14px;background:var(--surface);border:1px solid var(--border);text-decoration:none;color:var(--text);overflow:hidden;transition:transform .16s,box-shadow .16s;min-width:0}
 .ms-card::before{content:"";position:absolute;inset:0 0 auto 0;height:4px;background:var(--ct,var(--border-strong))}
 a.ms-card:hover{transform:translateY(-2px);box-shadow:var(--shadow-2)}
-a.ms-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+a.ms-card:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 .ms-card.paused{opacity:.75}
 .ms-top{display:flex;gap:12px;align-items:flex-start;min-width:0}
 .ms-tt{flex:1;min-width:0}
@@ -101,7 +101,7 @@ a.ms-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .ms-goal-in{font-size:14px;color:var(--text-2)}
 .ms-goal-in::placeholder{color:var(--text-3)}
 .ms-title-in:hover,.ms-goal-in:hover{background:color-mix(in srgb,var(--surface) 70%,transparent)}
-.ms-title-in:focus,.ms-goal-in:focus{background:var(--surface);box-shadow:0 0 0 2px var(--accent)}
+.ms-title-in:focus,.ms-goal-in:focus{background:var(--surface);box-shadow:0 0 0 2px var(--brand)}
 .ms-status{width:auto;flex:none;background:var(--surface)}
 .ms-conds{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .ms-conds-h{font-size:12px;color:var(--text-2);margin-right:2px}
@@ -112,16 +112,16 @@ a.ms-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .ms-box .ic{width:9px;height:9px;stroke-width:3.5;color:var(--on-ok)}
 .chip.ms-cond.on{background:var(--ok-soft);border-color:transparent;color:var(--ok)}
 .chip.ms-cond.on .ms-box{background:var(--ok);border-color:var(--ok)}
-.chip.ms-cond:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.chip.ms-cond:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 /* a done item and the × that removes it (a typo is corrected by removing and adding again) */
 .ms-cond-w{display:inline-flex;align-items:center;gap:0;max-width:100%;min-width:0}
 .ms-cond-x{all:unset;box-sizing:border-box;cursor:pointer;display:grid;place-items:center;width:22px;height:22px;margin-left:-2px;border-radius:50%;color:var(--text-3);opacity:.6;flex:none}
 .ms-cond-x .ic{width:12px;height:12px}
 .ms-cond-x:hover,.ms-cond-x:focus-visible{opacity:1;color:var(--text);background:var(--surface-3)}
-.ms-cond-x:focus-visible{outline:2px solid var(--accent)}
+.ms-cond-x:focus-visible{outline:2px solid var(--brand)}
 .ms-ro{font-size:12px;color:var(--text-2)}
 .ms-cond-add input{border:1px dashed var(--border-strong);border-radius:99px;padding:3px 10px;font:12px var(--f-sans);min-height:28px;background:color-mix(in srgb,var(--surface) 70%,transparent);color:var(--text);width:150px}
-.ms-cond-add input:focus{outline:none;border-style:solid;border-color:var(--accent);background:var(--surface)}
+.ms-cond-add input:focus{outline:none;border-style:solid;border-color:var(--brand);background:var(--surface)}
 
 .ms-sec{min-width:0}
 .ms-sec .sec-head h2{margin:0;font-size:16px}
@@ -130,7 +130,7 @@ a.ms-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .ms-pend.open{border-color:var(--border-strong);box-shadow:var(--shadow-2);border-left:3px solid var(--human)}
 .ms-pend-h{display:flex;gap:10px;align-items:center;padding:8px 12px 8px 4px;min-width:0}
 .ms-plain{all:unset;box-sizing:border-box;cursor:pointer;flex:1;min-width:0;display:flex;gap:10px;align-items:center;padding:4px 8px;border-radius:8px}
-.ms-plain:focus-visible{outline:2px solid var(--accent)}
+.ms-plain:focus-visible{outline:2px solid var(--brand)}
 .ms-pend-t{flex:1;min-width:0;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ms-pend.open .ms-pend-t{white-space:normal;font-size:15px;font-weight:600;overflow-wrap:anywhere}
 .ms-pend-b{padding:0 14px 12px 16px;font-size:13px;overflow-wrap:anywhere}
@@ -187,7 +187,7 @@ a.ms-missed:hover{box-shadow:inset 0 0 0 1px var(--warn)}
 .ms-finish-l a{color:inherit}
 .ms-finish-a{display:flex;gap:8px;flex-wrap:wrap}
 .ms-delete{background:var(--bad-soft)}.ms-delete .ms-finish-t .ic{color:var(--bad)}
-.ms-delete .btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.ms-delete .btn.danger{background:var(--bad);border-color:var(--bad);color:var(--on-bad)}
 .ms-del{flex:none;color:var(--muted)}.ms-del:hover{color:var(--bad)}
 .ms-empty-row{padding:12px 8px;font-size:13px;color:var(--text-2)}
 .ms-foot{display:grid;gap:8px;padding:10px 8px 8px}

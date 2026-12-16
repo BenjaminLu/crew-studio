@@ -14,7 +14,7 @@
 .tk-notes summary{cursor:pointer;font-size:13px}
 .tk-crew{display:grid;gap:10px}
 .tk-round{display:grid;gap:6px;padding:12px 14px}
-.tk-round.is-live{border-color:var(--accent)}
+.tk-round.is-live{border-color:var(--run)}
 .tk-name{font-weight:600;color:var(--text);text-decoration:none}
 .tk-act{font-size:13.5px;color:var(--text-2);overflow-wrap:anywhere}
 .tk-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;font-size:12.5px;color:var(--text-2)}
@@ -100,13 +100,13 @@
 .tk-host-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:34px}
 .tk-host-name{min-width:56px;font-size:14.5px}
 .tk-host-state{font-size:13px;color:var(--text-2);min-width:64px}
-.tk-host[data-host-running] .tk-host-state{color:var(--accent-text);font-weight:600}
+.tk-host[data-host-running] .tk-host-state{color:var(--run);font-weight:600}
 .tk-host-model{font-size:13px;min-width:0;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tk-host-model select{max-width:240px}
 .tk-host-line .actions{margin:0 0 0 auto;display:flex;gap:8px;flex-wrap:wrap}
 .tk-dot{width:8px;height:8px;border-radius:50%;background:var(--border);flex:none}
 .tk-dot.ok{background:var(--ok,#1a7f37)}
-.tk-dot.run{background:var(--accent-text)}
+.tk-dot.run{background:var(--run)}
 .tk-host .note,.tk-host [data-cursor-how]{margin:0}
 .tk-host-more>summary{cursor:pointer;font-size:12.5px;color:var(--text-2);width:max-content}
 .tk-host-more[open]{display:grid;gap:8px}
