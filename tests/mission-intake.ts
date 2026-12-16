@@ -124,7 +124,7 @@ type Fetched = { url: string; auth: string | null };
 let fetched: Fetched[] = [], answer: () => Promise<Response> = async () => new Response("{}"), token: string | null = "ghp_test", runs: { cmd: string; args: string[] }[] = [];
 let runAnswer: Awaited<ReturnType<PickRun>> = { code: 0, stdout: "Ledger plan\n\nKeep both ledgers for a week.\n", stderr: "" }, platform = "darwin";
 const run: PickRun = async (cmd, args) => { runs.push({ cmd, args }); return runAnswer; };
-const routes = (o: { picker?: boolean } = {}) => createMissionRoutes({ dataDir: data, session: SESSION, runs: () => [], openCards: () => [], prRows: () => [],
+const routes = (o: { picker?: boolean } = {}) => createMissionRoutes({ dataDir: data, session: SESSION, runs: () => [], openCards: () => [], prRows: () => [], rooms: () => null, skills: () => [], artifactDoc: () => null,
   ...(o.picker ? { picker: { supported: true, pickMany: async () => ({ cancelled: true as const }) } } : {}),
   intake: { fetch: async (url, init) => { fetched.push({ url, auth: new Headers(init.headers).get("authorization") }); return answer(); }, token: () => token, run, get platform() { return platform; }, home: data } as any });
 let R = routes();
@@ -159,7 +159,7 @@ a = await read({ kind: "github", ref: "acme/api#12" }); ok(a.status === 502, "an
 token = null; fetched = [];
 a = await read({ kind: "github", ref: "acme/api#12" }); ok(a.status === 503 && a.j.code === "notConnected" && fetched.length === 0 && a.j.tw, "no token: GitHub not connected, nothing fetched", J(a.j));
 token = "ghp_test";
-{ const bare = createMissionRoutes({ dataDir: data, session: SESSION, runs: () => [], openCards: () => [], prRows: () => [] });
+{ const bare = createMissionRoutes({ dataDir: data, session: SESSION, runs: () => [], openCards: () => [], prRows: () => [], rooms: () => null, skills: () => [], artifactDoc: () => null });
   const req = new Request("http://127.0.0.1/api/missions/intake", { method: "POST", headers: { "content-type": "application/json", "x-crew-session": SESSION }, body: J({ source: { kind: "github", ref: "acme/api#1" } }) });
   const res = await bare.handle(req, new URL(req.url), { kind: "desktop" }, true);
   ok(res?.status === 503, "routes made without a fetch never reach the network: not connected"); }

@@ -7,7 +7,8 @@ import {lanUntrusted,baseProblem,pinBase,commitPatch as lanCommitPatch} from '..
 import {taintRefusal} from '../lan/taint';
 import {installOwnClaudeGrants,ownClaudePlan} from '../providers/own-workflow-claude-refresh';
 import {installHelloWeb} from "../domain/hello-web";
-import { DOC_MAX_BYTES } from "../domain/review-doc";
+import { readDocumentBody } from "../domain/review-doc";
+import { CLAUDE_MAX_IMAGE_BYTES, readCapped } from "../attachments";
 import { refusesRulesPatch } from "../operating-rules";
 import { taskTitle } from "../task-title";
 import { taskRow } from "./task-row";
@@ -99,7 +100,8 @@ export type RuntimeDeps = {
   startupModel?:(provider:"claude"|"codex"|"cursor")=>string|null|undefined;
   generateImage?: (prompt: string, authorize: () => void, signal: AbortSignal, reference?:import("../providers/codex-image").CodexImageReference, rules?: import("../operating-rules").RulesSection, crew?: { model: string; effort: string | null; provider?: "cursor" }) => Promise<import("../providers/cursor-image").StudioImage>;
   /** fresh: read every model list again now (the Crew page's detection), not a reading the provider reuses */
-  staffingFacts?: (o?:{fresh?:boolean}) => Promise<StaffingFacts[]>;
+  /** within: at most this many ms for a vendor; one not read by then is a row with `unread` */
+  staffingFacts?: (o?:{fresh?:boolean;within?:number}) => Promise<StaffingFacts[]>;
   staffingAdmission?: StaffingAdmission;
   /** Studio's own bounded verification of one staffed model (a signed-in Claude pair, a Cursor key, a Codex probe): true when it
    *  ran and passed. Absent: a signed-in model that is not verified stays blocked with the reason. */
@@ -181,7 +183,9 @@ export function createRuntime(d: RuntimeDeps) {
   const staffing=new StaffingStore(d.dataDir);
   const staffingProject=(id:string)=>d.staffingProject?d.staffingProject(id):projects.staffingIdentity(id,d.protectedRoots??[]);
   let staffingCapabilities:StaffingFacts[]=[];
-  const staffingFacts=async(o?:{fresh?:boolean})=>{staffingCapabilities=await(d.staffingFacts??(async()=>[]))(o);return staffingCapabilities;};
+  const staffingFacts=async(o?:{fresh?:boolean;within?:number})=>{const read=await(d.staffingFacts??(async()=>[]))(o);
+   // a vendor not read this time keeps what was last read of it
+   staffingCapabilities=read.map(f=>f.unread?staffingCapabilities.find(c=>c.provider===f.provider)??f:f);return staffingCapabilities;};
   const roleReady=(role:{provider:string;model:string;effort:string|null})=>{const cap=staffingCapabilities.find(c=>c.provider===role.provider),model=cap?.models.find(m=>m.id===role.model);return !(!cap||cap.support!=='supported'||cap.auth!=='verified'||!staffingQuotaReady(role as any,cap,d.staffingAdmission)||cap.expires<=Date.now()||!model||role.effort!==null&&!model.efforts.includes(role.effort));};
   // ---------- adaptive staffing (docs/architecture.md, "Adaptive staffing") ----------
   // what this machine has, from the provider facts last read (null: none read yet, so no rule is relaxed); held models count
@@ -236,7 +240,13 @@ export function createRuntime(d: RuntimeDeps) {
    return{state:'ready',verified};}
   // the review room's tutor (and any adaptive pick): verified the same way before its paid round
   if(d.staffingFacts)engine.deps.ensurePick=async(pick:Role,o?:{signal?:AbortSignal;why?:string})=>{try{await staffingFacts();}catch{}const r=await autoVerify({tutor:pick},o);if(r.state==='blocked')throw new Error(`${r.reason.en} / ${r.reason.zh}`);return r;};
-  engine.deps.refreshUsable=async()=>{try{await staffingFacts();}catch{}return usableNow();};
+  // within: the caller goes on after about that long with the vendors that answered (a page waits for it)
+  engine.deps.refreshUsable=async(o?:{within?:number})=>{const read=staffingFacts(o?.within?{within:o.within}:undefined).catch(()=>{});
+   if(!o?.within)await read;else{let t:any;await Promise.race([read,new Promise(r=>{t=setTimeout(r,o.within!+1000);})]);clearTimeout(t);}return usableNow();};
+  /** Nothing has read this machine's models since Studio started: a room shown meanwhile has no tutor to name. wait: before an
+   *  offer, which needs one; else read behind the answer, and the room is told to read itself again. */
+  const firstFacts=async(room:string,wait:boolean)=>{if(!d.staffingFacts||staffingCapabilities.length)return;const read=engine.deps.refreshUsable({within:10_000});
+   if(wait)await read;else void read.then((u:unknown)=>{if(u)d.send("review-room",{card:room,run:null,turn:null});});};
   // each role's pick and each node override's effective pick (the definition the configuration names)
   const staffingCapability=(config:any)=>staffedCapability(config,engine.defs.get(config.workflow.id,config.workflow.version),roleReady);
   // the Studio-wide team (docs/design/crew-seats.md): a staffed workflow's project staffing is derived from it when it covers the
@@ -429,10 +439,10 @@ export function createRuntime(d: RuntimeDeps) {
         if(reader){while(true){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>cap){await reader.cancel();return json({error:'Package request exceeds 12 MiB'},413);}chunks.push(r.value);}}
         try{b=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return json({error:'Invalid package request JSON'},400);}
       }else if(p==='/api/review-room/open-doc'){
-        // a document's bytes come as base64 in the body: read up to what the largest document needs, never more
-        const cap=Math.ceil(DOC_MAX_BYTES()/3)*4+256*1024,reader=req.body?.getReader();let size=0;const chunks:Uint8Array[]=[];
-        if(reader){while(true){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>cap){await reader.cancel();return json({error:`The document is larger than ${DOC_MAX_BYTES()/1024**2} MB / 文件超過 ${DOC_MAX_BYTES()/1024**2} MB`,code:'too_large'},413);}chunks.push(r.value);}}
-        try{b=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return json({error:'Send the document as JSON: {name, base64} or {title, text}',code:'bad_request'},400);}
+        const r=await readDocumentBody(req);if('refused' in r)return json(r.refused,r.status);b=r.body;
+      }else if(/^\/api\/review-room\/[^/]+\/explain\/attach$/.test(p)){
+        const r=await readCapped(req,Math.ceil(CLAUDE_MAX_IMAGE_BYTES/3)*4+4096);if(!r.ok)return json({error:"A picture may be at most 3.75 MB / 圖片最大 3.75 MB",code:"attachmentTooLarge"},413);
+        try{b=JSON.parse(r.text);}catch{}
       }else{try { b = await req.json(); } catch {}}
     }
     const by = who.kind === "phone" ? "captain (phone)" : "captain";
@@ -873,10 +883,15 @@ export function createRuntime(d: RuntimeDeps) {
         if (!writing) return json(rr.explain.prompts());
         if (who.kind !== "desktop") return json({ error: "Only the captain on this Mac sets a skill's default instructions", code: "desktopOnly" }, 403);
         try { return json(rr.explain.setDefaultPrompt(b ?? {})); } catch (e: any) { return json({ error: String(e?.message ?? e), code: e?.code ?? null }, 400); } }
-      const xr = /^\/api\/review-room\/(SC-\d+|R-\d+|PR-[0-9a-f]{12}-[1-9]\d{0,8}|DIR-[0-9a-f]{12}-[0-9a-f]{12}|DOC-[0-9a-f]{12})\/explain(?:\/(offer|cap|select|generate|ask|stop|media|auto))?(?:\/(\d{1,6})\/(.{1,400}))?$/.exec(p);
+      const xr = /^\/api\/review-room\/(SC-\d+|R-\d+|PR-[0-9a-f]{12}-[1-9]\d{0,8}|DIR-[0-9a-f]{12}-[0-9a-f]{12}|DOC-[0-9a-f]{12})\/explain(?:\/(offer|cap|select|generate|ask|attach|stop|media|auto))?(?:\/(\d{1,6})\/(.{1,400}))?$/.exec(p);
+      // a question's picture as the chat shows it: the room's own file by its sha256 (POST …/explain/attach keeps one)
+      const pic = /^\/api\/review-room\/(SC-\d+|R-\d+|PR-[0-9a-f]{12}-[1-9]\d{0,8}|DIR-[0-9a-f]{12}-[0-9a-f]{12}|DOC-[0-9a-f]{12})\/explain\/attachment\/([0-9a-f]{64})$/.exec(p);
+      if (pic) { const rr = engine.reviewRoom; if (!rr) return json({ error: "The review room is not installed" }, 404); if (writing) return json({ error: "GET /api/review-room/<room>/explain/attachment/<sha256>" }, 405);
+        try { return rr.explain.attachment(pic[1], pic[2]); } catch (e: any) { return json({ error: String(e?.message ?? e), code: e?.code ?? null }, e?.code === "not_found" ? 404 : 400); } }
       if (xr) { const rr = engine.reviewRoom; if (!rr) return json({ error: "The review room is not installed" }, 404); const X = rr.explain, id = xr[1], op = xr[2] ?? "";
-        const fail = (e: any) => json({ error: String(e?.message ?? e), code: e?.code ?? null, ...(e?.offer ? { offer: e.offer } : {}) }, e?.code === "not_found" ? 404 : e?.code === "confirm_required" || e?.code === "busy" ? 409 : 400);
+        const fail = (e: any) => json({ error: String(e?.message ?? e), code: e?.code ?? null, ...(e?.offer ? { offer: e.offer } : {}), ...(e?.missing ? { missing: e.missing } : {}) }, e?.code === "not_found" ? 404 : e?.code === "confirm_required" || e?.code === "busy" ? 409 : 400);
         try {
+          if (op === "offer" && !xr[3] && (!writing || who.kind === "desktop")) await firstFacts(id, true);
           if (!writing) {
             if (op === "" && !xr[3]) return json(X.view(id));
             if (op === "offer" && !xr[3]) return json(X.offer(id, url.searchParams.get("skill"), url.searchParams.get("kind"), url.searchParams.get("v")));
@@ -884,16 +899,17 @@ export function createRuntime(d: RuntimeDeps) {
             if (op === "media" && xr[3]) return X.media(id, xr[3], decodeURIComponent(xr[4]), req.headers.get("range"));
             return json({ error: "not found" }, 404);
           }
-          if (req.method !== "POST" || xr[3] || !["select", "generate", "ask", "stop", "offer", "auto"].includes(op)) return json({ error: "POST /api/review-room/<room>/explain/(select|generate|ask|stop|offer|auto)" }, 405);
+          if (req.method !== "POST" || xr[3] || !["select", "generate", "ask", "attach", "stop", "offer", "auto"].includes(op)) return json({ error: "POST /api/review-room/<room>/explain/(select|generate|ask|attach|stop|offer|auto)" }, 405);
           if (who.kind !== "desktop") return json({ error: "Only the captain on this Mac runs the room's skill / 只有這台 Mac 上的船長能執行審查室的 skill", code: "desktopOnly" }, 403);
           // a generation's offer for the captain's instructions: only ever in a body (never a URL, so never in a log); the GET is the prefill's
           if (op === "offer") return json(X.offer(id, b?.skill ?? null, b?.kind ?? null, b?.v ?? null, typeof b?.prompt === "string" ? b.prompt : null));
           if (op === "select") return json(X.select(id, b?.skill ?? null));
+          if (op === "attach") return json(X.attach(id, b ?? {}));
           if (op === "stop") return json(X.stop(id));
           // the captain opened the room: the default skill's generation for this head starts by itself when it is due (retry: "Try again")
           if (op === "auto") return json(await X.auto(id, by, b?.retry === true));
           if (op === "generate") return json(await X.generate(id, { skill: b?.skill, confirm: b?.confirm, prompt: b?.prompt, skillDecision: b?.skillDecision }, by));
-          return json(await X.ask(id, { question: b?.question, version: b?.version, confirm: b?.confirm, consent: b?.consent, skillDecision: b?.skillDecision }, by));
+          return json(await X.ask(id, { question: b?.question, version: b?.version, confirm: b?.confirm, consent: b?.consent, skillDecision: b?.skillDecision, attachments: b?.attachments }, by));
         } catch (e: any) { return fail(e); } }
       // a room: its view (GET), Check for new commits, Save to Library, its tutor, archive (POST, the desktop captain), its record
       // as a file (GET export). A room's old whiteboard routes (turn, cite, image, check-answer, translate, images, reset, auto,
@@ -904,7 +920,7 @@ export function createRuntime(d: RuntimeDeps) {
         const fail = (e: any) => json({ error: String(e?.message ?? e), code: e?.code ?? null, ...(e?.offer ? { offer: e.offer } : {}) }, e?.code === "not_found" ? 404 : e?.code === "confirm_required" || e?.code === "busy" ? 409 : 400);
         // a room's whole record as kept (an old room's whiteboard turns and drawings included), as a file to keep: read only
         if (!writing && room[2] === "export") { if (who.kind !== "desktop") return json({ error: "The room's whole record downloads on this Mac only / 房間的完整紀錄只能在這台 Mac 上下載", code: "desktopOnly" }, 403); try { return new Response(JSON.stringify(rr.exportRoom(room[1]), null, 1), { headers: { "content-type": "application/json; charset=utf-8", "content-disposition": `attachment; filename="${room[1]}.json"`, "cache-control": "no-store", "x-content-type-options": "nosniff" } }); } catch (e: any) { return fail(e); } }
-        if (!writing) { if (room[2]) return json({ error: `POST /api/review-room/<room>/${room[2]}` }, 405); try { return json(rr.view(room[1], url.searchParams.get("open") === "1" && who.kind === "desktop")); } catch (e: any) { return fail(e); } }
+        if (!writing) { if (room[2]) return json({ error: `POST /api/review-room/<room>/${room[2]}` }, 405); void firstFacts(room[1], false); try { return json(rr.view(room[1], url.searchParams.get("open") === "1" && who.kind === "desktop")); } catch (e: any) { return fail(e); } }
         if (!room[2] || room[2] === "export" || req.method !== "POST") return json({ error: "POST /api/review-room/<room>/(check|save|archive|tutor)" }, 405);
         if (who.kind !== "desktop") return json({ error: "Only the captain on this Mac changes a review room / 只有這台 Mac 上的船長能改審查室", code: "desktopOnly" }, 403);
         // Check for new commits reads GitHub: at most once every few seconds per room, whatever the page sends

@@ -40,6 +40,7 @@ procedures; this is the index.
 | `doctor` | `doctor:claude` | `#/doctor` | A Doctor row: whether a tool, sign-in or setting Studio needs is there (ok, degraded, missing), its version and what fixes it. |
 | `settings` | `settings:studio` | `#/settings` | Studio's settings, the non-secret part: chat provider and models, which keys are present, screen sharing with Firstmate, phone driving. |
 | `peer` | `peer:lan-3f2a9c0d1e7b6a54` | `#/lan` | A Studio this one was introduced to on the LAN, or a paired phone, redacted: its petname, state and when it was last seen; never a key or an address. |
+| `mission` | `mission:M-01` | `#/mission/:id` | A Mission: a goal the captain drives, its done items, Tasks, pull requests, asks and materials, with what was asked in each material's review room and whether the captain got it. |
 
 ## Tools
 

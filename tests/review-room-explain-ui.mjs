@@ -8,11 +8,13 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 //        node tests/review-room-explain-ui.mjs
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { NOCOST, seen } from "./lib/no-cost.mjs";
 import { freePort, waitUp, withSession } from "./boot.mjs";
+import { pdf, png } from "./fixture/attachment-files.mjs";
 const here = dirname(fileURLToPath(import.meta.url)), root = join(here, "..");
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright").catch(() => {
   console.error("review-room-explain-ui: Playwright not found; set PLAYWRIGHT_MODULE to its index.mjs or install it"); process.exit(2); });
@@ -71,7 +73,7 @@ const ROOM = { card: { id: ID, run: "R-050", node: "review", title: { en: "Pull 
 const OFFER = { kind: "generate", skill: { id: "walkthrough", v: 1, name: "walkthrough" }, provider: "claude", model: "claude-opus-5", effort: null, independence: { level: "vendor", en: "Different vendor from the author.", zh: "和作者不同供應商。" }, paid: true, hash: "c0ffee0000000001", limitMin: 120,
   rounds: { en: "No round cap: the skill keeps going until it is satisfied, you stop it, or the safety limit passes.", zh: "不限輪數" }, materials: { en: ["the diff", "the commits", "reviews and comments"], zh: ["diff", "commit", "review 與留言"] }, expected: null,
   isolation: { en: "The output is shown in an isolated frame: it cannot read Studio or see any token, and cannot fetch or navigate out.", zh: "產出放在隔離框裡顯示" },
-  cost: { spent: 0.42, runs: 1, estimate: null }, billing: { en: "Billed to the claude account Studio runs claude with on this Mac (your own sign-in or key).", zh: "由這台 Mac 上 Studio 使用的 claude 帳號付費" },
+  cost: { spent: 0.42, runs: 1, estimate: null },
   scripts: { run: true, count: 3, interpreters: ["python3 3.12.4"], network: true, browser: false, credentials: ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"], keys: ["ANTHROPIC_API_KEY"], endpoints: ["ANTHROPIC_BASE_URL"], missing: ["ffmpeg"], approved: false,
     limits: { cpuS: 300, fileMB: 60, wallS: 600, calls: 60 },
     rows: { network: { en: "Through Studio's proxy, public hosts only (never this Mac or its network); every host is logged", zh: "經過 Studio 的代理，只能連公開主機" }, access: { en: "Writes only the output folder and its temp folder", zh: "只寫產出資料夾" },
@@ -217,6 +219,7 @@ try {
     const sv = await w.evaluate(() => { const b = document.querySelector("[data-explain-versions]"); return { btn: b.textContent, title: b.title, facts: Object.fromEntries([...document.querySelectorAll("[data-explain-verfacts]")].map((e) => [e.dataset.explainVerfacts, e.textContent])) }; });
     ok(/· baton e74aeed/.test(sv.facts[1] ?? "") && !/skill v/.test(sv.facts[1] ?? "") && /· skill v\d+/.test(sv.facts[2] ?? "") && !/skill v|e74aeed/.test(sv.btn) && (sv.btn.match(/\bv\d+/g) ?? []).length === 1 && /\(shown: skill v\d+\)/.test(sv.title),
       "each menu item names what made it: the built-in baton by its upstream commit (baton e74aeed), another skill by its version (skill vN); the button shows only the output's own vN, the skill in its title", JSON.stringify(sv));
+    { const t = await seen(w); ok(!NOCOST.test(t), "the version menu and the shown version's facts show no cost (the runs have one recorded)", t.slice(Math.max(0, t.search(NOCOST) - 60), t.search(NOCOST) + 60)); }
     await w.keyboard.press("ArrowDown"); ok(await w.evaluate(() => document.activeElement?.dataset.explainVersion === "1"), "↓ moves to the next version");
     await w.keyboard.press("Enter"); await w.waitForSelector('[data-explain-frame="1"]'); await w.waitForTimeout(100);
     ok(!(await w.$("[data-explain-vermenu]")) && /walkthrough v1/.test(await w.$eval("[data-explain-versions]", (e) => e.textContent)) && (await w.evaluate(() => document.activeElement?.hasAttribute("data-explain-versions"))), "Enter shows that version, closes the menu and gives the focus back to its button");
@@ -305,7 +308,8 @@ try {
   const warn = await p.$eval("[data-explain-confirm] [data-explain-unapproved]", (e) => ({ text: e.textContent, cls: e.className, color: getComputedStyle(e).borderLeftColor }));
   ok(/no decision yet/.test(warn.text) && /rx-warn/.test(warn.cls), "an undecided version is a warning line of its own", JSON.stringify(warn));
   ok(/Output frame/.test(conf) && !/Isolation/.test(conf), "the output frame's row is named for the frame (no clash with the scripts' network)", conf);
-  ok(/Billed to the claude account/.test(conf) && /this room so far \$0\.420 over 1 run/.test(conf) && /no estimate yet/.test(conf) && /applies to every room/.test(conf), "it says who pays, what this room cost so far, and that the limit applies to every room", conf);
+  ok(!NOCOST.test(conf) && !/Who pays|Billed|estimate/i.test(conf) && /A run on the room's tutor model\. Nothing starts until you confirm\./.test(conf) && /applies to every room/.test(conf), "the confirmation shows no money, who pays or estimate; it still says nothing starts until you confirm, and that the limit applies to every room", conf);
+  ok(!(await p.$("[data-explain-billing], [data-explain-costrow]")) && (await p.$$eval("[data-explain-confirm] .rx-cost > *", (es) => es.every((e) => e.textContent.trim()))), "no empty row or leftover cost element in the confirmation");
   ok(await p.waitForFunction(() => document.activeElement?.hasAttribute("data-explain-start"), null, { timeout: 2000 }).then(() => true, () => false), "the confirmation takes the focus on Confirm and start");
   await p.screenshot({ path: join(shots, "2-confirm.png") });
   onGenerate = (r) => { X = { ...X, selected: { id: "walkthrough", v: 1 }, running: 1, runs: [run(1, "generate", "running", { progress: [{ at: "t", text: "reading the diff and the commits" },
@@ -322,6 +326,7 @@ try {
   const steps = await p.$$eval("[data-explain-steps] > li", (es) => es.map((e) => e.className));
   ok(/walkthrough is making the explanation/.test(prog) && /drawing the rounding figure/.test(prog) && /Studio tells you when it is done/.test(prog) && /of the 120 min safety limit/.test(prog) && /walkthrough · generating…/.test(await p.$eval("[data-explain-versions]", (e) => e.textContent)) && !!(await p.$('[data-explain-progress] [role="progressbar"]')) && steps.join(",") === "done,now,todo,todo",
     "the run shows live progress: done, current and upcoming steps, a bar of the time used, in the stage and on the version menu's button", prog);
+  { const t = await seen(p); ok(!NOCOST.test(t), "the running page shows no cost: not the progress line, the header's facts, nor any title or aria-label (the run has a recorded cost)", (t.match(NOCOST) || [""])[0] + " | " + t.slice(Math.max(0, t.search(NOCOST) - 60), t.search(NOCOST) + 60)); }
   const callRows = () => p.$$eval("[data-explain-progress] li.rx-callrow", (es) => es.map((e) => ({ mark: e.querySelector(".d").textContent, cls: e.className, sum: e.querySelector("summary").textContent })));
   let cr = await callRows();
   ok(cr.length === 6 && cr[5].mark === "⚠" && /wait\.sh — hit the time limit \(5 s\)/.test(cr[5].sum), "a time limit names the call's own wall clock (its timeout_s), not the configured one", JSON.stringify(cr[5]));
@@ -391,8 +396,8 @@ try {
   await p.waitForSelector("[data-explain-askconfirm]");
   const first = posts.at(-1)[1];
   ok(posts.at(-1)[0] === "ask" && first.question === "Why round here?" && first.version === 1 && first.selection === undefined && !first.confirm, "the question goes with the version shown, and nothing else (no region)", JSON.stringify(first));
-  const askc = await p.$eval("[data-explain-askconfirm]", (e) => ({ text: e.textContent, scripts: !!e.querySelector("[data-explain-askscripts]"), consent: e.querySelector("label").textContent }));
-  ok(/The room's tutor answers this question: a paid run on claude · claude-opus-5/.test(askc.text) && /never changes the page/.test(askc.text) && !askc.scripts && /questions here on this tutor/.test(askc.consent),
+  const askc = await p.$eval("[data-explain-askconfirm]", (e) => ({ text: e.textContent, scripts: !!e.querySelector("[data-explain-askscripts]"), consent: e.querySelector("label").textContent, label: e.getAttribute("aria-label") || "" }));
+  ok(/The room's tutor answers this question: a run on claude · claude-opus-5/.test(askc.text) && !NOCOST.test(askc.text + askc.label) && !/Billed/.test(askc.text) && /never changes the page/.test(askc.text) && !askc.scripts && /questions here on this tutor/.test(askc.consent),
     "the question's confirmation, in the chat: the room's tutor, paid, never changing the page; no script", JSON.stringify(askc));
   await p.check("[data-explain-consent]"); await p.click("[data-explain-askok]");
   await p.waitForSelector('[data-explain-answer="3"][data-status="running"]', { timeout: 5000 });
@@ -479,7 +484,7 @@ try {
       strip: document.querySelector("[data-explain-genstrip]")?.textContent || "", stop: !!document.querySelector("[data-explain-genstrip] [data-explain-stop]") }));
     const n = await axName(p, "[data-explain-versions]");
     ok(n === "walkthrough, generating, 4 versions", "while a version is made, the version button's accessible name is \"walkthrough, generating, 4 versions\"", JSON.stringify(n));
-    ok(g.frame && !g.card && /claude · claude-opus-5/.test(g.strip) && /billed to the claude account/.test(g.strip) && /aaaaaaa/.test(g.strip) && g.stop, "a generation over a shown version keeps the version on the stage, the progress one strip above it (model, who pays, head, Stop)", JSON.stringify(g)); }
+    ok(g.frame && !g.card && /claude · claude-opus-5/.test(g.strip) && !NOCOST.test(g.strip) && /aaaaaaa/.test(g.strip) && g.stop, "a generation over a shown version keeps the version on the stage, the progress one strip above it (model, head, Stop)", JSON.stringify(g)); }
   await p.evaluate(() => { location.hash = "#/board"; }); await p.waitForFunction(() => S.route?.name === "board");
   X = { ...X, running: null, runs: [...X.runs.slice(0, -1), run(9, "generate", "done", { version: 4 })] };
   await p.evaluate((id) => window.crewRoomExplain.load(id), ID); await p.waitForSelector("[data-explain-toast]", { timeout: 5000 });
@@ -540,6 +545,101 @@ try {
     ok(asks.length === 1 && asks[0][0] === "B" && asks[0][1].question === "Question for B" && !asks[0][1].confirm, "back in room B, it asks its own question, at its own /ask, behind its confirmation", JSON.stringify(asks));
     await c4.close(); }
 
+  // ---------- pictures on a question: pasted or picked, kept by the real Studio in the room's folder, never lost on the way ----------
+  for (const [width, lang] of [[1440, "en"], [390, "zh-TW"]]) {
+    const tag = `pictures, ${width} ${lang}`, red = png(96, 64, [220, 30, 30]), blue = png(64, 64, [40, 90, 220]), RED = sha(red), BLUE = sha(blue);
+    const c5 = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 } });
+    await c5.addInitScript((l) => { try { localStorage.setItem("crew.lang", l); localStorage.setItem("crew.onboarding.journey.dismissed.v1", "1"); } catch {} addEventListener("DOMContentLoaded", () => document.body.classList.add("chat-closed"));
+      Object.defineProperty(window, "speechSynthesis", { configurable: true, value: { getVoices: () => [], speak() {}, cancel() {} } }); window.SpeechRecognition = class { static async available() { return "unavailable"; } }; }, lang);
+    await c5.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.abort());
+    const made = run(1, "generate", "done", { version: 1 }); let V = { ...X, selected: { id: "walkthrough", v: 1 }, versions: [], consent: null, running: 1, runs: [run(1, "generate", "running")] };
+    const asks = []; let reply = null;
+    const CONFIRM = (r) => r.fulfill({ status: 409, json: { error: "confirm", code: "confirm_required", offer: ASK_OFFER } }), BUSY = (r) => r.fulfill({ status: 409, json: { error: "A turn is already running / 已有一回合在進行", code: "busy" } });
+    await c5.route(new RegExp(`/api/review-room/${ID}(\\?open=1)?$`), (r) => r.fulfill({ json: ROOM }));
+    await c5.route(new RegExp(`/api/review-room/${ID}/arrive$`), (r) => r.fulfill({ json: {} }));
+    await c5.route(new RegExp(`/api/review-room/${ID}/explain$`), (r) => r.fulfill({ json: V }));
+    await c5.route(new RegExp(`/api/review-room/${ID}/explain/ask$`), (r) => { asks.push(JSON.parse(r.request().postData() || "{}")); reply(r); });
+    const w = await c5.newPage(); w.on("pageerror", (e) => errors.push(e.message));
+    const paste = (b, name, type = "image/png") => w.evaluate(({ d, name, type }) => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob(d), (c) => c.charCodeAt(0))], name, { type }));
+      const e = document.querySelector("[data-explain-q]"); e.focus(); e.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: dt })); }, { d: b.toString("base64"), name, type });
+    const chips = () => w.$$eval("[data-explain-pics] .att-chip", (es) => es.map((e) => `${e.dataset.attName}:${e.dataset.att}`).join()), box = () => w.$eval("[data-explain-q]", (e) => e.value);
+    const ready = (n) => w.waitForFunction((n) => document.querySelectorAll('[data-explain-pics] .att-chip[data-att="ready"]').length === n, n, { timeout: 8000 }).then(() => true, () => false);
+    // the picture as the chat draws it: which one, and whether the real Studio served it
+    const shown = (sel) => w.waitForFunction((s) => { const i = [...document.querySelectorAll(`${s} .att-sent-img img`)]; return i.length && i.every((x) => x.complete && x.naturalWidth > 0) && i.map((x) => x.getAttribute("src").split("/").pop()).join(); }, sel, { timeout: 8000 }).then((x) => x.jsonValue(), () => null);
+    const reload = () => w.evaluate(() => window.crewRoomExplain.load(S.route.arg)), press = (sel) => w.$eval(sel, (e) => e.click());
+    await w.goto(`${base}/#/room/${ID}`); await w.waitForSelector("[data-explain-progress]", { timeout: 15000 });
+
+    await paste(red, "node.png"); const pasted = await ready(1);
+    const chip = await w.$eval("[data-explain-pics] .att-chip", (e) => ({ thumb: e.querySelector("img.att-thumb")?.naturalWidth, x: e.querySelector("button").getAttribute("aria-label"), in: e.getBoundingClientRect().right <= innerWidth })).catch(() => null);
+    ok(pasted && chip?.thumb === 96 && chip.x === (lang === "en" ? "Remove node.png" : "移除 node.png") && chip.in, `${tag}: pasting a picture shows a thumbnail with a remove button`, JSON.stringify({ pasted, chip, chips: await chips() }));
+    if (!pasted) { await c5.close(); continue; }
+    ok(await w.evaluate(() => { const b = document.querySelector("[data-explain-attach]"); b.focus(); return document.activeElement === b && !b.disabled && b.getAttribute("aria-label"); }) === (lang === "en" ? "Attach pictures" : "附加圖片"), `${tag}: a labelled button, reached by keyboard, opens the file picker`);
+    await w.focus("[data-explain-pics] .att-x"); await w.keyboard.press("Enter");
+    ok(!(await chips()) && await w.evaluate(() => document.activeElement?.hasAttribute("data-explain-q")), `${tag}: the remove button works from the keyboard and gives the focus back to the box`);
+    await w.setInputFiles("[data-explain-file]", { name: "node.png", mimeType: "image/png", buffer: red }); await ready(1);
+    await w.click("[data-explain-send]"); ok((await chips()) === "node.png:ready" && !(await w.$("[data-explain-queued]")), `${tag}: a picture with no words is not asked; it stays`);
+    await w.fill("[data-explain-q]", "Why only five?"); await paste(pdf("x"), "brief.pdf", "application/pdf"); await w.waitForSelector('[data-explain-pics] .att-chip[data-att="refused"]', { timeout: 5000 });
+    const why = await w.$eval('[data-explain-pics] [data-att="refused"] [role="alert"]', (e) => e.textContent); await w.click("[data-explain-send]");
+    ok((lang === "en" ? /^Only a PNG/ : /^問題只能附/).test(why) && (await box()) === "Why only five?" && (await chips()) === "node.png:ready,brief.pdf:refused" && !asks.length, `${tag}: a PDF is refused with why, in the captain's language; the question waits with all it had`, why);
+    await press('[data-explain-pics] [data-att="refused"] .att-x');
+    ok(await w.evaluate(() => { const c = window.pageDirty.checks.get("review-room-pictures"); return c?.(); }), `${tag}: a new release does not reload over a picture not asked about yet`);
+
+    // waits for the first page
+    await w.click("[data-explain-send]");
+    ok((await shown("[data-explain-queued]")) === RED && (await box()) === "" && !(await chips()) && !asks.length, `${tag}: it stays with its question while the question waits for the first page`);
+    await paste(blue, "blue.png"); await ready(1); await w.fill("[data-explain-q]", "And this?"); await w.click("[data-explain-send]");
+    ok((await shown("[data-explain-queued]")) === BLUE && (await box()) === "Why only five?" && (await chips()) === "node.png:ready", `${tag}: another question put in its place gives the first one back`, JSON.stringify([await box(), await chips()]));
+    await press("[data-explain-queued] .rx-x");
+    ok((await box()) === "And this?\n\nWhy only five?" && (await chips()) === "blue.png:ready,node.png:ready" && !(await w.$("[data-explain-queued]")), `${tag}: not asked after all, it goes back into the box with what was there`, JSON.stringify([await box(), await chips()]));
+    await press('[data-explain-pics] [data-att-name="blue.png"] .att-x'); await w.fill("[data-explain-q]", "Why only five?"); await w.click("[data-explain-send]"); await w.waitForSelector("[data-explain-queued]");
+    V = { ...V, running: null, runs: [run(1, "generate", "stopped", { why: "captain" })] }; await reload(); await w.waitForFunction(() => !document.querySelector("[data-explain-queued]"));
+    ok((await box()) === "Why only five?" && (await chips()) === "node.png:ready", `${tag}: the page was not made: text and picture are back in the box`);
+    V = { ...V, running: 1, runs: [run(1, "generate", "running")] }; await reload(); await w.waitForFunction(() => /Ask when ready|好了再問/.test(document.querySelector("[data-explain-send]")?.textContent)); await w.click("[data-explain-send]"); await w.waitForSelector("[data-explain-queued]");
+
+    // the confirmation, Cancel, a refusal, Retry
+    reply = CONFIRM; V = { ...V, running: null, versions: versions.slice(0, 1), runs: [made] }; await reload(); await w.waitForSelector("[data-explain-askok]", { timeout: 8000 });
+    ok(asks.length === 1 && asks[0].question === "Why only five?" && asks[0].attachments?.join() === RED && (await shown('[data-explain-pending="confirm"]')) === RED && (lang === "en" ? /your picture/ : /你附的 1 張圖片/).test(await w.$eval("[data-explain-askconfirm]", (e) => e.textContent)), `${tag}: the page is made: asked with its picture, which stays through the confirmation`, JSON.stringify(asks));
+    { const t = await seen(w); ok(!NOCOST.test(t) && !/Billed|誰付/.test(t), `${tag}: the question's confirmation shows no cost, who pays, "paid" or "付費"`, t.slice(Math.max(0, t.search(NOCOST) - 60), t.search(NOCOST) + 60)); }
+    if (shots) { await w.$eval("[data-explain-askconfirm]", (e) => e.scrollIntoView({ block: "nearest" })); await w.screenshot({ path: join(shots, `20-pictures-${width}.png`) }); }
+    await press("[data-explain-askconfirm] button:not([data-explain-askok])");
+    ok((await box()) === "Why only five?" && (await chips()) === "node.png:ready" && !(await w.$("[data-explain-pending]")), `${tag}: Cancel puts text and picture back`);
+    if (shots) await w.screenshot({ path: join(shots, `21-pictures-box-${width}.png`) });
+    ok(await w.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector(".rx-ask").scrollWidth <= document.querySelector(".rx-ask").clientWidth), `${tag}: nothing runs off the side`);
+    await w.click("[data-explain-send]"); await w.waitForSelector("[data-explain-askok]"); reply = BUSY; await press("[data-explain-askok]"); await w.waitForSelector("[data-explain-retry]");
+    ok(asks.at(-1).confirm === ASK_OFFER.hash && asks.at(-1).attachments?.join() === RED && (await shown('[data-explain-pending="refused"]')) === RED, `${tag}: confirmed, then refused: the picture went, and stays with its question`, JSON.stringify(asks.at(-1)));
+    const n = asks.length; await press("[data-explain-retry]"); await w.waitForFunction(() => document.querySelector("[data-explain-retry]:not([disabled])")); ok(asks.length === n + 1 && asks.at(-1).attachments?.join() === RED && asks.at(-1).question === "Why only five?", `${tag}: Retry sends the same text and picture`);
+    // a picture Studio no longer keeps (swept before it was asked about): its question comes back, and that picture says it cannot go
+    await press("[data-explain-pendx]"); await paste(blue, "blue.png"); await ready(2); const m0 = asks.length;
+    reply = (r) => r.fulfill({ status: 400, json: { error: "An attached file is no longer available; attach it again. / 有附件已不存在，請重新附加。", code: "attachmentMissing", missing: [BLUE] } });
+    await w.click("[data-explain-send]"); await w.waitForFunction(() => document.querySelector('[data-explain-pics] .att-chip[data-att="refused"]'), null, { timeout: 5000 }).catch(() => {});
+    ok(asks.length === m0 + 1 && (await chips()) === "node.png:ready,blue.png:refused" && (await box()) === "Why only five?" && (lang === "en" ? /no longer/ : /已經沒有/).test(await w.$eval('[data-explain-pics] [data-att="refused"] [role="alert"]', (e) => e.textContent).catch(() => "")), `${tag}: a picture Studio no longer has is marked, the question and the others are back in the box`, JSON.stringify([await chips(), await box()]));
+    await w.click("[data-explain-send]"); ok(asks.length === m0 + 1, `${tag}: it is not sent again with it`); await press('[data-explain-pics] [data-att="refused"] .att-x');
+    reply = BUSY; await w.click("[data-explain-send]"); await w.waitForSelector("[data-explain-retry]"); ok(asks.at(-1).attachments?.join() === RED, `${tag}: with it removed the question goes`);
+    // another question goes first: the refused one is back in the box, not gone
+    reply = (r) => { const b = asks.at(-1); V = { ...V, runs: [made, run(2, "ask", "done", { question: b.question, from: 1, answer: "Yes." })] }; r.fulfill({ json: V }); };
+    await w.fill("[data-explain-q]", "Is it safe?"); await w.click("[data-explain-send]"); await w.waitForSelector('[data-explain-answer="2"]');
+    ok(asks.at(-1).question === "Is it safe?" && !("attachments" in asks.at(-1)) && (await box()) === "Why only five?" && (await chips()) === "node.png:ready", `${tag}: a refused question is not lost to the next one asked`, JSON.stringify([asks.at(-1), await box(), await chips()]));
+    // asked: the server's run has the picture, whatever its end
+    const REF = { id: RED, mime: "image/png", kind: "image", size: red.length, name: '"><img src=x onerror="window.__pwned=1">.png', width: 96, height: 64 };
+    reply = (r) => { V = { ...V, runs: [...V.runs, run(3, "ask", "failed", { question: "Why only five?", from: 1, why: "provider", error: "x", attachments: [REF] })] }; r.fulfill({ json: V }); };
+    await w.click("[data-explain-send]");
+    ok((await shown('[data-explain-q-run="3"]')) === RED && !(await w.$("[data-explain-pending]")) && !(await box()) && !(await chips()) && (await w.$$('[data-explain-q-run="3"] img')).length === 1 && !(await w.evaluate(() => window.__pwned || window.pageDirty.checks.get("review-room-pictures")())), `${tag}: a question that failed keeps its picture in the chat; its name is only text`);
+
+    if (width === 1440) {
+      const get = await w.evaluate(async ([id, pic]) => { const r = await fetch(`/api/review-room/${id}/explain/attachment/${pic}`), h = (k) => r.headers.get(k); return [r.status, h("content-type"), h("x-content-type-options"), h("content-security-policy"), (await r.arrayBuffer()).byteLength]; }, [ID, RED]);
+      ok(get[0] === 200 && get[1] === "image/png" && get[2] === "nosniff" && /default-src 'none'.*sandbox/.test(get[3]) && get[4] === red.length, "the picture's route serves the room's own file, and nothing in it runs", JSON.stringify(get));
+      const codes = await w.evaluate(async ([id, pic]) => { const st = async (u, o) => (await fetch(`/api/review-room/${u}`, o)).status, post = (b) => ({ method: "POST", headers: { "content-type": "application/json" }, body: b });
+        return [await st(`PR-ffffffffffff-1/explain/attachment/${pic}`), await st(`${id}/explain/attachment/${"0".repeat(64)}`), await st(`${id}/explain/attachment/..%2f..%2fstate.json`), await st(`${id}/explain/attachment/${pic}`, post("{}")), await st(`${id}/explain/attach`, post(JSON.stringify({ base64: "A".repeat(6_000_000) }))), await st(`${id}/explain/attach`, post("null"))]; }, [ID, RED]);
+      ok(codes.join() === "404,404,404,405,413,400", "another room, an unknown hash, a path, a write, a body over the cap, no body: each refused", codes.join());
+      // straight from Node (the suite's own fetch carries the session)
+      const { request } = await import("node:http"), raw = (method, path, body) => new Promise((go, no) => { const q = request(`${base}/api/review-room/${ID}/explain/${path}`, { method, headers: { "content-type": "application/json" } }, (r) => { r.resume(); go(r.statusCode); }); q.on("error", no); q.end(body); });
+      const bare = [await raw("GET", `attachment/${RED}`), await raw("POST", "attach", JSON.stringify({ base64: red.toString("base64") }))];
+      ok(bare.every((c) => c === 401 || c === 403), "without Studio's session no picture is read and none is kept", bare.join());
+      ok(existsSync(join(xdir, "attachments", `${RED}.png`)), "the file is in the room's own folder");
+    }
+    await c5.close();
+  }
+
   // ---------- narrow windows (a phone-sized browser, a split-screen Mac): the chat keeps room, its confirmation is clickable ----------
   for (const width of [390, 900]) {
     const c3 = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 800 } });
@@ -595,9 +695,9 @@ try {
     const withMade = versions.map((v) => (v.n === 1 ? { ...v, prompt: P1 } : v.n === 2 ? { ...v, question: "Why round here?" } : v.n === 4 ? { ...v, prompt: "" } : v));
     const hashOf = (t) => (t ? `c0ffee${sha(t).slice(0, 10)}` : OFFER.hash);
     // the offer is for the text it was asked with (none: the skill's last instructions, the prefill), as the server's is
-    const offerReqs = [], gens = [], defs = [], selects = []; let DEF = null, failSelect = false;
+    const offerReqs = [], gens = [], defs = [], selects = []; let DEF = null, MIS = null, failSelect = false;
     const EX = { en: "For this pull request, include:\n- an architecture diagram", zh: "這個 PR 請包含：\n- 架構圖" };
-    const prefill = () => (DEF != null ? { text: DEF, source: "default" } : LAST ? { text: LAST, source: "last" } : { text: "", source: "none" });
+    const prefill = () => (MIS ? { text: MIS, source: "mission" } : DEF != null ? { text: DEF, source: "default" } : LAST ? { text: LAST, source: "last" } : { text: "", source: "none" });
     const routes = async (c, Y) => {
       await c.addInitScript(() => { try { if (!sessionStorage.getItem("keep-lang")) localStorage.setItem("crew.lang", "en"); localStorage.setItem("crew.onboarding.journey.dismissed.v1", "1"); } catch {}
         Object.defineProperty(window, "speechSynthesis", { configurable: true, value: { getVoices: () => [], speak() {}, cancel() {} } }); window.SpeechRecognition = class { static async available() { return "unavailable"; } }; });
@@ -666,6 +766,14 @@ try {
     await w.click(".rx-modal .rx-foot .btn:not(.primary)"); DEF = null;
     await w.click("[data-explain-empty] [data-explain-again]"); await w.waitForSelector("[data-explain-start]:not([disabled])");
     ok((await w.$eval("[data-explain-prompt]", (e) => e.value)) === LAST && (await w.$eval("[data-explain-promptsource]", (e) => e.dataset.explainPromptsource)) === "last" && /What you last asked this skill for/.test(await w.$eval("[data-explain-promptfield]", (e) => e.textContent)), "with no default, it falls back to the last instructions, and says so");
+    // a Mission's room: prefilled with the Mission's instructions, said as such in both languages, and again once an edit is undone
+    { const src = () => w.$eval("[data-explain-promptsource]", (e) => `${e.dataset.explainPromptsource}: ${e.textContent}`), ready = () => w.waitForFunction(() => !document.querySelector("[data-explain-start]").disabled, null, { timeout: 5000 });
+      const cancel = () => w.click(".rx-modal .rx-foot .btn:not(.primary)"), again = async () => { await w.click("[data-explain-empty] [data-explain-again]"); await w.waitForSelector("[data-explain-start]:not([disabled])"); };
+      await cancel(); MIS = "Cite GitHub lines."; DEF = "My own default."; await again(); const en = await src();
+      await w.fill("[data-explain-prompt]", "Other."); await ready(); const other = await src(); await w.fill("[data-explain-prompt]", MIS); await ready(); const undone = await src();
+      await w.evaluate(() => setLang("zh-TW", false)); const zh = await src(); await w.evaluate(() => setLang("en", false));
+      ok(en === "mission: The Mission's instructions for this skill." && /^edited: /.test(other) && undone === en && zh === "mission: 這個任務目標給這個 skill 的指示。", "the Mission's instructions say where they come from, in both languages", JSON.stringify({ en, other, undone, zh }));
+      await cancel(); MIS = null; DEF = null; await again(); }
     await w.fill("[data-explain-prompt]", "y".repeat(1900)); await w.waitForTimeout(50);
     ok(await w.$eval("[data-explain-promptcount]", (e) => e.classList.contains("over") && e.textContent === "1900 / 2000"), "near the cap the counter warns");
     await w.fill("[data-explain-prompt]", ""); await w.waitForFunction(() => !document.querySelector("[data-explain-start]").disabled, null, { timeout: 5000 });
@@ -780,6 +888,7 @@ try {
       await q.click("[data-explain-made] > summary"); await q.waitForTimeout(150);
       const tag = `${width}-${scheme}-${lang}`;
       const m1 = await q.evaluate(() => ({ over: document.documentElement.scrollWidth > innerWidth + 1, full: (() => { const b = document.querySelector("[data-explain-full]"); b?.scrollIntoView({ block: "center" }); const r = b?.getBoundingClientRect(); return !!r && r.width > 0 && r.right <= innerWidth + 1; })(), head: document.querySelector("[data-explain-made] summary")?.textContent || "" }));
+      { const t = await seen(q); ok(!NOCOST.test(t), `${tag}: the open version menu and the shown version's facts show no cost`, t.slice(Math.max(0, t.search(NOCOST) - 60), t.search(NOCOST) + 60)); }
       await q.screenshot({ path: join(shots, `14-look-${tag}-version.png`) });
       await q.click('[data-explain-reuse="1"]'); await q.waitForSelector("[data-explain-start]:not([disabled])");
       await q.fill("[data-explain-prompt]", Array.from({ length: 30 }, (_, i) => `- section ${i + 1}: what it shows and why`).join("\n")); await q.waitForFunction(() => !document.querySelector("[data-explain-start]").disabled, null, { timeout: 5000 });
@@ -787,6 +896,7 @@ try {
         const b = document.querySelector("[data-explain-start]").getBoundingClientRect(), at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
         return { label: document.querySelector("[data-explain-promptfield] label").textContent, inModal: ta.left >= m.left && ta.right <= m.right + 0.5, over: document.documentElement.scrollWidth > innerWidth + 1,
           startInView: b.bottom <= Math.min(innerHeight, m.bottom) + 0.5 && b.top >= m.top && !!at?.closest?.("[data-explain-start]") }; });
+      { const t = await seen(q); ok(!NOCOST.test(t) && !(await q.$("[data-explain-billing], [data-explain-costrow]")), `${tag}: the generate confirmation shows no cost or who pays, and keeps its model, materials, time, limit and frame rows`, t.slice(Math.max(0, t.search(NOCOST) - 60), t.search(NOCOST) + 60)); }
       await q.screenshot({ path: join(shots, `14-look-${tag}-confirm.png`) });
       await q.click(".rx-modal .rx-foot .btn:not(.primary)");
       await q.evaluate(() => { Element.prototype.requestFullscreen = function () { return Promise.reject(new TypeError("no")); }; }); await q.click("[data-explain-full]"); await q.waitForFunction(() => window.crewRoomExplain.full() === "fallback", null, { timeout: 5000 }); await q.waitForTimeout(150);

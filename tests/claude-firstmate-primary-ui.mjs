@@ -173,6 +173,8 @@ try {
   const waitHost = async (host) => { for (let i = 0; i < 200; i++) { const m = await api("/api/main"); if (m.state === "attached" && m.host === host) return true; await new Promise((r) => setTimeout(r, 50)); } return false; };
   await p.goto(base + "/#/board"); await p.evaluate(() => openChat(true));
   ok(await seen(p, '#chatFm > summary[data-fm-menu="claude"]') && /Claude/.test(await p.locator("#chatFm > summary").innerText()), "the chat head shows Firstmate runs on Claude");
+  // an open menu is never rebuilt under the pointer (public/m25.js fmMenu): wait until Codex's readiness is in it, then open it
+  await p.waitForSelector('#chatFm:not([open]) [data-fm-menu-host="codex"]:enabled', { state: "attached", timeout: 15000 }).catch(() => {});
   await p.locator("#chatFm > summary").click();
   ok(await seen(p, '[data-fm-menu-host="codex"]:enabled') && await p.locator('[data-fm-menu-host="claude"]').isDisabled() && await p.locator("[data-fm-stop]").isVisible(), "its menu offers the other ready host and Stop; the running host is marked, not offered");
   await shot(p, "chat-menu-open");

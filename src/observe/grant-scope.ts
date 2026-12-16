@@ -3,7 +3,7 @@
 // or "custom" (kinds by group). External text (a pull request's body, a reviewer's comment, a tutor's answer: the untrusted
 // fields) is left out unless the captain ticks "include external text"; an external CLI has a shell and the network, so
 // private data, someone else's words and a way out must never meet there. Never grantable, whatever is asked: settings,
-// grants, peers, terminals and focus.
+// grants, peers, terminals, focus and Missions.
 import { NEVER_GRANTABLE, kindDefs } from "./registry";
 import "./tools";
 
@@ -40,7 +40,7 @@ export function readObserve(o: unknown): ObserveScope {
   else {
     if (!Array.isArray(b.kinds) || !b.kinds.length || b.kinds.some((k) => typeof k !== "string")) throw new Error("a custom grant names the kinds it reads");
     const never = (b.kinds as string[]).filter((k) => (NEVER_GRANTABLE as readonly string[]).includes(k));
-    if (never.length) throw new Error(`a grant never reads ${never.join(", ")} (settings, grants, peers, terminals and focus stay on the board)`);
+    if (never.length) throw new Error(`a grant never reads ${never.join(", ")} (settings, grants, peers, terminals, focus and Missions stay on the board)`);
     const unknown = (b.kinds as string[]).filter((k) => !grantableKinds().includes(k)); if (unknown.length) throw new Error(`no such kind: ${unknown.join(", ")}`);
     kinds = grantableKinds().filter((k) => (b.kinds as string[]).includes(k));
   }

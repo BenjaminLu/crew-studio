@@ -83,6 +83,7 @@ try {
     const kinds = await p.locator("input[name=grantKind]").evaluateAll((xs) => xs.map((x) => x.value));
     ok(kinds.includes("doctor") && kinds.includes("room") && !kinds.some((k) => ["settings", "terminal", "peer", "grant", "focus"].includes(k)) && await p.locator("[data-grant-group=system] input[name=grantKind][value=doctor]").count() === 1 && /Doctor|健康檢查/.test(await p.locator("[data-grant-group=system]").textContent()) && !/\bmono\b/.test(await p.locator("[data-grant-group=system] label span").first().getAttribute("class") ?? ""), `${key}: custom groups offer every grantable kind, Doctor under System, never settings, terminals or peers`, J(kinds));
     ok(await p.locator("#grantIssue").isDisabled(), `${key}: a custom grant with no kind cannot be issued`);
+    ok(/Missions, settings|任務目標、設定/.test(await p.locator("[data-grant-observe]").innerText()), `${key}: the form names Missions among what is never shared`);
     ok(await p.locator("#grantProject").isVisible() && await p.locator("#grantProject").inputValue() === "", `${key}: a custom grant may pick a project, and starts at every project`);
     await p.check("input[name=grantKind][value=doc]"); await p.check("input[name=grantKind][value=room]");
     ok(await p.locator("#grantIssue").isEnabled(), `${key}: ticking a kind makes a custom grant issuable`);

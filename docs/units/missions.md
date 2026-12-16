@@ -11,9 +11,11 @@ One file per Mission: `data/missions/<id>.json` (ids `M-01`, `M-02`, ...). It st
 - `title` (120 chars), `goal` (400), `status` (`active`, `paused`, `done`), `emoji`.
 - `done`: the "Done when" items, each `{id, text, checked, evidence}`; evidence is `null`, `{kind:"link", url}` or `{kind:"pr-live", pr}`.
 - `tasks`: Task ids. `prs`: `owner/repo#N`. Both are strings of at most 200 characters, matched case-insensitively everywhere (link, page, waiting count, Unfiled).
-- `materials`: `{id, kind (link|pr|file|folder|artifact|room), title, ref, source, addedAt}`.
+- `materials`: `{id, kind (link|pr|file|folder|artifact|room|note), title, ref, source, addedAt, room?, understood?}`. `room` is the review room id the material opens (null or at most 120 characters); `understood` is `{at, head}` or null. A `room` that is no room id, or an `understood` of another shape, reads as absent: the rest of the material stays and reading rewrites no file. A note keeps its text in `ref` (1 to 2000 characters).
+- `roomDefault` (optional, on the Mission): `{skill, prompt}` or null, the skill and instructions its rooms start with. `skill` matches `[A-Za-z0-9][A-Za-z0-9._-]{0,119}` (else "unknown skill id"); `prompt` is cut to 2000 characters. A file without these fields reads as before. An optional value of the wrong shape (a file edited by hand) reads as absent; the file keeps it until the Mission's next edit, which drops it.
 - `asks`: `{id, who, what, status (open|asked|answered|confirmed), answer, at}`.
-- `prLive`: linked PR → when it was first seen live (PR watch's live time). Kept only for a linked PR; unlinking drops it.
+- `prLive`: linked PR → when it was first seen live (PR watch's live time). Kept only for a linked PR; unlinking drops it. An entry that is no text reads as absent.
+- `materialSeq` (optional): the highest material number given (`m<N>`); a removed material's id is never given again. A value that is no whole number reads as absent.
 
 Caps: 100 done items, 200 Tasks, 200 PRs, 500 materials, 500 asks. Writes are atomic (temp file, rename) and run under a per-Mission lock that re-reads the file inside the lock. A file of the wrong shape is skipped as corrupt, so no route trips over it.
 
@@ -33,7 +35,11 @@ Auth: a desktop read needs Studio's session, otherwise 401 `session`. Every writ
 | `POST /api/missions/<id>` | edit `title`, `goal`, `emoji`, `status`. Setting `done` always goes through; the answer adds `notLive`, the PRs not in production yet (`{id, title, stage}`) | the Mission |
 | `POST /api/missions/<id>/done` | `{add}`, `{set, checked}`, `{remove}` or `{evidence:{id, pr}}`. A tick is set, never flipped, so two stale tabs sending the same click agree; `{toggle}` is refused (400) | the Mission |
 | `POST /api/missions/<id>/link` | `{kind: "task"\|"pr", ref, on: true\|false}`; references match case-insensitively and are never duplicated | the Mission |
-| `POST /api/missions/<id>/materials` | `{add:{kind, ref, title?}}`, `{addMany:[{kind, ref, title?}]}` (1 to 100; every one is checked before any is added, a `kind`+`ref` already listed is skipped) or `{remove}`; `link` must be http(s), `file` and `folder` an absolute path or `~/`, `pr` is `owner/repo#N` | the Mission |
+| `POST /api/missions/<id>/materials` | `{add:{kind, ref, title?}}`, `{addMany:[{kind, ref, title?}]}` (1 to 100; every one is checked before any is added, a `kind`+`ref` already listed is skipped) or `{remove}`; `link` must be http(s), `file` and `folder` an absolute path or `~/`, `pr` is `owner/repo#N`, `note` 1 to 2000 characters | the Mission |
+| `POST /api/missions/<id>/materials/<mid>/room` | opens the material's review room (below); body `{}`, or the content of a link: `{name, base64}` or `{text}` | `{room, href, added, gone}`; 409 `needs_content`; 400 `{error, code}` |
+| `POST /api/missions/<id>/room-default` | `{skill, prompt}` (a skill of the library) or `{clear: true}` | the Mission |
+| `GET /api/missions/rooms/<room>` | the materials bound to a room, in every Mission: active Missions first, then paused, then done, each by id | `{missions: [{id, title, emoji, material: {id, title, understood}}]}` |
+| `POST /api/missions/rooms/<room>/understood` | `{on: true\|false}`: the captain's "Got it", set or taken back | `{materials: n}`; 404 when no material has that room; 500 `failed` when a Mission's file could not be written |
 | `POST /api/missions/pick-paths` | desktop with Studio's session only; macOS's open panel for files and folders, several at once (`src/folder-picker.ts` `pickMany`, AppKit through `osascript -l JavaScript`, the prompt an argument after `--`) | `{paths:[{path, folder}]}` or `{cancelled:true}`; adds nothing. 501 `unsupported` off macOS, 409 `busy` while any Finder dialog (this one or Add local project's) is open, 504 after five minutes |
 | `POST /api/missions/<id>/asks` | `{add:{who, what}}`, `{remove}` or `{id, status?, answer?}` | the Mission |
 | `POST /api/missions/<id>/delete` | move the file to `missions/.trash/<id>-<time>.json` (gone from every page and list, restorable by moving it back); its Tasks and PRs are not touched and are Unfiled again | `{ok:true}` |
@@ -94,7 +100,8 @@ authorization changes. The only difference is where the Task is filed.
   - the workflow choice: `/api/wf`'s workflows, the ones the Tasks page offers (selectable, none held);
   - the project picker and declared inputs, drawn by runtime's own `startProjectPicker` and `startParamInputs`;
   - "This time", one line that names the Task (without it the Task takes the Mission's title);
-  - the brief, prefilled from the Mission: title, goal, the done items not ticked yet, materials (title and reference)
+  - the brief, prefilled from the Mission: title, goal, the done items not ticked yet, materials (title and reference; a note
+    by reference only, below)
     and linked PRs not already a material. The captain edits it; it is sent after the one line.
   - Start calls runtime's `startOwnRun`, so the staffing confirmation (`staffingConfirm`) shows as it does on the Tasks
     page; Cancel there starts nothing and the panel keeps what was typed. A refusal shows in the panel. After a start
@@ -102,7 +109,33 @@ authorization changes. The only difference is where the Task is filed.
   - `public/runtime.js` exposes these as `window.crewStart` (`workflows`, `fields`, `blocked`, `start`); a helper that
     redraws `#/runs` redraws the Mission page instead while it is open. Nothing is copied into `missions.js`.
 - Materials are written into the brief as paths and links, never copied into the round's sandbox: whether an agent can
-  read one is its workflow's and sandbox's rule.
+  read one is its workflow's and sandbox's rule. A note is named, never quoted: `- Note “<title>” (M-01 m3)`, its title
+  only when the captain gave one, so its text (someone's finding: data, not instructions) never reads as part of the brief.
+  Every material is one line: a title or reference with line breaks is joined.
+
+On the page object each material also has `facts` (its room's `RoomFacts`, or null) and `newer`. `rooms`, `unfiled`, `intake` and `pick-paths` are reserved words where a Mission id goes. `createMissionRoutes(...).read(id)` gives the same page object without saving a done tick or a live record (`prLive`).
+
+## A material's room
+
+`src/mission-rooms.ts`. One material has one room: opening it again returns there, and the opens of one material run one after another, so two clicks at once are one room. Opening starts no page and asks nothing; the room's own page does, under its own rules. The Mission's `roomDefault` goes along as the room's `start`, which only a room made now keeps.
+
+| Material | Its room |
+| --- | --- |
+| `pr`, or a link to a GitHub pull request (any tail after the number) | the pull request's |
+| a link to a GitHub repository or its `/tree/` | the directory's |
+| `file` | a document, `file:<real path>`; read again at every open, changed bytes are the next version |
+| `note` | a document, `note:<mission>/<material>`, its text |
+| `artifact` | the latest version's primary file, `artifact:<id>`; a saved review room opens the room it came from |
+| `room` | that room |
+| `folder` (a folder on this Mac) | none: refused `is_folder` (add a file in it, or the folder's GitHub address); its row only lists it |
+| any other link | a document, `link:<url>`, from the content the captain sends; Studio never fetches it (`needs_content`). Content sent again is the next version |
+
+- Content sent for any other kind is refused (`content_not_taken`); a body with both forms, or another shape, is `bad_request`. The body is read up to the cap of `POST /api/review-room/open-doc`; over it is 413 `too_large`.
+- A file is judged by its real path: a regular file with a document's extension, within the size limit, outside Studio's data folder. Codes: `gone`, `is_folder`, `bad_type`, `too_large`, `refused`. With no room yet that is a 400; a material that has a room still opens it (200), with the reason in `gone`. The same when its path now leads to another file through a link: that file's text never joins the room.
+- A pull request GitHub does not give (offline, rate limited, signed out, no such number) is 400 `github` with the adapter's reason; a directory is `no_access`.
+- Refusals never name where a link leads. An unexpected error is 500 `failed`, its details only in Studio's log.
+- No material id is given twice in a Mission (`materialSeq`, `nextMaterialId` in `src/missions.ts`), so a note's room never passes to a later material, even when an open of a removed note ends after the next one was added. An older file without `materialSeq` also skips the id of a removed note whose room is still there.
+- "Got it" keeps the time and the room's head on every material bound to that room. A later version leaves it, and `newer` becomes true. A material bound afterwards is not marked.
 
 ## PR stage
 
@@ -153,7 +186,7 @@ wait or a verdict.
 
 ## Unfiled
 
-A Task, PR or open card is Unfiled when no active or paused Mission references it (for a card: references its Task). A `done` Mission no longer claims its work, so that work returns to Unfiled. `#/unfiled` lists it, each with an "Add to Mission" picker that calls the `link` route.
+A Task, PR or open card is Unfiled when no active or paused Mission references it (for a card: references its Task). A `done` Mission no longer claims its work, so that work returns to Unfiled. `#/unfiled` lists it, each with an "Add to Mission" picker that calls the `link` route. The Task Studio makes to host a review room (`review-room-host`, `-dir-host`, `-doc-host`) is never listed or counted: it is the room's own.
 
 ## UI
 
@@ -161,21 +194,25 @@ A Task, PR or open card is Unfiled when no active or paused Mission references i
 - New Mission: **Start from a document** (從文件開始) is the default. One field takes a GitHub issue or PR, a path or a link (the page tells which; anything else is refused on the page), **Finder** (only when the overview's read carries `pathPicker`; the first thing chosen, which must be a file, is read at once) and **or paste text…** (a text box; when it holds text, Read reads it). **Read** (讀取) shows the draft: "Draft · from <source>", the title, the goal, each done item with a keep box and its text editable (an item ticked in the document is marked done), a field to add one, each material with a keep box, and the notes. **Cancel** (取消) goes back with the field kept; **Create Mission** (建立任務目標) sends the kept items in one create (a PR is linked only while its material is kept) and opens `#/mission/<id>`. A missing title is said on the page. **Just a name →** (只取個名字) is the quick form as before. Every edit lives in the page's state, so a refresh never loses it; no browser dialog.
 - Mission page (`#/mission/<id>`): title, status and the "Done when" chips (each with a × that removes it); then Waiting on you (open cards of the Mission's Tasks and answered asks) first; Running (Tasks, and PRs with their stage, what they wait on, environments and missed services, and a link to Unfiled); Materials; Asks (each with a × that removes it).
 - Deleting: the trash button beside the status asks on the page (never a browser dialog), naming the Mission and how many of its Tasks and PRs go back to Unfiled; the focus starts on Cancel. Delete returns to the overview. A phone has no button.
-- Materials: paste a link, a path (one ending in `/` is a folder), a PR or an id; or, on the Mac, **Choose in Finder…** (從 Finder 選…) picks files and folders, several at once. Each comes in titled by its name with its path beside it (a folder with the folder icon); a path already listed is skipped and the toast says how many; Cancel changes nothing. The button shows only when the Mission's read carries `pathPicker: true` (macOS, desktop).
-- A PR row and a PR material link to `#/prs?pr=<id>`: the Pull requests page opens the tab that holds it (open, Merged, Live), marks the row, scrolls it into view and focuses it. The tab is chosen again when the page's fresh read has the row on another tab (marked or undone from a Mission page meanwhile).
-- On a paired phone the pages read only: no new-Mission form, no add, remove, link or picker, and the chips, status and fields are locked, with a note to make changes on the Mac.
+- A material's row opens its review room, from the keyboard too (a folder's row only lists it: a folder on the Mac opens no room); "Open the original" (a link, a PR) and × are buttons of their own. It shows where its questions stand (Not asked yet; how many were answered and the last one; ✓ Got it, with "newer version since" once the room's head moved) and the room's page versions as chips. A room with no page yet that baton starts by itself says so in the row's title; so does a file whose room has a page of baton's, since opening it reads the file again ("a changed file gets a new page").
+- A refused open says why under its row (`not_connected` links to Projects); `needs_content` opens a box there for the link's text or a file. What was typed stays through a refresh and a refusal. A material or Mission removed meanwhile is said in the section or on the page. A room that opens after the captain left the page does not move them.
+- Room default, folded above the list: the skill and instructions (2000 characters) new rooms of this Mission start with; "Studio's own default" clears it.
+- The Materials form takes a link, a path (one ending in `/` is a folder), `owner/repo#N` or an id; any other text is kept as a note (a finding). On the Mac, **Choose in Finder…** (從 Finder 選…) picks files and folders, several at once: each comes in titled by its name with its path beside it (a folder with the folder icon); a path already listed is skipped and the toast says how many; Cancel changes nothing. The button shows only when the Mission's read carries `pathPicker: true` (macOS, desktop). What is typed in the Materials and Asks forms stays through a live refresh and a refused add; an add that went through empties it. Removing a material from the keyboard moves the focus to the next one's ×, and a refresh keeps the focus on × and on the content box's Cancel. A save or an open that ends while the captain types in another field leaves the focus there.
+- A PR row and a PR material's "Open the original" link to `#/prs?pr=<id>`: the Pull requests page opens the tab that holds it (open, Merged, Live), marks the row, scrolls it into view and focuses it. The tab is chosen again when the page's fresh read has the row on another tab (marked or undone from a Mission page meanwhile).
+- On a paired phone the pages read only: a material with a room links to it, the others are plain text; no content box, no room default, no new-Mission form, no delete, no add, remove, link or picker, and the chips, status and fields are locked, with a note to make changes on the Mac.
 - Motion: the current PR stage and a running Task's dot pulse three times, then rest; none with reduced motion.
+- In the room (`public/review-mission.js`): the room's header goes back to the Mission (its first button, instead of the host Task Studio made for the room; a room of a Task the captain started goes back to that Task), links to it by its title, and has the captain's "Got it" (`aria-pressed`). A material's row opens `#/room/<room>?mission=<id>`, so a reload keeps the Mission; from anywhere else the first active one that uses the room is linked. The button is about the room's subject: pressed only when every material bound to the room is marked, in any Mission; one click marks the rest, a click while pressed takes all back. Nothing else sets or clears it: a newer version leaves the mark. It changes once Studio has kept it, with one short burst (none with reduced motion); a write that fails leaves it as it was and says why under the header. A room no Mission uses shows neither, and a paired phone sees the state without the button. While the room has no page and the Mission's default skill has left the library, one line says Studio's default is used.
 - Unfiled (`#/unfiled`).
 - Sidebar (phase 5's UI half, pulled forward; docs/units/backbone-nav.md): the Missions item first, with the number waiting on the captain; right under it, the Missions section listing each active or paused Mission (paused ones dimmed and marked Paused), closed by + New Mission; then Unfiled, whose count is the overview's one line (PRs not live yet, Tasks and cards in no Mission). The Board, Tasks and Library left the sidebar and light Missions when open; so does `#/firstmate` (Firstmate opens from the floating button). With no active or paused Mission the section is not drawn (the overview has the form).
 - Missions is home: an empty hash opens `#/missions`. The first-run Firstmate welcome is shown above the Missions overview, and redraws in place when the account or Firstmate state changes.
-- Every user value is a text child, never markup, and never passes through `T()`: in 简体中文 only Studio's own words convert, what the captain typed (who, what) stays as typed. Freshness: the page's stream, its reconnect and the tab becoming visible refetch what is open, at most once a second.
+- Every user value is a text child, never markup, and never passes through `T()`: in 简体中文 only Studio's own words convert, what the captain typed (who, what) stays as typed. Freshness: the page's stream (on a Mission page also the review rooms' events), its reconnect and the tab becoming visible refetch what is open, at most once a second.
 
-Files: `src/missions.ts`, `src/mission-routes.ts`, `src/mission-intake.ts`, `public/missions.js`, `public/missions.css`; tests `tests/missions.ts`, `tests/mission-intake.ts` (drafting samples, sources, the intake and create routes with a stub fetch and runner), `tests/mission-start.ts` (a Task started on a Mission: the link, every refusal, the staffing confirmation), `tests/missions-ui.mjs`, `tests/missions-fixture.ts`, `tests/missions-pr-ui.mjs` (`bun run test:missions`). `tests/missions-pr-ui.mjs` drives Studio against the fictional GitHub PR watch's suites use and compares each PR on the Mission page and overview with the Pull requests page in the same Studio: open in review, needs a fix, ready to merge, merged on staging only, production partly on (pods), live, marked live by hand (and its Undo), a missed service (and Not needed).
+Files: `src/missions.ts`, `src/mission-routes.ts`, `src/mission-rooms.ts`, `src/mission-intake.ts`, `public/missions.js`, `public/review-mission.js`, `public/missions.css`; tests `tests/missions.ts`, `tests/mission-rooms.ts`, `tests/mission-intake.ts` (drafting samples, sources, the intake and create routes with a stub fetch and runner), `tests/mission-start.ts` (a Task started on a Mission: the link, every refusal, the staffing confirmation), `tests/missions-ui.mjs`, `tests/missions-fixture.ts`, `tests/missions-pr-ui.mjs` (`bun run test:missions`). `tests/missions-pr-ui.mjs` drives Studio against the fictional GitHub PR watch's suites use and compares each PR on the Mission page and overview with the Pull requests page in the same Studio: open in review, needs a fix, ready to merge, merged on staging only, production partly on (pods), live, marked live by hand (and its Undo), a missed service (and Not needed).
 
 ## What phase 1 does not do
 
-- No review room on a material (phase 2), no Firstmate thread per Mission (phase 3), no Here target protocol (phase 4), no removals (phase 5). Phase 5's sidebar change is done (docs/units/backbone-nav.md); no route, page or server code is removed.
-- No live read for Firstmate: `missions`, `mission` and `unfiled` are `TOOL_PAGES` of `studio_manual` (`manual/studio/pages/missions.md`), not an observe kind, until a later phase.
+- No Firstmate thread per Mission (phase 3), no Here target protocol (phase 4), no removals (phase 5). Phase 5's sidebar change is done (docs/units/backbone-nav.md); no route, page or server code is removed.
+- Firstmate reads a Mission and its review rooms' questions with `studio_get {ref: "mission:M-01"}` (`src/observe/kinds/mission.ts`, docs/units/observe.md), and only reads. Unfiled has no read tool: it is the manual's (`TOOL_PAGES`).
 - PR follow and grant cards stay in the Inbox; they are not moved onto Mission pages.
 - Linking is the captain's: the page, Unfiled, or a Task started from the Mission page (linked by that start). Nothing else files work.
 - No model drafts a Mission, and no PDF or signed-in website is read (paste the text); having Firstmate rewrite a draft is a later step.

@@ -194,7 +194,7 @@ const explainRec = (E: any, run: string) => E.trusted(run).entries.filter((x: an
   sim.transformNext("GET", (v: any) => ({ ...v, head: { ...v.head, ref: EVIL_REF } }), "/pulls/1");
   const opened: any = await room.openPr("https://github.com/fixture/project/pull/1/"), pid = prRoomId("fixture/project", 1);
   const v1: any = room.view(pid, true), cacheDir = join(H.data, "review-room", "cache"), caches = existsSync(cacheDir) ? Bun.spawnSync(["ls", cacheDir]).stdout.toString().trim().split("\n") : [];
-  ok(opened.id === pid && opened.href === `#/room/${pid}` && v1.subject.url === "https://github.com/fixture/project/pull/1" && v1.head === A && v1.prState.state === "open" && v1.task?.id === host.id, "the pasted URL opens the pull request's room at its head, hosted by the Task that published it", JSON.stringify({ s: v1.subject, head: v1.head, task: v1.task }));
+  ok(opened.id === pid && opened.href === `#/room/${pid}` && v1.subject.url === "https://github.com/fixture/project/pull/1" && v1.head === A && v1.prState.state === "open" && v1.task?.id === host.id && !("host" in v1.task), "the pasted URL opens the pull request's room at its head, hosted by the Task that published it", JSON.stringify({ s: v1.subject, head: v1.head, task: v1.task }));
   ok(sim.calls.length > 0 && sim.calls.every((c) => c.method === "GET") && ["/pulls/1", "/pulls/1/reviews?per_page=100&page=1", "/pulls/1/comments?per_page=100&page=1", "/issues/1/comments?per_page=100&page=1", "/pulls/1/files?per_page=100&page=1"].every((p) => sim.calls.some((c) => c.path === p)),
     "GitHub is only read: every API call is a GET of the pull request, its reviews, comments and files", JSON.stringify(sim.calls.map((c) => `${c.method} ${c.path}`)));
   const cache = join(cacheDir, caches[0] ?? "-");
@@ -285,6 +285,15 @@ const explainRec = (E: any, run: string) => E.trusted(run).entries.filter((x: an
     ok(vs.length >= 1 && /merged/.test(vs.at(-1)?.summary ?? "") && lib.get(aid)?.project === "proj" && snap?.kind === "review-room-pages" && snap.room === pid && snap.pages.length === versionsAfterMerge && snap.integrity.length === 0 && sim.calls.length === calls2,
       "a merged pull request's room is saved to the Library under its project, its pages whole; with Studio's cache removed it still opens, nothing read from GitHub", JSON.stringify({ aid, vs: vs.map((v: any) => v.summary), project: aid && lib.get(aid)?.project, kind: snap?.kind, pages: snap?.pages?.length })); }
 
+  // ---- a room finished by an older Studio (no count of the pages it saved): its next notice saves nothing again, a page made later is saved ----
+  { const { ArtifactStore } = await import("../src/artifacts"), f = join(H.data, "review-room", "pr", `${pid}.json`), aid = (room.view(pid) as any).library.artifact, count = () => new ArtifactStore(H.data).versions(aid).length;
+    const older = () => { const r = JSON.parse(readFileSync(f, "utf8")); delete r.finished.pages; writeFileSync(f, JSON.stringify(r)); return installReviewRoom(E, { dataDir: H.data, projects: new Projects(H.data), github: (p: any) => p.github?.repository === grant.repository ? adapter : null }); };
+    const n0 = count(), one = older(); one.explain.select(pid, "studio-baton"); await one.settle(pid); const kept = JSON.parse(readFileSync(f, "utf8")).finished;
+    ok(count() === n0 && kept.pages === versionsAfterMerge, "a room an older Studio finished is not saved to the Library a second time with the same pages", JSON.stringify([n0, count(), kept]));
+    const two = older(), Y2 = two.explain; await two.check(pid); script.push(baton("Made after it finished")); const o: any = Y2.offer(pid, "studio-baton", "generate"); await Y2.generate(pid, { skill: "studio-baton", confirm: o.hash }, "captain"); await until(() => !Y2.running(pid), 60000); await two.settle(pid);
+    ok(Y2.view(pid).versions.length === versionsAfterMerge + 1 && count() === n0 + 1 && (two.librarySnapshot(aid) as any).pages.length === versionsAfterMerge + 1, "and a page made after it finished is saved, once", JSON.stringify([Y2.view(pid).versions.length, Y2.view(pid).runs.at(-1)?.error, n0, count()]));
+    two.explain.select(pid, "studio-baton"); await two.settle(pid); ok(count() === n0 + 1, "a notice after that saves nothing more", String(count())); }
+
   // ---- a fork's pull request no Studio Task made: readable, no paid run ----
   const C = (() => { must(scratch, ["checkout", "-qb", "patch-1", "main"]); writeFileSync(join(scratch, "b.txt"), "from a fork\n"); must(scratch, ["add", "b.txt"]); must(scratch, [...id, "commit", "-qm", "Add b"]); return must(scratch, ["rev-parse", "HEAD"]); })();
   must(scratch, ["push", "-q", bare, `${C}:refs/pull/2/head`]); const remoteNow = remoteRefs();
@@ -364,7 +373,7 @@ const explainRec = (E: any, run: string) => E.trusted(run).entries.filter((x: an
   script.push(baton("It adds a second line"));
   const h1 = await pageIn(room, opened.id, "captain (desktop test)");
   const hosts = E.list().filter((r: any) => r.workflow === "review-room-host"), host = hosts[0], v1: any = room.view(opened.id);
-  ok(hosts.length === 1 && host.params.project === "proj" && host.params.pr === "https://github.com/fixture/project/pull/5" && v1.task?.id === host.id && h1?.status === "done" && X.view(opened.id).versions.length === 1,
+  ok(hosts.length === 1 && host.params.project === "proj" && host.params.pr === "https://github.com/fixture/project/pull/5" && v1.task?.id === host.id && v1.task.host === true && h1?.status === "done" && X.view(opened.id).versions.length === 1,
     "the first confirmed page makes one host Task for this pull request, and the page is made on it", JSON.stringify([hosts.map((r: any) => r.id), h1?.status, h1?.error]));
   { const picked: any = room.setTutor(opened.id, { provider: "codex", model: "other-model" }, "captain");
     ok(picked.offer.provider === "codex" && picked.offer.independence.level === null && /unknown/.test(picked.offer.independence.en) && !/Different vendor/.test(picked.offer.independence.en),

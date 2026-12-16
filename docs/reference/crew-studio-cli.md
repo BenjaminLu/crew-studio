@@ -16,7 +16,7 @@ Tool: `studio_now`.
 
 ### `crew-studio list <kind> [--cursor …] [--depth …] [--<filter> value …]`
 
-List one kind of Studio entity with each one's summary: task (Tasks, newest first), card (cards waiting for the captain, most urgent first), room (review rooms), pr (watched pull requests; merged ones until production), workflow, project, skill (versions; a script skill's approval and environment), crew (seats), terminal (state only), artifact, doc, doctor, settings, peer. Any other --key value is a filter of that kind (e.g. --tab merged, --open true).
+List one kind of Studio entity with each one's summary: task (Tasks, newest first), card (cards waiting for the captain, most urgent first), room (review rooms), pr (watched pull requests; merged ones until production), workflow, project, skill (versions; a script skill's approval and environment), crew (seats), terminal (state only), artifact, doc, doctor, settings, peer, mission (the captain's goals). Any other --key value is a filter of that kind (e.g. --tab merged, --open true).
 
 Tool: `studio_list`.
 

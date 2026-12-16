@@ -12,6 +12,8 @@
 // Studio, issue text) emits none of its untrusted fields, wrapped or not.
 import { redactJSON } from "../secure";
 import type { Engine } from "../runtime/engine";
+import type { MissionPage } from "../mission-routes";
+import type { Mission } from "../missions";
 import type { FocusStore } from "./focus";
 
 export type Trust = "studio" | "captain" | "untrusted";
@@ -59,6 +61,8 @@ export type Sources = {
   settings?: () => Record<string, unknown> | null;
   /** introduced LAN peers and paired phones (src/lan/relay.ts, src/remote/pairing.ts) */
   peers?: () => { lan: any[]; phones: any[] } | null;
+  /** Missions (src/mission-routes.ts): the store's list, and read(id), a Mission's page with nothing saved */
+  missions?: () => { list(): Mission[]; read(id: string): MissionPage | null } | null;
 };
 /** One line of Studio's event log (src/rawlog.ts RawEv). */
 export type LogEvent = { seq: number; ts: string; type: string; task: string | null; actor: string; pr: number | null; summary: any; data: any; workflow?: string };
@@ -79,7 +83,7 @@ export type KindDef = {
   about: string;
   /** the project an entity belongs to, for a grant's scope (P2); null: Studio-wide */
   scope: (e: Entity) => string | null;
-  /** may an external CLI grant ever see it (P2)? settings, grants, peers and terminals never */
+  /** may an external CLI grant ever see it (P2)? settings, grants, peers, terminals and Missions never */
   grantable: boolean;
   /** whose view it is read as: the captain's desktop board */
   viewer: "desktop";
@@ -104,10 +108,10 @@ export type KindDef = {
   logFields?: FieldDecl[];
 };
 /** Kinds no external CLI grant may ever reach (the grant list and focus are no kind, and never reachable either). */
-export const NEVER_GRANTABLE = ["settings", "grant", "peer", "terminal", "focus"] as const;
+export const NEVER_GRANTABLE = ["settings", "grant", "peer", "terminal", "focus", "mission"] as const;
 /** Board pages that are no entity's but a read tool's: the board and the Firstmate panel (studio_now), the activity log, one
- *  event and the retro (studio_events), the roadmap (a static page: the manual), and Missions, a Mission and Unfiled (the manual until Firstmate reads a Mission live). The coverage test reads these too. */
-export const TOOL_PAGES: Record<string, string> = { board: "studio_now", firstmate: "studio_now", activity: "studio_events", event: "studio_events", retro: "studio_events", roadmap: "studio_manual", missions: "studio_manual", mission: "studio_manual", unfiled: "studio_manual" };
+ *  event and the retro (studio_events), the roadmap (a static page: the manual), and Unfiled (the manual). The coverage test reads these too. */
+export const TOOL_PAGES: Record<string, string> = { board: "studio_now", firstmate: "studio_now", activity: "studio_events", event: "studio_events", retro: "studio_events", roadmap: "studio_manual", unfiled: "studio_manual" };
 
 /** studio_logs' and studio_events' `since`: a cursor they gave ("seq:42"), or a time (ISO 8601). */
 export function sinceOf(since: string | null): { seq: number | null; at: number | null } {

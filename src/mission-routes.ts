@@ -8,31 +8,44 @@
 //   GET  /api/missions/<id>       one Mission with its tasks, PRs (stage, PR watch's row, missed services; the captain's
 //                                 first) and what waits on the captain
 // Finishing (status done) is never refused; its answer lists the PRs not in production yet (notLive).
-//   POST /api/missions/<id>[/done|/link|/materials|/asks|/delete]
+//   POST /api/missions/<id>[/done|/link|/materials|/asks|/room-default|/delete]
+//   POST /api/missions/<id>/materials/<mid>/room   open the material's review room (src/mission-rooms.ts)
+//   GET  /api/missions/rooms/<room>                the materials bound to a room
+//   POST /api/missions/rooms/<room>/understood     the captain's "Got it", on or off
 //   POST /api/missions/pick-paths (desktop, macOS) a Finder dialog for files and folders, several at once
 //                                 (src/folder-picker.ts): answers {paths:[{path, folder}]} or {cancelled:true} and adds
 //                                 nothing; the page then sends them to /materials as addMany. The overview's read and a
 //                                 Mission's carry pathPicker: whether the page offers the button.
 // A linked task or PR that Studio no longer knows is kept and shown with found:false. There are no cost fields.
+import { homedir } from "node:os";
 import { hasSession } from "./csrf";
+import { readDocumentBody } from "./domain/review-doc";
+import { ROOM_ID, isRoomHostWorkflow } from "./domain/review-room";
 import { FolderPickerError, type FolderPicker } from "./folder-picker";
 import { IntakeError, intake, type ReadDeps } from "./mission-intake";
-import { MissionStore, applyLive, byYouFirst, liveChanges, missionPending, missionSummary, notLive, prEntry, recordedLive, unfiled, type CardRef, type Mission, type MissionStatus, type PrRow } from "./missions";
+import { contentOf, createMaterialRooms, materialRow, openError, type MaterialRow, type RoomsPort } from "./mission-rooms";
+import { MissionStore, applyLive, byYouFirst, liveChanges, materialsOfRoom, missionPending, nextMaterialId, missionSummary, notLive, prEntry, recordedLive, unfiled, type CardRef, type Mission, type MissionStatus, type PrRow } from "./missions";
 
 export type MissionDeps = { dataDir: string; session: string;
   runs: () => { id: string; title: string; status: string; workflow: string }[];
   openCards: () => CardRef[];
   prRows: () => (PrRow & { title: string; url: string; repo: string; number: number })[] | null;
   artifacts?: () => { id: string; title: string; url: string | null }[];
+  /** the review room (null: not installed), the skill library, and a Library artifact as a document or the room it was saved from */
+  rooms: () => RoomsPort | null; skills: () => { id: string; name: string }[]; artifactDoc: (id: string) => { room: string } | { name: string; base64: string } | null;
+  /** what ~/ is in a file material (tests) */
+  home?: string;
   /** shared with the Add local project form, so only one Finder dialog is ever open */
   picker?: Pick<FolderPicker, "supported" | "pickMany">;
   /** reading a document for a new Mission: GitHub's fetch and Studio's token (absent: GitHub "not connected"), the
    *  textutil runner, the platform; src/server.ts passes the real ones, tests stubs */
   intake?: Omit<ReadDeps, "signal"> };
+export type MissionPage = { mission: Mission; pending: ReturnType<typeof missionPending>; tasks: { id: string; title: string; status: string | null; found: boolean }[];
+  prs: ReturnType<typeof prEntry>[]; materials: MaterialRow[] };
 
 class Bad extends Error {}
 const str = (v: unknown, what: string) => { if (typeof v !== "string" || !v.trim()) throw new Bad(`${what} is required`); return v; };
-const KINDS = ["link", "pr", "file", "folder", "artifact", "room"];
+const KINDS = ["link", "pr", "file", "folder", "artifact", "room", "note"];
 const MAX_ADD = 100;
 /** one material as a write sends it: a known kind and a reference of that kind's shape */
 const material = (a: any) => { if (!a || typeof a !== "object") throw new Bad("each material is an object"); const kind = String(a.kind), ref = str(a.ref, "ref");
@@ -60,11 +73,13 @@ function checkRef(kind: string, ref: string) {
   if (kind === "link") { let u: URL; try { u = new URL(ref); } catch { throw new Bad("a link must be an http(s) URL"); } if (u.protocol !== "http:" && u.protocol !== "https:") throw new Bad("a link must be an http(s) URL"); }
   else if (kind === "file" || kind === "folder") { if (!((ref.startsWith("/") && !ref.startsWith("//")) || ref.startsWith("~/"))) throw new Bad("a file must be an absolute path or start with ~/"); }
   else if (kind === "pr") { if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+#\d+$/.test(ref)) throw new Bad("a pull request is owner/repo#N"); }
+  else if (kind === "note") { if (ref.length > 2000) throw new Bad("a note is at most 2000 characters"); }
   else if (!/^[A-Za-z0-9._:-]{1,120}$/.test(ref)) throw new Bad(`a ${kind} reference is an id of letters, digits and . _ : -`);
 }
 
 export function createMissionRoutes(d: MissionDeps) {
   const store = new MissionStore(d.dataDir);
+  const rooms = createMaterialRooms({ store, dataDir: d.dataDir, home: d.home ?? homedir(), rooms: d.rooms, artifactDoc: d.artifactDoc });
   const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
   // PR watch's rows; a throw or an answer of another shape reads as "PR watch unavailable" (every stage unknown), never a 500
   const rowsNow = () => { try { const r = d.prRows(); return Array.isArray(r) ? r.filter((x) => x && typeof x === "object" && typeof x.id === "string") : null; } catch { return null; } };
@@ -72,28 +87,30 @@ export function createMissionRoutes(d: MissionDeps) {
   const finder = (rows: ReturnType<typeof rowsNow>) => (id: string) => rows?.find((r) => key(r.id) === key(id)) ?? null;
 
   /** what a read learns for good, written under the Mission's lock: PR watch drops a live row 14 days later, so the live
-   *  time and a pr-live tick must not depend on the row still being there. A write that fails still answers the read. */
-  const remember = (m: Mission, rowOf: (id: string) => PrRow | null): Mission => {
+   *  time and a pr-live tick must not depend on the row still being there. A write that fails still answers the read.
+   *  save false: the answer shows what was learned, and the Mission's file is left alone */
+  const remember = (m: Mission, rowOf: (id: string) => PrRow | null, save = true): Mission => {
     const ch = liveChanges(m, rowOf); if (!ch) return m;
-    try { return store.update(m.id, (x) => applyLive(x, liveChanges(x, rowOf) ?? ch)); }
-    catch { const copy = structuredClone(m); applyLive(copy, ch); return copy; }
+    if (save) try { return store.update(m.id, (x) => applyLive(x, liveChanges(x, rowOf) ?? ch)); } catch { /* shown below all the same */ }
+    const copy = structuredClone(m); applyLive(copy, ch); return copy;
   };
-  const page = (m: Mission) => {
-    const runs = d.runs(), rows = rowsNow(), cards = d.openCards();
+  const page = (m: Mission, save = true): MissionPage => {
+    const runs = d.runs(), rows = rowsNow(), cards = d.openCards(), rr = d.rooms();
     const rowOf = finder(rows);
-    m = remember(m, rowOf);
+    m = remember(m, rowOf, save);
     return { mission: m, pending: missionPending(m, cards),
       tasks: m.tasks.map((id) => { const r = runs.find((x) => key(x.id) === key(id)); return { id, title: r?.title ?? id, status: r?.status ?? null, found: !!r }; }),
       // the PRs that wait on the captain (a fix, a merge, a service a release may have missed) come first
       prs: byYouFirst(m.prs.map((id) => prEntry(id, rowOf(id), recordedLive(m, id)))),
-      materials: m.materials };
+      materials: m.materials.map((x) => materialRow(x, rr)) };
   };
   const unfiledNow = (all = rowsNow()) => {
     const runs = d.runs(), rows = all ?? [], cards = d.openCards();
     const u = unfiled(store.list(), runs, rows.map((r) => r.id), cards);
     // each PR with its stage as a Mission page shows it; the ones not in production yet first
     const prs = rows.filter((r) => u.prs.includes(r.id)).map((r) => prEntry(r.id, r));
-    return { tasks: runs.filter((r) => u.tasks.includes(r.id)), prs: [...prs.filter((p) => notLive(p.stage)), ...prs.filter((p) => !notLive(p.stage))], cards: cards.filter((c) => u.cards.includes(c.id)) };
+    // a review room's host Task is the room's own: nothing to file
+    return { tasks: runs.filter((r) => u.tasks.includes(r.id) && !isRoomHostWorkflow(r.workflow)), prs: [...prs.filter((p) => notLive(p.stage)), ...prs.filter((p) => !notLive(p.stage))], cards: cards.filter((c) => u.cards.includes(c.id)) };
   };
 
   function edit(m: Mission, sub: string, b: any) {
@@ -123,19 +140,26 @@ export function createMissionRoutes(d: MissionDeps) {
     } else if (sub === "materials") {
       const one = material;
       const push = (x: { kind: string; ref: string; title: string }) => {
-        let n = m.materials.length + 1; while (m.materials.some((y) => y.id === `m${n}`)) n++;
-        m.materials.push({ id: `m${n}`, kind: x.kind as any, title: x.title, ref: x.ref, source: "manual", addedAt: new Date().toISOString() });
+        // a note's room goes by its material's id: no id is given twice (src/missions.ts nextMaterialId)
+        m.materials.push({ id: nextMaterialId(m, (id) => rooms.idTaken(m.id, id)), kind: x.kind as any, title: x.title, ref: x.ref, source: "manual", addedAt: new Date().toISOString() });
       };
       if (b.add) push(one(b.add));
       // several at once (the Finder dialog): every one is checked before any is added; a path already in the list is skipped
       else if (Array.isArray(b.addMany)) {
         if (!b.addMany.length || b.addMany.length > MAX_ADD) throw new Bad(`addMany takes 1 to ${MAX_ADD} materials`);
         const all = b.addMany.map(one);
-        for (const x of all) if (!m.materials.some((y) => y.kind === x.kind && y.ref === x.ref)) push(x);
+        for (const x of all) if (!m.materials.some((y) => y?.kind === x.kind && y.ref === x.ref)) push(x);
       } else if (typeof b.remove === "string") {
         if (!m.materials.some((x) => x.id === b.remove)) throw new Bad("no such material");
         m.materials = m.materials.filter((x) => x.id !== b.remove);
       } else throw new Bad("add, addMany or remove");
+    } else if (sub === "room-default") {
+      if (b.clear === true && Object.keys(b).length === 1) m.roomDefault = null;
+      else {
+        if (typeof b.skill !== "string" || (b.prompt !== undefined && typeof b.prompt !== "string")) throw new Bad("send {skill, prompt} or {clear: true}");
+        if (!d.skills().some((s) => s.id === b.skill)) throw new Bad("Pick a skill from Studio's skill library (the Skills page) / 請從 Studio 的技能庫（技能頁）挑一個技能");
+        m.roomDefault = { skill: b.skill, prompt: b.prompt ?? "" };
+      }
     } else if (sub === "asks") {
       if (b.add) {
         let n = m.asks.length + 1; while (m.asks.some((x) => x.id === `a${n}`)) n++;
@@ -152,9 +176,33 @@ export function createMissionRoutes(d: MissionDeps) {
     }
   }
 
-  return { store, async handle(req: Request, url: URL, who: { kind: string }, writing: boolean): Promise<Response | null> {
+  /** /api/missions/rooms/<room>[/understood] */
+  async function ofRoom(req: Request, room: string, sub: string, write: boolean): Promise<Response | null> {
+    if (write !== (sub === "understood") || (sub && sub !== "understood")) return null;
+    if (!ROOM_ID.test(room)) return json({ error: "no such review room", code: "notFound" }, 404);
+    // active first, then by id: a mark or an edit changes no order, so a room opened from elsewhere keeps its Mission
+    const order = ["active", "paused", "done"], place = (m: Mission) => order.indexOf(m.status);
+    if (!write) return json({ missions: materialsOfRoom(store.list().sort((a, b) => place(a) - place(b) || a.id.localeCompare(b.id, "en", { numeric: true })), room).map(({ mission: m, material: x }) => ({ id: m.id, title: m.title, emoji: m.emoji, material: { id: x.id, title: x.title, understood: x.understood ?? null } })) });
+    const b: any = await req.json().catch(() => null);
+    if (typeof b?.on !== "boolean") throw new Bad("on is true or false");
+    let materials = 0;
+    try { materials = rooms.understood(room, b.on); }
+    catch (e: any) { console.error(`"Got it" could not be saved: ${e?.stack ?? e}`); return json({ error: "Studio could not save the Mission's file / Studio 沒有存到任務目標的檔案", code: "failed" }, 500); }
+    return materials ? json({ materials }) : json({ error: "no material has this review room", code: "notFound" }, 404);
+  }
+  async function openRoom(req: Request, id: string, material: string): Promise<Response> {
+    const r = await readDocumentBody(req); if ("refused" in r) return json(r.refused, r.status);
+    try { return json(await rooms.open(id, material, contentOf(r.body))); }
+    // what was sent being too large is 413, as POST /api/review-room/open-doc answers; a file on this Mac is the material's own fault: 400
+    catch (e) { const { status, ...x } = openError(e); return json(x, x.code === "too_large" && Object.keys(r.body ?? {}).length ? 413 : status); }
+  }
+
+  return { store,
+    /** what GET /api/missions/<id> answers, without saving a done tick; null: no such Mission */
+    read(id: string): MissionPage | null { const m = store.get(id); return m ? page(m, false) : null; },
+    async handle(req: Request, url: URL, who: { kind: string }, writing: boolean): Promise<Response | null> {
     const parts = url.pathname.split("/").filter(Boolean);
-    if (parts[0] !== "api" || parts[1] !== "missions" || parts.length > 4) return null;
+    if (parts[0] !== "api" || parts[1] !== "missions" || parts.length > 6) return null;
     const id = parts[2], sub = parts[3] ?? "";
     if (id === "pick-paths" && !sub) {
       if (req.method !== "POST") return json({ error: "use POST" }, 405);
@@ -174,12 +222,15 @@ export function createMissionRoutes(d: MissionDeps) {
       catch (e: any) { if (e instanceof IntakeError) return json({ error: e.message, tw: e.tw, code: e.code }, e.status);
         return json({ error: "Studio could not read that document.", tw: "Studio 讀不了這份文件。", code: "failed" }, 500); }
     }
-    if (!["", "done", "link", "materials", "asks", "delete"].includes(sub)) return null;
-    const write = req.method === "POST";
+    const write = req.method === "POST", opens = write && parts.length === 6 && sub === "materials" && parts[5] === "room", inRooms = id === "rooms" && !!parts[3] && parts.length <= 5;
+    if (!opens && !inRooms && (parts.length > 4 || !["", "done", "link", "materials", "asks", "room-default", "delete"].includes(sub))) return null;
     if (!write && req.method !== "GET") return null;
     if (write) { if (who.kind !== "desktop") return json({ error: "do this on the Mac", code: "desktopOnly" }, 403); }
     else if (who.kind === "desktop" && !hasSession(req, d.session)) return json({ error: "open Studio with its session link", code: "session" }, 401);
     try {
+      if (inRooms) return await ofRoom(req, parts[3], parts[4] ?? "", write);
+      if (id === "rooms") return null;
+      if (opens) return await openRoom(req, id, parts[4]);
       if (!id) {
         if (!write) {
           // PR watch read once for the whole answer

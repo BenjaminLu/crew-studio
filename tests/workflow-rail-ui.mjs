@@ -32,6 +32,7 @@ try {
   ok((await p.textContent("[data-rail-end='closed']")).includes("closed without finishing") && !(await p.textContent("[data-rail-ends]")).includes("ends as"), "an end says what it means, not its raw result word");
   ok(await p.locator("[data-rail-strip] .r-sstart .r-sdot").count() === 1 && await p.locator("[data-rail-strip] .r-sstart svg").count() === 0, "the strip starts with a dot, not a Run triangle");
   ok(await p.locator("[data-rail-detours] .wf-chip.back").count() >= 1 && !(await p.locator(".wf-chip.end").allTextContents()).some((t) => t.includes("↩")), "a detour's way back is a pink return; an end never shows ↩");
+  ok(await p.locator("[data-rail-detours] .wf-chip.back svg path").first().getAttribute("d") === "M9 14 4 9l5-5", "a return chip has the rail's own return arrow, not another page's icon of the same name");
   ok(/^[A-Z]/.test(await p.textContent("[data-rail-story] .wf-2").then((t) => t.trim())), "the how-line after the sentence is one capitalised sentence");
   await tryStep("keyboard", async () => {
   // keyboard: Enter on a step puts the focus in the drawer's title, Escape gives it back to the step

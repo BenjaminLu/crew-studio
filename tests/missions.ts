@@ -3,7 +3,7 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MissionStore, missionPending, missionSummary, prCounts, prEntry, prMissed, prStage, prWatchOf, unfiled, type CardRef, type Mission } from "../src/missions";
+import { MissionStore, materialsOfRoom, missionPending, missionSummary, prCounts, prEntry, prMissed, prStage, prWatchOf, recordedLive, unfiled, type CardRef, type Mission } from "../src/missions";
 import { createMissionRoutes } from "../src/mission-routes";
 import { suite } from "./rt-harness";
 const { ok, end } = suite("missions");
@@ -105,7 +105,7 @@ const rdir = mkdtempSync(join(tmpdir(), "crew-mroutes-"));
 let prs: any[] | null = [{ id: "acme/api#12", open: false, merged: true, next: null, title: "Ledger", url: "https://example.com/pr/12", repo: "acme/api", number: 12, envs: [{ name: "prod", on: true, production: true }] }];
 const R = createMissionRoutes({ dataDir: rdir, session: SESSION,
   runs: () => [{ id: "R-001", title: "Port ledger", status: "running", workflow: "w" }, { id: "R-002", title: "Docs", status: "succeeded", workflow: "w" }],
-  openCards: () => [card("c1", "R-001")], prRows: () => prs });
+  openCards: () => [card("c1", "R-001")], prRows: () => prs, rooms: () => null, skills: () => [], artifactDoc: () => null });
 const bodies: string[] = [];
 const call = async (method: string, path: string, body?: unknown, o: { session?: boolean; kind?: string } = {}) => {
   const headers: Record<string, string> = { origin: "http://127.0.0.1" };
@@ -177,7 +177,7 @@ ok((await call("POST", "/api/missions/M-01/materials", { add: { kind: "folder", 
 for (const id of t.j.materials.map((x: any) => x.id)) await call("POST", "/api/missions/M-01/materials", { remove: id });
 // the Finder dialog itself: desktop with Studio's session only; the read tells the page whether to offer the button
 { const calls: number[] = [];
-  const PK = createMissionRoutes({ dataDir: rdir, session: SESSION, runs: () => [], openCards: () => [], prRows: () => [],
+  const PK = createMissionRoutes({ dataDir: rdir, session: SESSION, runs: () => [], openCards: () => [], prRows: () => [], rooms: () => null, skills: () => [], artifactDoc: () => null,
     picker: { supported: true, pickMany: async () => { calls.push(1); return { paths: [{ path: "/Users/you/specs", folder: true }] }; } } });
   const go = async (method: string, path: string, o: { session?: boolean; kind?: string } = {}) => {
     const headers: Record<string, string> = { "content-type": "application/json" }; if (o.session !== false) headers["x-crew-session"] = SESSION;
@@ -224,13 +224,22 @@ ok((await call("POST", "/api/missions/M-01/link", { kind: "task", ref: "R".repea
 ok((await call("POST", "/api/missions/M-01/done", { evidence: { id: "d1", pr: "a".repeat(201) } })).status === 400, "over-long evidence pr is 400");
 { let n = 0, last = 200; for (let i = 0; i < 205 && last === 200; i++) { last = (await call("POST", "/api/missions/M-01/link", { kind: "pr", ref: `acme/api#${i + 100}`, on: true })).status; n++; }
   ok(last === 400 && n > 150 && n <= 201, "prs list is capped at 200", `${n} ${last}`); }
-prRows_throws: { const T = createMissionRoutes({ dataDir: rdir, session: SESSION, runs: () => [], openCards: () => [], prRows: () => { throw new Error("boom"); } });
+prRows_throws: { const T = createMissionRoutes({ dataDir: rdir, session: SESSION, runs: () => [], openCards: () => [], prRows: () => { throw new Error("boom"); }, rooms: () => null, skills: () => [], artifactDoc: () => null });
   const rq = new Request("http://127.0.0.1/api/missions", { headers: { "x-crew-session": SESSION } });
   const rs = await T.handle(rq, new URL(rq.url), { kind: "desktop" }, false);
   const rq2 = new Request("http://127.0.0.1/api/missions/M-01", { headers: { "x-crew-session": SESSION } });
   const rs2 = await T.handle(rq2, new URL(rq2.url), { kind: "desktop" }, false);
   const j2: any = await rs2!.json();
   ok(rs!.status === 200 && rs2!.status === 200 && ["unknown", "live"].includes(j2.prs[0].stage) && j2.prs.every((p: any) => p.watch === null), "a throwing prRows never 500s (stage from the record or unknown)", String(rs2!.status)); }
+room_hosts: { const hosts = ["review-room-host", "review-room-dir-host", "review-room-doc-host"].map((workflow, i) => ({ id: `R-10${i}`, title: "Review room host", status: "succeeded", workflow }));
+  const H = createMissionRoutes({ dataDir: mkdtempSync(join(tmpdir(), "crew-mhosts-")), session: SESSION, runs: () => [...hosts, { id: "R-200", title: "Docs", status: "running", workflow: "documents" }],
+    openCards: () => [card("c9", "R-102")], prRows: () => null, rooms: () => null, skills: () => [], artifactDoc: () => null });
+  const read = async (path: string): Promise<any> => { const rq = new Request(`http://127.0.0.1${path}`, { headers: { "x-crew-session": SESSION } }); return (await H.handle(rq, new URL(rq.url), { kind: "desktop" }, false))!.json(); };
+  const o = await read("/api/missions"), l = await read("/api/missions/unfiled");
+  ok(o.unfiled.tasks === 1 && l.tasks.map((x: any) => x.id).join() === "R-200", "the Task Studio makes to host a review room is not the captain's work: never unfiled", JSON.stringify([o.unfiled, l.tasks]));
+  ok(o.unfiled.cards === 1 && l.cards.length === 1, "a card that waits on the captain is listed whatever Task it is on", JSON.stringify(l.cards)); }
+for (const [ref, st] of [["a note, any text: javascript:x # !", 200], ["", 400], ["n".repeat(2001), 400]] as const)
+  ok((await call("POST", "/api/missions/M-01/materials", { add: { kind: "note", title: "t", ref } })).status === st, `note text of ${ref.length} chars is ${st}`);
 ok((await call("POST", "/api/missions/M-01/delete", {})).j.ok === true && (await call("GET", "/api/missions/M-01")).status === 404, "delete");
 
 // ---- PR tracking: PR watch's own row, read defensively ----
@@ -275,7 +284,7 @@ ok((await call("POST", "/api/missions/M-01/delete", {})).j.ok === true && (await
     v("acme/api#2", { open: true, merged: false, next: "fix" }), v("acme/api#3", { open: false, merged: true, live: true }),
     v("acme/api#4", { open: false, merged: true, live: false, view: { repo: "acme/api", tab: "merged", envs: [], ship: { live: false, waits: "production" }, missed: { envs: [{ env: "production", candidates: [{ env: "production", service: "worker", verdict: { verdict: "needs_update" }, ok: null }] }], deploys: [] } } }),
     v("acme/api#5", { open: true, merged: false, next: "merge" }), v("acme/api#8", { open: false, merged: true, live: true }), v("acme/api#9", { open: true, merged: false, next: "approve" })];
-  const PR = createMissionRoutes({ dataDir: pdir, session: SESSION, runs: () => [], openCards: () => [], prRows: () => rows });
+  const PR = createMissionRoutes({ dataDir: pdir, session: SESSION, runs: () => [], openCards: () => [], prRows: () => rows, rooms: () => null, skills: () => [], artifactDoc: () => null });
   const go = async (method: string, path: string, body?: unknown) => { const req = new Request("http://127.0.0.1" + path, { method, headers: { "x-crew-session": SESSION, origin: "http://127.0.0.1", ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
     const res = (await PR.handle(req, new URL(req.url), { kind: "desktop" }, method !== "GET"))!; const t = await res.text(); bodies.push(t); return { status: res.status, j: JSON.parse(t) }; };
   await go("POST", "/api/missions", { title: "Checkout" });
@@ -316,7 +325,7 @@ ok((await call("POST", "/api/missions/M-01/delete", {})).j.ok === true && (await
   const liveRow = (live: boolean, manual = false) => ({ id: "acme/api#20", title: "Ledger", url: "u", repo: "acme/api", number: 20, open: false, merged: true, live, next: null, envs: [],
     view: { repo: "acme/api", tab: live ? "live" : "merged", envs: [], ship: { live, waits: live ? null : "production", liveAt: live ? "2026-12-01T00:00:00.000Z" : null, manual: manual ? { at: "2026-12-01T00:00:00.000Z" } : null } } });
   let rows: any[] | null = [liveRow(true)];
-  const LR = createMissionRoutes({ dataDir: ldir, session: SESSION, runs: () => [], openCards: () => [], prRows: () => rows });
+  const LR = createMissionRoutes({ dataDir: ldir, session: SESSION, runs: () => [], openCards: () => [], prRows: () => rows, rooms: () => null, skills: () => [], artifactDoc: () => null });
   const go = async (method: string, path: string, body?: unknown) => { const req = new Request("http://127.0.0.1" + path, { method, headers: { "x-crew-session": SESSION, origin: "http://127.0.0.1", ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
     const res = (await LR.handle(req, new URL(req.url), { kind: "desktop" }, method !== "GET"))!; const t = await res.text(); bodies.push(t); return { status: res.status, j: JSON.parse(t) }; };
   await go("POST", "/api/missions", { title: "Ledger", done: ["Ledger live"] });
@@ -348,4 +357,37 @@ ok((await call("POST", "/api/missions/M-01/delete", {})).j.ok === true && (await
   ok(JSON.stringify(unc.prLive) === "{}", "a record of a PR the Mission does not link, or of another shape, is not kept", JSON.stringify(unc.prLive));
 }
 ok(!bodies.some((b) => /\bcost\b|\busd\b|price|token_?count/i.test(b)), "no cost fields in any payload");
+// Mission data for rooms
+{
+const old = S.create({ title: "Old file" });
+ok(S.get(old.id)!.roomDefault === undefined && S.list().some((m) => m.id === old.id), "a Mission without the new fields still reads");
+S.update(old.id, (m) => { m.roomDefault = { skill: "baton", prompt: "p".repeat(3000) };
+  m.materials.push({ id: "m1", kind: "note", title: "F3 duplicate submit", ref: "n".repeat(3000), source: "manual", addedAt: "t", room: "DOC-0123456789ab", understood: { at: "t", head: "h" } }); });
+const g = S.get(old.id)!;
+ok(g.roomDefault!.prompt.length === 2000 && g.materials[0].ref.length === 2000, "the default's instructions and a note are capped at 2000");
+ok(materialsOfRoom(S.list(), "DOC-0123456789ab").map((x) => x.material.id).join() === "m1", "a room finds its materials");
+ok(materialsOfRoom(S.list(), "doc-0123456789ab").length === 0, "room ids compare exactly");
+let e2 = ""; try { S.update(old.id, (m) => { m.roomDefault = { skill: "../x", prompt: "" }; }); } catch (e: any) { e2 = e.message; }
+ok(e2 === "unknown skill id", "a malformed skill id is refused", e2);
+S.update(old.id, (m) => { m.roomDefault = null; m.materials[0].room = null; });
+ok(S.get(old.id)!.roomDefault === null && S.get(old.id)!.materials[0].room === null, "null clears the default and the room");
+e2 = ""; try { S.update(old.id, (m) => { m.materials[0].room = "r".repeat(121); }); } catch (e: any) { e2 = e.message; }
+ok(e2 !== "", "a room id over 120 characters is refused", e2);
+const keep = S.create({ title: "Untouched" });
+ok(!("roomDefault" in JSON.parse(require("node:fs").readFileSync(join(dir, "missions", `${keep.id}.json`), "utf8"))), "a Mission file is not given fields it never had");
+// a value of the wrong shape in a file reads as absent: the rest of the material stays, and reading rewrites nothing
+const f = join(dir, "missions", "M-90.json"), mat = (o: any) => ({ id: "m1", kind: "note", title: "F3", ref: "text", source: "manual", addedAt: "t", ...o });
+for (const bad of [{ understood: "yes" }, { understood: { at: 5, head: null } }, { understood: { at: "t" } }, { understood: ["t"] }, { room: 7 }, { room: "../../x" }, { room: "" }, { room: "r".repeat(500) }]) {
+  const bytes = JSON.stringify(mk({ id: "M-90", materials: [mat({ ...bad }), mat({ id: "m2", room: "DOC-0123456789ab", understood: { at: "t", head: null } })] })); writeFileSync(f, bytes);
+  const k = Object.keys(bad)[0], got = S.get("M-90")!;
+  ok(!(k in got.materials[0]) && got.materials[0].ref === "text" && got.materials[1].room === "DOC-0123456789ab" && got.materials[1].understood!.at === "t" && require("node:fs").readFileSync(f, "utf8") === bytes, `${JSON.stringify(bad).slice(0, 50)} reads as absent`, JSON.stringify(got.materials[0]));
+}
+for (const bad of [{ skill: 5, prompt: "" }, { skill: "baton" }, "baton"]) { writeFileSync(f, JSON.stringify(mk({ id: "M-90", roomDefault: bad as any }))); ok(S.get("M-90")!.roomDefault === undefined && S.update("M-90", (m) => { m.goal = "g"; }).goal === "g", `a room default ${JSON.stringify(bad)} reads as absent and blocks no write`); }
+for (const bad of ["2026-12-01", ["2026-12-01"], { "acme/api#1": { at: "t" }, "acme/api#2": "2026-12-01" }]) { // a live record too: no PR reads live on a value that is no time
+  const bytes = JSON.stringify(mk({ id: "M-90", prs: ["acme/api#1", "acme/api#2"], prLive: bad as any })); writeFileSync(f, bytes);
+  const got = S.get("M-90")!, kept = !Array.isArray(bad) && typeof bad === "object";
+  ok(prEntry("acme/api#1", null, recordedLive(got, "acme/api#1")).stage === "unknown" && recordedLive(got, "acme/api#2") === (kept ? "2026-12-01" : null) && require("node:fs").readFileSync(f, "utf8") === bytes, `a live record ${JSON.stringify(bad)} reads as absent where it is wrong`, JSON.stringify(got.prLive)); }
+writeFileSync(f, JSON.stringify(mk({ id: "M-90", materials: [null as any] }))); ok(materialsOfRoom(S.list(), "DOC-0123456789ab").every((x) => x.mission.id !== "M-90"), "an empty entry in a hand-edited file trips nothing");
+}
+
 end();
