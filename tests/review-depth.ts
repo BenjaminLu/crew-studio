@@ -248,7 +248,9 @@ srv.stdout.on("data", (d) => { buf += d; let i; while ((i = buf.indexOf("\\n")) 
 const rpc = (id, method, params) => new Promise((r) => { waiting.set(id, r); srv.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\\n"); });
 await rpc(1, "initialize", {}); const res = (await rpc(2, "tools/call", { name: "img", arguments: {} })).result; srv.kill();
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");`;
+  // like the real CLI, it first lists what the model may use: Studio's tools and MCP server only (src/providers/claude.ts refuses a round without it)
   writeFileSync(join(cliDir, "claude.mjs"), `${mcpCall}
+const argv = process.argv.slice(2); out({ type: "system", subtype: "init", model: argv[argv.indexOf("--model") + 1] ?? "m", tools: (argv[argv.indexOf("--allowedTools") + 1] ?? "").split(",").filter(Boolean), mcp_servers: [{ name: "studio", status: "connected" }] });
 out({ type: "assistant", message: { content: [{ type: "tool_use", id: "tu1", name: "mcp__studio__img", input: {} }] } });
 out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tu1", content: res.content.map((c) => c.type === "image" ? { type: "image", source: { type: "base64", media_type: c.mimeType, data: c.data } } : c) }] } });
 out({ type: "result", subtype: "success", is_error: false, result: "done" });\n`);
