@@ -306,6 +306,11 @@ try {
       // the Finder's batch (addMany, from main's pickMany) gives no id whose note room is still there either
       { await post(`/api/missions/${mid}/materials`, { remove: n2 }); const many = (await post(`/api/missions/${mid}/materials`, { addMany: [{ kind: "note", ref: "A third finding.", title: "F5" }] })).json.materials.at(-1).id, nr3 = await open(many);
         ok(![n1, n2].includes(many) && ![nr.json.room, nr2.json.room].includes(nr3.json.room) && nr3.json.added.n === 1, "nor does a note added with addMany", JSON.stringify([n1, n2, many])); }
+      // an open still running when its note is removed and another added: it makes the room after both, so the later note must not have the id
+      { const gone = await mat("note", "A finding about to go.", "F6"); await post(`/api/missions/${mid}/materials`, { remove: gone });
+        const later = await mat("note", "A later finding.", "F7");
+        const stale = await RR.openDoc({ title: "F6", text: "A finding about to go." }, "captain", { identity: `note:${mid}/${gone}` }); // the open that was still running
+        const lr = await open(later); ok(later !== gone && lr.json.room !== stale.id && lr.json.added.n === 1, "no material id is given twice: an open that ends after its note was removed passes its room to no later note", JSON.stringify([gone, later, stale.id, lr.json.room])); }
       const g0 = asked, pr = await open(await mat("pr", "acme/kit#7")), g1 = asked, prl = await mat("link", `${PULL.html_url}/files#diff-1`), prlr = await open(prl);
       ok(pr.json.room === P.id && prlr.json.room === P.id && g1 > g0, "a pull request and a link to one open its room", JSON.stringify([pr, prlr])); { const g = asked; await open(prl); ok(asked === g, "a later click asks GitHub nothing"); }
       ok((await open(await mat("link", "https://github.com/acme/kit/tree/main"))).json.room === D.id, "a link to a directory opens its room");

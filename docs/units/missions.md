@@ -15,6 +15,7 @@ One file per Mission: `data/missions/<id>.json` (ids `M-01`, `M-02`, ...). It st
 - `roomDefault` (optional, on the Mission): `{skill, prompt}` or null, the skill and instructions its rooms start with. `skill` matches `[A-Za-z0-9][A-Za-z0-9._-]{0,119}` (else "unknown skill id"); `prompt` is cut to 2000 characters. A file without these fields reads as before. An optional value of the wrong shape (a file edited by hand) reads as absent; the file keeps it until the Mission's next edit, which drops it.
 - `asks`: `{id, who, what, status (open|asked|answered|confirmed), answer, at}`.
 - `prLive`: linked PR → when it was first seen live (PR watch's live time). Kept only for a linked PR; unlinking drops it. An entry that is no text reads as absent.
+- `materialSeq` (optional): the highest material number given (`m<N>`); a removed material's id is never given again. A value that is no whole number reads as absent.
 
 Caps: 100 done items, 200 Tasks, 200 PRs, 500 materials, 500 asks. Writes are atomic (temp file, rename) and run under a per-Mission lock that re-reads the file inside the lock. A file of the wrong shape is skipped as corrupt, so no route trips over it.
 
@@ -99,7 +100,8 @@ authorization changes. The only difference is where the Task is filed.
   - the workflow choice: `/api/wf`'s workflows, the ones the Tasks page offers (selectable, none held);
   - the project picker and declared inputs, drawn by runtime's own `startProjectPicker` and `startParamInputs`;
   - "This time", one line that names the Task (without it the Task takes the Mission's title);
-  - the brief, prefilled from the Mission: title, goal, the done items not ticked yet, materials (title and reference)
+  - the brief, prefilled from the Mission: title, goal, the done items not ticked yet, materials (title and reference; a note
+    by reference only, below)
     and linked PRs not already a material. The captain edits it; it is sent after the one line.
   - Start calls runtime's `startOwnRun`, so the staffing confirmation (`staffingConfirm`) shows as it does on the Tasks
     page; Cancel there starts nothing and the panel keeps what was typed. A refusal shows in the panel. After a start
@@ -107,9 +109,11 @@ authorization changes. The only difference is where the Task is filed.
   - `public/runtime.js` exposes these as `window.crewStart` (`workflows`, `fields`, `blocked`, `start`); a helper that
     redraws `#/runs` redraws the Mission page instead while it is open. Nothing is copied into `missions.js`.
 - Materials are written into the brief as paths and links, never copied into the round's sandbox: whether an agent can
-  read one is its workflow's and sandbox's rule.
+  read one is its workflow's and sandbox's rule. A note is named, never quoted: `- Note “<title>” (M-01 m3)`, its title
+  only when the captain gave one, so its text (someone's finding: data, not instructions) never reads as part of the brief.
+  Every material is one line: a title or reference with line breaks is joined.
 
-On the page object each material also has `facts` (its room's `RoomFacts`, or null) and `newer`. `rooms` and `unfiled` are reserved words where a Mission id goes. `createMissionRoutes(...).read(id)` gives the same page object without saving a done tick or a live record (`prLive`).
+On the page object each material also has `facts` (its room's `RoomFacts`, or null) and `newer`. `rooms`, `unfiled`, `intake` and `pick-paths` are reserved words where a Mission id goes. `createMissionRoutes(...).read(id)` gives the same page object without saving a done tick or a live record (`prLive`).
 
 ## A material's room
 
@@ -130,7 +134,7 @@ On the page object each material also has `facts` (its room's `RoomFacts`, or nu
 - A file is judged by its real path: a regular file with a document's extension, within the size limit, outside Studio's data folder. Codes: `gone`, `is_folder`, `bad_type`, `too_large`, `refused`. With no room yet that is a 400; a material that has a room still opens it (200), with the reason in `gone`. The same when its path now leads to another file through a link: that file's text never joins the room.
 - A pull request GitHub does not give (offline, rate limited, signed out, no such number) is 400 `github` with the adapter's reason; a directory is `no_access`.
 - Refusals never name where a link leads. An unexpected error is 500 `failed`, its details only in Studio's log.
-- A new material never gets the id of a removed note whose room is still there, so it cannot take over that room.
+- No material id is given twice in a Mission (`materialSeq`, `nextMaterialId` in `src/missions.ts`), so a note's room never passes to a later material, even when an open of a removed note ends after the next one was added. An older file without `materialSeq` also skips the id of a removed note whose room is still there.
 - "Got it" keeps the time and the room's head on every material bound to that room. A later version leaves it, and `newer` becomes true. A material bound afterwards is not marked.
 
 ## PR stage

@@ -589,7 +589,12 @@ function missionBrief(d) {
   const open = m.done.filter((x) => !x.checked);
   if (open.length) lines.push("", T("Not done yet:", "還沒完成："), ...open.map((x) => `- ${x.text}`));
   const prs = m.prs.filter((p) => !d.materials.some((x) => x.kind === "pr" && x.ref.toLowerCase() === p.toLowerCase()));
-  const mats = [...d.materials.map((x) => (x.title && x.title !== x.ref ? `- ${x.title}: ${x.ref}` : `- ${x.ref}`)), ...prs.map((p) => `- ${p}`)];
+  // one line each: the captain's words never break the brief's own structure. A note is named, never quoted: its text is
+  // someone's finding (data, not instructions; a review room fences it as untrusted), so the brief points at the Mission's material
+  const line = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
+  const noteTitle = (x) => { const t = line(x.title); return t && !line(x.ref).startsWith(t) ? t.slice(0, 120) : null; };
+  const mats = [...d.materials.map((x) => x.kind === "note" ? `- ${T("Note", "筆記")}${noteTitle(x) ? ` “${noteTitle(x)}”` : ""} (${m.id} ${x.id})`
+    : line(x.title) && x.title !== x.ref ? `- ${line(x.title)}: ${line(x.ref)}` : `- ${line(x.ref)}`), ...prs.map((p) => `- ${p}`)];
   if (mats.length) lines.push("", T("Materials:", "資料："), ...mats);
   return lines.join("\n");
 }

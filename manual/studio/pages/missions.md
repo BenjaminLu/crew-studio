@@ -35,8 +35,9 @@ it. Describe the pages from here, never from memory; read what a Mission holds w
   workflow (the ones the Tasks page offers), its project and inputs, one line for what this Task does, and a brief
   prefilled from the Mission (title, goal, done items not ticked yet, materials). Start is the Tasks page's start: the
   same staffing confirmation, staffed start checks, round sandbox, gates and merge authorization. The Task is on the
-  Mission from the start and never shows in Unfiled. Materials go into the brief as paths and links; whether an agent
-  can read one is its workflow's sandbox rule.
+  Mission from the start and never shows in Unfiled. Materials go into the brief as paths and links, a note by its title
+  and id only (its text is someone's finding, never part of the brief); whether an agent can read one is its workflow's
+  sandbox rule.
 - **Unfiled (`#/unfiled`).** The Tasks, pull requests and open cards that no active or paused Mission claims. Each has an
   "Add to Mission" picker. A done Mission no longer claims its work, so that work returns here.
 - **What the captain does there.** Create, edit and delete a Mission, change its status, add, tick and remove "Done when"

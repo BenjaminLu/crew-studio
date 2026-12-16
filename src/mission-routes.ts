@@ -24,7 +24,7 @@ import { ROOM_ID, isRoomHostWorkflow } from "./domain/review-room";
 import { FolderPickerError, type FolderPicker } from "./folder-picker";
 import { IntakeError, intake, type ReadDeps } from "./mission-intake";
 import { contentOf, createMaterialRooms, materialRow, openError, type MaterialRow, type RoomsPort } from "./mission-rooms";
-import { MissionStore, applyLive, byYouFirst, liveChanges, materialsOfRoom, missionPending, missionSummary, notLive, prEntry, recordedLive, unfiled, type CardRef, type Mission, type MissionStatus, type PrRow } from "./missions";
+import { MissionStore, applyLive, byYouFirst, liveChanges, materialsOfRoom, missionPending, nextMaterialId, missionSummary, notLive, prEntry, recordedLive, unfiled, type CardRef, type Mission, type MissionStatus, type PrRow } from "./missions";
 
 export type MissionDeps = { dataDir: string; session: string;
   runs: () => { id: string; title: string; status: string; workflow: string }[];
@@ -140,9 +140,8 @@ export function createMissionRoutes(d: MissionDeps) {
     } else if (sub === "materials") {
       const one = material;
       const push = (x: { kind: string; ref: string; title: string }) => {
-        // a note's room goes by its material's id: an id whose room is still there is not given again
-        let n = m.materials.length + 1; while (m.materials.some((y) => y?.id === `m${n}`) || rooms.idTaken(m.id, `m${n}`)) n++;
-        m.materials.push({ id: `m${n}`, kind: x.kind as any, title: x.title, ref: x.ref, source: "manual", addedAt: new Date().toISOString() });
+        // a note's room goes by its material's id: no id is given twice (src/missions.ts nextMaterialId)
+        m.materials.push({ id: nextMaterialId(m, (id) => rooms.idTaken(m.id, id)), kind: x.kind as any, title: x.title, ref: x.ref, source: "manual", addedAt: new Date().toISOString() });
       };
       if (b.add) push(one(b.add));
       // several at once (the Finder dialog): every one is checked before any is added; a path already in the list is skipped
