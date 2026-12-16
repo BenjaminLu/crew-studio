@@ -727,16 +727,22 @@ export class Terminals {
     const spec = t.spec; this.place(spec, true);
     // a lead: never a second live one for its Mission (the running one is named, for the page to show), and its brief is
     // made again from the Mission as it is now
-    let launch = t.own;
+    // The Mission is held (as 開工 holds it) from the check to the new lead's start: a second Restart of the same lead, or
+    // 開工, while this one waits out the old process is refused, so two can never both pass the check
+    let launch = t.own, held: string | null = null;
     if (t.role === "lead" && t.mission) {
+      if (this.leading.has(t.mission)) throw new TermError(409, "the lead agent is starting", "starting");
       const live = [...this.terms.values()].find((x) => x !== t && x.running && x.role === "lead" && x.mission === t.mission);
       if (live) throw new TermError(409, `${t.mission} has a live lead agent already: it is shown instead`, "leadLive", { live: live.id });
       launch = this.leadLaunch(t.mission, t.own?.model ?? LEAD_MODEL_DEFAULT);
+      held = t.mission; this.leading.add(held);
     }
-    if (t.running) { this.kill(id); await Promise.race([t.proc.exited, Bun.sleep(2500)]); }
-    this.terms.delete(id);
-    try { return await this.create(spec, by, true, launch); }
-    catch (e) { if (!this.terms.has(id)) this.terms.set(id, t); this.changed(); throw e; }
+    try {
+      if (t.running) { this.kill(id); await Promise.race([t.proc.exited, Bun.sleep(2500)]); }
+      this.terms.delete(id);
+      try { return await this.create(spec, by, true, launch); }
+      catch (e) { if (!this.terms.has(id)) this.terms.set(id, t); this.changed(); throw e; }
+    } finally { if (held) this.leading.delete(held); }
   }
   /** Off the list, and off it after a restart too (its record says so); the record and the transcript stay. */
   dismiss(id: string) { const t = this.need(id); if (t.running) throw new TermError(409, "stop it first", "running"); this.saveMeta(t, { dismissed: true }); this.terms.delete(id); this.changed(); }
