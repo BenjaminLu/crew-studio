@@ -1,6 +1,6 @@
 // The review room (#/room/<merge card | Task | pull request | directory | document>; docs/units/review-room.md, src/domain/review-room.ts):
 // one change explained by a skill's page (baton by default, public/review-explain.js): its versions on one line, the page in an
-// isolated frame, and the room's own Q&A on the right, answered by the room's tutor. Every paid run is the captain's (a
+// isolated frame, and the room's own Q&A on the right, answered by the room's tutor. Every run is the captain's (a
 // generation by itself on opening, per the captain's decision; a question confirmed once). Model text only ever goes into text
 // nodes. A room from before keeps its whiteboard on disk: the page says so and offers it as a JSON file; Studio no longer draws it.
 (() => {
@@ -18,7 +18,7 @@ const SVGNS = "http://www.w3.org/2000/svg";
 const sv = (tag, attrs = {}, ...kids) => { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, v); for (const c of kids.flat()) if (c) e.append(c); return e; };
 const ICO = { back: "M15 6l-6 6 6 6", msg: "M4 5h16v11H9l-5 4z", down: ["M12 4v11", "M7 10l5 5 5-5", "M5 20h14"] };
 const ic = (n) => sv("svg", { viewBox: "0 0 24 24", class: "rr-ic", "aria-hidden": "true" }, ...[].concat(ICO[n]).map((d) => sv("path", { d })));
-/** a saved room in the Library (#/room/lib:<artifact>[@n]): its pages as saved (each version, the skill, head and cost), or an
+/** a saved room in the Library (#/room/lib:<artifact>[@n]): its pages as saved (each version, the skill, head and model), or an
  *  old whiteboard snapshot, offered as its JSON file */
 const snapRoom = (id, snap, url) => { const old = snap.kind !== "review-room-pages", turns = old ? (snap.view?.turns || []).filter((t) => t.status === "done" || t.status === "interrupted" || t.status === "failed").length : 0;
   return { ...snap.view, card: { ...snap.view.card, id }, open: false, offer: null, running: null, oldBoard: old ? { turns, items: (snap.view?.board || []).length } : null,
@@ -107,8 +107,8 @@ const DIR_URL = /^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+(?:\/tree
 const pastable = (u) => PR_URL.test(u) || DIR_URL.test(u);
 /** the paste box's line: what opening the room starts (the room's default skill, by itself, once per head) */
 function pasteLine() {
-  return h("p", { class: "rr-paste-offer", "data-paste-offer": "baton" }, T("Opening the room starts baton by itself: one paid run on the room's tutor model, once per head. Studio only reads GitHub; nothing is written there.",
-    "打開審查室就會自動用 baton 產生說明：用審查室導師的模型付費跑一次，每個 head 只一次。Studio 只讀 GitHub，不寫任何東西上去。"));
+  return h("p", { class: "rr-paste-offer", "data-paste-offer": "baton" }, T("Opening the room starts baton by itself: one run on the room's tutor model, once per head. Studio only reads GitHub; nothing is written there.",
+    "打開審查室就會自動用 baton 產生說明：用審查室導師的模型跑一次，每個 head 只一次。Studio 只讀 GitHub，不寫任何東西上去。"));
 }
 function prBox(where, repository) {
   const busy = PR.busy.has(where), err = PR.err.get(where);
@@ -170,13 +170,15 @@ function docBox() {
         h("button", { type: "button", class: "btn", "data-doc-pick": "", disabled: busy, "aria-describedby": "rrDocChosen rrDocHint", onclick: () => input.click() }, T("Choose a file…", "選擇檔案…")),
         h("span", { class: "faint", id: "rrDocChosen", "data-doc-chosen": f ? "" : null }, f ? `${f.name} · ${docSize(f.size)}` : T("No file chosen", "還沒選檔案")),
         h("p", { class: "faint", id: "rrDocHint" }, T("Upload a changed file under the same name to add a new version.", "改過的檔案用同一個檔名再上傳，就會成為新版本。"))),
-    h("p", { class: "rr-paste-offer", "data-paste-offer": "doc" }, T("Opening the room starts baton by itself: one paid run on the room's tutor model. A new version runs it again; earlier versions and their pages stay in the room.",
-      "打開審查室就會自動用 baton 產生說明：用審查室導師的模型付費跑一次。上傳新版本會再跑一次；之前的版本和它們的頁面都會留在審查室裡。")),
+    h("p", { class: "rr-paste-offer", "data-paste-offer": "doc" }, T("Opening the room starts baton by itself: one run on the room's tutor model. A new version runs it again; earlier versions and their pages stay in the room.",
+      "打開審查室就會自動用 baton 產生說明：用審查室導師的模型跑一次。上傳新版本會再跑一次；之前的版本和它們的頁面都會留在審查室裡。")),
     h("button", { type: "submit", class: "btn primary", "data-doc-open": "", disabled: busy || null, "aria-busy": busy ? "true" : null }, busy ? T("Reading the document…", "正在讀取文件…") : T("Open the document's room", "開啟文件的審查室")),
     h("p", { class: "faint" }, T(`Markdown, text, HTML (including a page baton made) or a PDF with text, up to ${docSize(DOC_MAX)}. Studio keeps a copy on this Mac and never opens the file as a page.`,
       `Markdown、純文字、HTML（包括 baton 做的頁面）或有文字的 PDF，最大 ${docSize(DOC_MAX)}。Studio 在這台 Mac 上保留一份副本，不會把檔案當網頁打開。`)),
     DOC.err ? h("p", { class: "rr-err", role: "alert", "data-doc-error": "" }, DOC.err) : null));
 }
+/** a Mission's material takes its document the same way (public/missions.js) */
+window.crewReviewDoc = { accept: DOC_ACCEPT, tooBig: docTooBig, size: docSize, base64: base64Of };
 window.crewReviewRoomPrBox = (project, repository) => h("section", { class: "card x-pad", "data-project-review-room": project }, prBox(`project:${project}`, repository));
 async function checkNow(id) {
   if (PR.checking.has(id)) return; PR.checking.add(id); RR.err.delete(id); rerender();
@@ -194,10 +196,11 @@ function header(r) {
     : T(`${r.subject?.repository || ""} #${r.subject?.number || ""} · head ${String(r.head || "").slice(0, 8)}. Studio only reads GitHub; the room never comments, reviews or merges.`, `${r.subject?.repository || ""} #${r.subject?.number || ""} · head ${String(r.head || "").slice(0, 8)}。Studio 只讀 GitHub；審查室不留言、不審查、不合併。`);
   const verdicts = ps?.verdicts?.length ? ps.verdicts.map((v) => `${v.author}: ${v.state === "APPROVED" ? T("approved", "核准") : v.state === "CHANGES_REQUESTED" ? T("changes requested", "要求修改") : T("dismissed", "撤銷")}${v.current ? "" : T(" (an older head)", "（較舊的 head）")}`).join(" · ") : null;
   const pill = (attrs, ...kids) => h("span", { ...attrs, class: `rr-pill ${attrs.class || ""}`, title: attrs.title ?? kids.flat().map((k) => typeof k === "string" ? k : k?.textContent || "").join("") }, ...kids);
-  const back = r.snapshot ? h("a", { class: "rr-back", href: `#/artifact/${enc(r.snapshot.artifact)}` }, ic("back"), h("span", {}, T("Library", "成品庫"))) : r.task?.id ? h("a", { class: "rr-back", href: `#/run/${enc(r.task.id)}`, "data-room-task": "" }, ic("back"), h("span", {}, T("Task", "任務"))) : h("a", { class: "rr-back", href: "#/room" }, ic("back"), h("span", {}, T("Rooms", "審查室")));
+  // a Task the captain started is the way back; one Studio made to run this room is no page to go to (public/review-mission.js)
+  const back = r.snapshot ? h("a", { class: "rr-back", href: `#/artifact/${enc(r.snapshot.artifact)}` }, ic("back"), h("span", {}, T("Library", "成品庫"))) : r.task?.id && !r.task.host ? h("a", { class: "rr-back", href: `#/run/${enc(r.task.id)}`, "data-room-task": "" }, ic("back"), h("span", {}, T("Task", "任務"))) : window.crewRoomMission?.back(r) ?? h("a", { class: "rr-back", href: "#/room" }, ic("back"), h("span", {}, T("Rooms", "審查室")));
   return h("header", { class: "rr-head", "data-room-subject": kind },
     back, kind === "merge" ? h("a", { class: "rr-back", href: `#/inbox/${enc(r.card.id)}` }, T("The merge card", "合併卡")) : null,
-    h("div", { class: "rr-htitle" }, h("span", { class: "rr-crumb" }, h("a", { href: "#/room", "data-room-home": "" }, T("Review room", "審查室")), " › "), h("b", { title }, title), h("span", { title: sub }, sub)),
+    h("div", { class: "rr-htitle" }, h("span", { class: "rr-crumb" }, window.crewRoomMission?.crumb(r), h("a", { href: "#/room", "data-room-home": "" }, T("Review room", "審查室")), " › "), h("b", { title }, title), h("span", { title: sub }, sub)),
     h("div", { class: "rr-pills" },
       ps ? pill({ class: ps.state === "merged" ? "ok" : ps.state === "closed" ? "bad" : ps.approved ? "ok" : "", "data-pr-state": ps.state, "data-pr-approved": String(!!ps.approved) }, h("span", {}, ps.state === "merged" ? T("Merged on GitHub", "已在 GitHub 合併") : ps.state === "closed" ? T("Closed on GitHub", "已在 GitHub 關閉") : ps.approved ? T("Open · approved at this head", "開啟中 · 已在這個 head 核准") : ps.draft ? T("Open · draft", "開啟中 · 草稿") : T("Open", "開啟中")),
         " · ", ps.headRepo && r.subject?.repository && ps.headRepo.toLowerCase() !== r.subject.repository.toLowerCase() ? T(`from the fork ${ps.headRepo} · `, `來自 fork ${ps.headRepo} · `) : "", verdicts ? h("span", { "data-pr-verdicts": "" }, verdicts) : T("No reviewer verdict yet", "還沒有審查者的結論"),
@@ -224,6 +227,8 @@ function header(r) {
     r.snapshot ? h("span", { class: "rr-pill", "data-room-snapshot": `${r.snapshot.artifact}@${r.snapshot.n}`, title: r.snapshot.reason || "" }, T(`Saved ${String(r.snapshot.savedAt || "").slice(0, 16).replace("T", " ")} · read-only`, `存於 ${String(r.snapshot.savedAt || "").slice(0, 16).replace("T", " ")} · 唯讀`)) : null,
     r.snapshot && r.snapshot.versions?.length > 1 ? h("span", { class: "rr-vers", role: "group", "aria-label": T("Saved versions", "存過的版本") }, r.snapshot.versions.map((v) => h("a", { class: "rr-ver", href: `#/room/lib:${r.snapshot.artifact}@${v.n}`, "data-snapshot-version": v.n, "aria-current": v.n === r.snapshot.n ? "page" : null }, `v${v.n}`))) : null,
     r.library && !r.snapshot ? h("a", { class: "rr-back", href: `#/room/lib:${r.library.artifact}`, "data-room-library": r.library.artifact }, T(`Library v${r.library.versions.at(-1)?.n}`, `成品庫 v${r.library.versions.at(-1)?.n}`)) : null,
+    // the captain's "Got it", when a Mission uses this room (public/review-mission.js)
+    window.crewRoomMission?.button(r),
     // 封存: the room stays whole and keeps working; this only moves it on the room list
     !r.snapshot && r.archived ? pill({ "data-room-archived": "" }, T("Archived", "已封存")) : null,
     !r.snapshot ? archiveBtn({ id, zone: r.archived ? "archived" : null }) : null,
@@ -301,17 +306,16 @@ function oldBoard(r) {
         readOnly() ? h("span", { class: "faint", "data-old-board-desktop": "" }, " ", T("The file downloads on the Mac running Studio.", "檔案要在執行 Studio 的 Mac 上下載。")) : null)),
     readOnly() ? null : h("a", { class: "btn sm", href, download: `${r.card.id.replace(/^lib:/, "")}.json`, "data-old-board-download": "" }, ic("down"), " ", T("Download the old board (JSON)", "下載舊白板（JSON）")));
 }
-/** a Library save of a room's pages: each version as saved (its skill, head, model and cost); the pages are read in the room */
+/** a Library save of a room's pages: each version as saved (its skill, head and model); the pages are read in the room */
 function savedPages(r) {
   const sp = r.snapshot?.pages; if (!sp) return null; const room = r.snapshot.room;
-  const usd = (c) => typeof c?.usd === "number" && c.usd > 0 ? ` · US$${c.usd.toFixed(2)}` : "";
   return h("section", { class: "card x-pad rr-saved", "data-saved-pages": sp.length },
-    h("h2", {}, T(`${sp.length} page version${sp.length === 1 ? "" : "s"} saved${usd(r.snapshot.cost)}`, `存了 ${sp.length} 個頁面版本${usd(r.snapshot.cost)}`)),
+    h("h2", {}, T(`${sp.length} page version${sp.length === 1 ? "" : "s"} saved`, `存了 ${sp.length} 個頁面版本`)),
     Array.isArray(r.snapshot.integrity) && r.snapshot.integrity.length ? h("p", { class: "rr-err", role: "alert", "data-saved-integrity": "bad" }, T("These files changed since they were saved.", "這些檔案存下來之後被改過。")) : null,
-    r.snapshot.old?.turns ? h("p", { class: "faint", "data-saved-oldboard": r.snapshot.old.turns }, T(`The total includes the room's old whiteboard: ${r.snapshot.old.turns} turn${r.snapshot.old.turns === 1 ? "" : "s"}${usd(r.snapshot.old)}.`, `總計含這間審查室的舊白板：${r.snapshot.old.turns} 個回合${usd(r.snapshot.old)}。`)) : null,
+    r.snapshot.old?.turns ? h("p", { class: "faint", "data-saved-oldboard": r.snapshot.old.turns }, T(`The room also had an old whiteboard: ${r.snapshot.old.turns} turn${r.snapshot.old.turns === 1 ? "" : "s"}.`, `這間審查室還有舊白板：${r.snapshot.old.turns} 個回合。`)) : null,
     h("ol", { class: "rr-saved-list" }, sp.map((v) => h("li", { "data-saved-page": v.n },
       h("b", {}, `v${v.n}`), " ", v.skill?.id === "studio-baton" ? T("baton (built in)", "baton（內建）") : (v.skill?.name || ""),
-      h("span", { class: "faint" }, ` · ${String(v.at || "").slice(0, 16).replace("T", " ")}${v.head ? ` · ${String(v.head).slice(0, 8)}` : ""}${v.model ? ` · ${v.model}` : ""}${usd(v.cost)}`),
+      h("span", { class: "faint" }, ` · ${String(v.at || "").slice(0, 16).replace("T", " ")}${v.head ? ` · ${String(v.head).slice(0, 8)}` : ""}${v.model ? ` · ${v.model}` : ""}`),
       v.summary ? h("div", { class: "faint" }, v.summary) : null,
       // the version as saved, as a file (on this Mac only); a file changed since the save is refused, nothing saved
       readOnly() ? null : h("button", { type: "button", class: "btn sm rr-saved-dl", "data-saved-download": v.n, "aria-label": T(`Download v${v.n}`, `下載 v${v.n}`),
@@ -339,7 +343,7 @@ routes.room = (arg) => {
   if (r.snapshot) return h("div", { class: "rr-room rx-room", "data-review-room": r.card.id }, header(r), savedPages(r), oldBoard(r));
   XP?.ensure(arg);
   const note = RR.note.get(arg);
-  return h("div", { class: "rr-room rx-room", "data-review-room": r.card.id }, header(r), oldBoard(r),
+  return h("div", { class: "rr-room rx-room", "data-review-room": r.card.id }, header(r), window.crewRoomMission?.note(r), oldBoard(r),
     note ? h("p", { class: "rr-paste-offer", "data-doc-added": "" }, note, " ", h("button", { type: "button", class: "btn sm", onclick: () => { RR.note.delete(arg); rerender(); } }, T("OK", "知道了"))) : null,
     err ? h("p", { class: "rr-err", role: "alert", "data-room-err": "" }, err) : null,
     XP ? XP.view(r) : h("div", { class: "card x-pad faint" }, T("Loading…", "載入中…")));

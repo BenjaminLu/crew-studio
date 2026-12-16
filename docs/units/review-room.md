@@ -11,7 +11,7 @@ room's own questions about that page, answered by the room's tutor in a chat bes
   over the room, never a column beside it. Neither is saved as the captain's preference (`crew.side`, `crew.chatOpen` stay as
   they were; a fold the captain makes on purpose with the sidebar's own toggle is saved and wins), the onboarding journey and
   the chat button step aside, and leaving the room gives the sidebar and Firstmate back as they were.
-- **The header** is one row: back (to the Task, the Library or the room list), the merge card (a merge card's room), where you
+- **The header** is one row: back (to the Task the captain started, the Library, or, when only Studio's own host Task runs the room, the Mission that uses it, else the room list), the merge card (a merge card's room), where you
   are ("Review room › the room", the first a link to the list), the subject in one line, its state as pills (the pull request
   on GitHub with each reviewer's latest verdict, newer commits Studio could not fetch, a branch's review state, new commits
   since the last page, a directory's pinned commit, a document's version, the change's line counts, the tutor and its
@@ -26,7 +26,7 @@ room's own questions about that page, answered by the room's tutor in a chat bes
   patches the chat in place by each message's key and never draws a message already read again. Scrolled up to read, the
   chat stays exactly where it is; a new answer then shows "↓ New messages" / 「↓ 新訊息」 at the list's foot instead of moving
   it; pressed, it goes to the end and the focus lands on the newest message, and a polite live region says a new message
-  came. The captain's own messages (the question being sent or waiting, its paid confirmation, a refusal) are brought into
+  came. The captain's own messages (the question being sent or waiting, its confirmation, a refusal) are brought into
   view instead, never announced as new. At (or within 48 px of) the end, it stays at the end as an answer comes in. A room opens at its newest message beside
   the output; a phone, where the whole room scrolls as one column, opens at the output and keeps its place the same way. The
   version menu's list, the progress card and the skill's live log keep their place across redraws too.
@@ -37,9 +37,9 @@ room's own questions about that page, answered by the room's tutor in a chat bes
 - **Leaving the room** stops its polling, and nothing the room finishes later (a poll, a live event, a run it started)
   redraws the page the captain moved on to.
 
-The merge card shows a summary in one sentence: how many versions of the page there are and what the room cost (its runs
-and an old whiteboard's turns); that the first page, or a new version, is being made; or, with money spent and no page yet,
-"No page yet · US$x spent" (`summary`: `href`, `opened`, `versions`, `questions`, `usd`, `running` (any run), `generating`
+The merge card shows a summary in one sentence: how many versions of the page there are; that the first page, or a new
+version, is being made; or, with no page yet, the invitation to read one before merging. It shows no money: `usd` stays in
+the summary for the readers that want it, the card never draws it (`summary`: `href`, `opened`, `versions`, `questions`, `usd`, `running` (any run), `generating`
 (a page being made: a question the tutor is answering is not one, and leaves the line as it was), `latest`;
 `public/scard.js` `reviewRoomView`). Display only: the room never answers the merge card, never
 holds or releases it, and never changes merge readiness. The card's stored file, its options and its evidence are untouched
@@ -66,10 +66,10 @@ A room has one subject and keeps one identity across that subject's heads (`ROOM
   else is refused with the reason (`bad_url`, `not_connected`) before GitHub is read.
 - **A directory of any GitHub repository** (`#/room/DIR-<12 hex of the repository>-<12 hex of its ref and path>`), opened by
   pasting its address on the Review Room's home (`POST /api/review-room/open-dir {url}`, the desktop captain only). Below.
-- **A document** (`#/room/DOC-<12 hex of its name>`): a proposal (a design doc, a PRD, a spec) the captain uploads or pastes on
+- **A document** (`#/room/DOC-<12 hex of its name, or of a Mission material's identity>`): a proposal (a design doc, a PRD, a spec) the captain uploads or pastes on
   the Review Room's home (`POST /api/review-room/open-doc {name, base64} | {title, text}`, the desktop captain only). Below.
 
-The paste box says, before anything is pasted, what opening the room starts: baton, by itself, one paid run on the room's
+The paste box says, before anything is pasted, what opening the room starts: baton, by itself, one run on the room's
 tutor model, once per head; Studio only reads GitHub. Open sends the address only.
 
 **Reading a pull request.** Studio reads the pull request with GET only, through the project's own adapter (`remoteRead`:
@@ -166,6 +166,25 @@ since the version before), and the tutor grounds on the document as it would on 
 page, "Version n is newer than the last page" (`[data-doc-newer]`, the two hashes in its title); its subtitle is the
 document's name and sha256. What only a change has is not there.
 
+**A document by identity.** A Mission's material opens its document with an identity (`openDoc(input, by, {identity})`:
+`file:<path>`, `link:<url>`, `note:<mission>/<material>`, `artifact:<id>`), and the room is that identity's
+(`materialRoomId`, the sha256 of the identity) whatever the document is called: two files named README.md are two rooms, the
+same file with new text is its room's next version, and an upload with no identity keeps its name's room (`docRoomId`). Only
+the id differs: the checks, the versions, the one-upload-at-a-time queue and the hashes are the same. The identity is never
+taken from a request: `POST /api/review-room/open-doc` has none.
+
+**How a Mission starts a room.** `openPr`, `openDir` and `openDoc` take an optional `start` (`RoomStart`: the Mission, a skill,
+its instructions). It is written to the room's file (`room.start`) only when the room is made; a room already there never gains
+or changes it, so a room two Missions share starts the way the first one wanted. While the room has no page version, that is
+its first page (`firstOf`): its skill is the room's unless the captain picked another there, and its instructions fill that
+skill's run, before the skill's default ones and the last used (an empty text means none from the Mission). It changes what is
+made, never what may run: only the built-in baton exactly as pinned starts by itself, and not with `autoRun` off; any other
+skill is picked, and its confirmation filled in (`offer().prompt.source` is `mission`). A first run that failed or was stopped
+leaves it in force. Once there is a version, `start` is never read again, for a new head either. `view().first` says
+`{mission, skill, missing}` until then (else null); `missing`: the skill left the library, and Studio's default is used, without
+the Mission's instructions; the room says so in one line. A room a Mission uses links back to it in its header and has the
+captain's "Got it" (`public/review-mission.js`; docs/units/missions.md, "In the room").
+
 **Who hosts a room's paid runs.** A merge card's runs belong to the merge card's live node. A branch's or a pull request's
 run on the reviewer seat of the Task that made it (a pull request: the newest Task whose recorded pull request is that URL):
 the Task's review node, held through an **auxiliary owner** (`engine.auxOwner`): `owns()` accepts it while the Task is kept
@@ -236,6 +255,15 @@ otherwise folded; no match says so. The zones redraw on the live stream (`review
 coming back from a room reads the list again. A run that ends while the captain is on the room is read as an arrival, so it
 does not wait for them on the list; one that ends while the window is hidden is read when the captain comes back.
 
+**What a room tells a Mission.** A Mission's row reads its room live, nothing copied: `facts(id)` gives the kind, the head (the
+one the zones read, `headOf`), open (the room's key says: a merged pull request's is not, though it still takes runs),
+running, archived, how many questions were answered, the last question asked (cut at 200 characters, with its status: one
+still running or failed is the last but is not counted as answered) and each page version's number, skill name and time; null
+for a malformed id, no such room, or a room with no file yet. `qa(id, limit)` gives the latest answered questions, newest last,
+each answer whole with the version it was about. Both read Studio's own files only: no git, no GitHub, no search for the host
+Task, the page not marked read, and no cost in either. Neither throws: a refusal (no such room) is silent, and any other error
+(a room's file Studio cannot read) gives null or none and is written once per room to Studio's log.
+
 The browser's back walks Studio's own pages (each is a route). Studio runs in an app window without a back button, so a link
 that leaves Studio (GitHub, a cited page, anything not Studio's origin) always opens in a new window (`target=_blank`,
 `noopener`): the links Studio draws say so, and a document-level handler opens any other external link the same way, never
@@ -244,7 +272,7 @@ in place (a link whose own handler takes the click, or that is not http(s), is l
 ## The page and its questions
 
 - **The room is a skill's page and its questions.** The page has one line over the output: the version menu (each
-  version's head and cost), what the shown version was made from, Generate again, Full screen, New tab, Download and the
+  version's head and model), what the shown version was made from, Generate again, Full screen, New tab, Download and the
   isolation tag.
   A new head's run keeps the version shown, with one progress strip above it. Nothing sits left of the output.
 - **Questions** are the room's own: the chat is answered by the room's tutor (the header's tutor pill: this room's pick,
@@ -261,19 +289,33 @@ in place (a link whose own handler takes the click, or that is not http(s), is l
   (`mat_list`, `mat_read`, `mat_search`, `explain_progress`, `explain_answer {answer, cites}`): no output folder, no skill
   files, no script. An answer is kept on its run with the version it was about (`run.from`); it never makes a version and is
   never anchored to a region. Switching versions keeps the conversation; the next question is about the version then shown.
-- **A question is paid and confirmed.** Its offer (`kind=ask&v=<n>`) names the room's tutor, who pays and the safety limit;
+- **A question is confirmed.** Its offer (`kind=ask&v=<n>`) names the room's tutor and the safety limit;
   its hash covers the room, the tutor's offer hash, Studio's question frame and the limit, so a new version of the skill that
   made the page changes nothing to confirm, and a question asks no script decision. The first question asks for its
   confirmation in the chat, with "Ask the next questions here on this tutor without confirming each" (`consent`, kept per
   room, bound to that hash: a new tutor or limit asks again). Pressing Ask puts the question (and the version it is about) in
   the chat at once: "Sending…", then "Starting…" while `POST …/explain/ask` waits for the run's admission (a model verified
-  again can take a minute), "Waits for your confirmation" while the paid confirmation is open (Cancel puts it back in the ask
+  again can take a minute), "Waits for your confirmation" while the confirmation is open (Cancel puts it back in the ask
   box). The server's run takes its place, whether `/ask` answers first or a push or poll brings the run first: never twice.
   Refused, it stays with why (`[data-explain-error]`), Retry (the same text, about the version shown now; off while the skill
-  works) and "Back to the ask box". The pending question lives in the page only: a reload before the server answers does not
+  works) and "Back to the ask box". An earlier question still waiting for the captain (refused, not confirmed, or waiting for
+  the output) goes back into the ask box when another is asked. The pending question lives in the page only: a reload before the server answers does not
   show it. A question asked while the first output is being made waits for it, and is asked (and confirmed) once the output is
   there; one waiting for a run that stopped goes back into the ask box. While a page is being made the tutor takes no question
   in that room (one run at a time).
+- **A question can carry pictures**: pasted into the ask box or picked with "Attach pictures", at most 5, PNG, JPEG, WebP or
+  GIF, each at most 3.75 MB and 8000 px on a side, so every tutor can take them. The page shows the Firstmate chat's chips
+  (`attChip`, `attView` in `public/m25.js`) and Studio keeps them in the same kind of store (`AttachmentStore`,
+  docs/units/chat-attachments.md) in a folder of the room's own, `<room>-explain/attachments/`: named by their sha256, typed
+  by their bytes (the file's name is only a label), as long as the room. `POST …/explain/attach {name, base64}` (the desktop
+  captain, the body capped) keeps one and answers its record; `ask` names them (`attachments: [<sha256>]`) and is refused
+  before anything runs when one is not this room's (`attachmentMissing`, with the ids in `missing`: the page gives the question back and marks those pictures, so the captain sees which to remove). An upload no question took goes after 24 hours,
+  checked at the next upload. `GET …/explain/attachment/<sha256>` serves only that room's own, hash-checked, under a CSP that
+  runs nothing. A question is its text and its pictures everywhere in the page (the ask box, waiting for the output, the
+  confirmation, a refusal and Retry, Cancel), and its run keeps them (`run.attachments`) however it ends. The tutor gets each
+  as `materials/attachments/<n>.<ext>` and looks with `mat_image {path}`, which reads this question's pictures and nothing
+  else. That instruction is in the round's prompt, never in `QA_FRAME`, whose hash is part of the captain's standing consent;
+  the offer is the same with pictures. This is also the way in for a dictation app: text into the box, a picture as a paste.
 - **A room from before** keeps its whiteboard on disk: see Old rooms below.
 
 The room is explained by one of the skills in Studio's skill library (`src/domain/review-explain.ts`, `public/review-explain.js`).
@@ -303,16 +345,20 @@ Quality first: a skill's run is not one model round.
   deep link and its row-to-map links work inside the frame.
 - **Opening a room starts it** (the captain's decision): when `autoRun` is on (default) and the room is explained with the
   default skill, opening it (`POST …/explain/auto`, sent once per room and head by the page; never from a paired phone)
-  starts that skill's generation for the room's head without a paid confirmation, on the room tutor's model and the skill's
-  default instructions. Only the built-in baton exactly as pinned starts by itself: another default skill, or a changed baton
-  (the captain's own copy), shows Generate and its confirmation (`why: unpinned`). The pinned baton's scripts are approved in
+  starts that skill's generation for the room's head without a confirmation, on the room tutor's model and the skill's
+  default instructions (a Mission's room with no version yet: with the Mission's skill in the default's place, and its
+  instructions first; "How a Mission starts a room"). Only the built-in baton exactly as pinned starts by itself: another
+  default skill, or a changed baton (the captain's own copy), shows Generate and its confirmation (`why: unpinned`). The pinned baton's scripts are approved in
   advance: one signed decision bound to both pinned hashes, `via: builtin-pin`, recorded when Studio starts, when the captain
   picks baton or when a room starts it (never by a read). Once per head: a run Studio started or tried to start for this head
-  (`autoTried`, `run.head`, `run.opened`), whatever its end, means a reload, a second tab or a revisit starts nothing more, and
-  a failure is never retried by itself; the stage shows why and "Try again" (`{retry: true}`) starts it once more, still
-  without a paid confirmation (a start that never reached Studio is sent again the same way). It starts nothing in a room
+  (`autoTried`, `run.head`, `run.opened`), whatever its end, means a reload, a second tab or a revisit starts nothing more.
+  Nothing has read this machine's models just after Studio starts, so opening reads them first (and asks again whether a page is
+  due); a document or directory waits about ten seconds for a slow vendor, then goes on with the others, every other room waits
+  for them all, since a vendor left out would relax the tutor's independence; a room shown before the first reading is told when
+  it is there, and an offer waits for it. A failure is never retried by itself; the stage shows why and "Try again" (`{retry: true}`) starts it once more, still
+  without a confirmation (a start that never reached Studio is sent again the same way). It starts nothing in a room
   that is closed, archived, busy, or explained with a skill the captain picked. A new head starts a new version on the next
-  opening; the older version stays on the stage while it is made, with one progress strip above it (model, who pays, head,
+  opening; the older version stays on the stage while it is made, with one progress strip above it (model, head,
   Stop). The run is marked on its ledger entries as started on opening (`opened`). `POST /api/review-room/explain/settings
   {autoRun}` turns it off.
 - **The picker** (`[data-explain-picker]`, "Explain with" / 解釋用, at the right end of the header of every room that is not a
@@ -323,11 +369,10 @@ Quality first: a skill's run is not one model round.
   focus, keep Tab inside, and give it back to what opened them on Esc or Cancel. Picking is free: a skill that already has an
   output in this room switches at once (`POST /api/review-room/<room>/explain/select {skill}`); a skill with none asks for its
   first run. A skill not in the library is refused (`bad_skill`).
-- **A run is paid and confirmed**: the offer (`GET …/explain/offer?skill=&kind=generate|ask`) names the room tutor's provider,
-  model and effort (the same pick and independence label as the header), who pays (that provider's account Studio runs it with
-  on this Mac), what this room's runs cost so far and an estimate (the median cost of this skill's earlier finished runs here,
-  else "no estimate yet"), the skill and its version, the materials it gets, "no round cap", the expected time (the median of
-  this skill's earlier finished runs here, else "not known yet"), the safety limit, and the isolation. `POST …/explain/generate
+- **A run is confirmed**: the offer (`GET …/explain/offer?skill=&kind=generate|ask`) names the room tutor's provider,
+  model and effort (the same pick and independence label as the header), the skill and its version, the materials it gets, "no round cap", the expected time (the median of
+  this skill's earlier finished runs here, else "not known yet"), the safety limit, and the isolation. The offer's `cost` stays in the payload for the records; the confirmation draws none
+  of it, and no row of it is left empty. `POST …/explain/generate
   {skill, confirm, prompt}` starts only with that offer's hash; a changed tutor, skill version, limit, scripts plan, decision or
   instructions asks again (`confirm_required`, 409, with the new offer). A pull request, directory or document room no Task hosts
   yet makes its host Task once, after this confirmation (`ensureHost`). The server answers once the run is admitted (a model it
@@ -339,10 +384,12 @@ Quality first: a skill's run is not one model round.
   the dialog closed opens nothing.
 - **What it should produce** (the confirmation's first field, `[data-explain-prompt]`, "What should it produce?" / 要產出什麼？):
   the captain's own instructions for this generation, multi-line, at most 2000 characters (`PROMPT_MAX`, a counter under it,
-  warning past 90%); empty is the skill's own default. It is prefilled with the skill's **default instructions** when the
-  captain set them, else the last instructions this skill was run with (remembered per skill, Studio-wide, in
-  `data/review-room-explain-prompts.json`, written when a run starts), or with a version's own when the captain generates again
-  from it; a line under the field says which (your default · what you last asked · edited for this run · empty). "Save as
+  warning past 90%); empty is the skill's own default. It is prefilled with the Mission's instructions for a
+  room's first page, else the skill's **default instructions** when the captain set them, else the last instructions this skill
+  was run with (remembered per skill, Studio-wide, in
+  `data/review-room-explain-prompts.json`, written when a run starts; a Mission's instructions sent unedited, by itself or
+  confirmed, for the room's first page are never kept there, so they fill no other room, while a text the captain edited is), or with a version's own
+  when the captain generates again from it; a line under the field says which (your default · what you last asked · edited for this run · empty). "Save as
   default for this skill" keeps the text as that skill's default ("Clear the default" when the field is empty), "Reset to
   default" brings it back after an edit, and "Insert a review checklist" adds Studio's built-in example below the text, never
   by itself (`PROMPT_EXAMPLE`, en and zh-TW: an architecture diagram, a sequence diagram, the database lifecycle, the state
@@ -572,8 +619,9 @@ member or a stand-in for it (`TUTOR_ROLE = "reviewer"`), read-only.
 **The captain's pick.** The tutor is not hard-wired to a vendor: the header's tutor pill opens a picker (`[data-tutor-open]`)
 listing Studio's default (or Automatic) and every model this machine has (`view().tutors`: codex, claude, cursor, …), each with
 how independent it is from the change's author, shown as information and never enforced (the author's own model can be
-picked; the label says so). Every model can be picked: one not verified on this machine, held (out of quota, quota unreadable,
-stale facts) or in its verification backoff shows the reason next to it as a warning. "Other model…" (in the picker and under
+picked; the label says so). Every model can be picked: one not verified on this machine, held (out of quota, quota unreadable)
+or in its verification backoff shows the reason next to it as a warning. Facts that only grew old (they are kept half a minute)
+are no hold and no warning: every run reads them again first. "Other model…" (in the picker and under
 Studio's default) takes any model by hand: a provider Studio runs (`tutorProviders`: the ones staffing runs, codex, claude and
 cursor, and any this machine lists) and a free model id (at most 120 characters, no spaces, not starting with `-`); it is
 stored like any pick and listed after the machine's models as entered by hand. The room's pick (`POST
@@ -660,8 +708,7 @@ The room's page says in one line how many whiteboard turns it has (`oldBoard`: i
 its turns and its translation cost, never their text), that the board is gone and nothing was deleted, and offers its record
 as a file: `GET /api/review-room/<room>/export` (`exportRoom`: the room's JSON exactly as kept, as an attachment, never cached;
 a POST is refused, no such room is a 404). The file downloads on this Mac only: a paired phone gets 403 `desktopOnly` and the
-notice says where the file downloads. The old board's cost still counts: the room list, the merge card's summary and a Library
-save add it to the pages'. A Library save of an old room's board (from before) opens as its JSON too, and its pictures stay
+notice says where the file downloads. The old board's cost still counts in the records (the room's `usd`, a Library save's total); the pages draw none of it. A Library save of an old room's board (from before) opens as its JSON too, and its pictures stay
 served from the snapshot (`GET /api/review-room/library/<artifact>/<n>/asset/<name>.png`).
 
 ## The Library
@@ -673,7 +720,8 @@ no page has nothing to save, `empty`), and Studio saves a room on its own only o
 card's answer (the engine tells the room, `cardAnswered`) or a read that finds an open pull request merged or closed records
 `finished` on the room. Listing rooms or opening one never saves, a room that finished earlier is never saved by itself, and a
 failed save is recorded (`finished.error`) and not retried (the captain's button still saves). A room that finishes while a run
-is going is saved when that run ends, never with half a version. Every save runs after the one before it, whatever its room, so
+is going is saved when that run ends, never with half a version. A page made after the room finished is saved too, as the next
+version (`finished.pages` counts what was saved; a room finished before that count existed is counted from its last save). Every save runs after the one before it, whatever its room, so
 two saves never share a version number.
 
 A version (`snapshot`, `kind: "review-room-pages"`, schema 2) is `room.json` and the room's pages byte for byte
@@ -690,7 +738,7 @@ vN" for its latest version and "Open" for each (`#/room/lib:<artifact>@<n>`), ne
 and the Library refuses any write to it (`room-snapshot-read-only`) except its deletion (`DELETE /api/artifacts/room-<id>`, the
 desktop captain: the artifact and all its versions; the room then no longer links it, and a later save makes it again from v1).
 The room's route of a saved version is read-only: its header (the subject, "Saved … · read-only", its versions), each page
-version as saved (its skill, time, head, model and cost, the old board's share of the total), a warning when files changed since
+version as saved (its skill, time, head and model), a warning when files changed since
 the save, and a link to read the pages in the review room itself. No paid control is there. The room's header links its
 latest save ("Library vN").
 
@@ -721,8 +769,9 @@ document's name), the head and the base (merge cards too). A merge card's room i
 `data/runs/<task>/review-room/R-n.json`; a pull request's `data/review-room/pr/<id>.json`, its objects in
 `data/review-room/cache/<hash>.git`; a directory's `data/review-room/dir/<id>.json`, its objects in
 `data/review-room/cache/dir-<hash>.git`; a document's `data/review-room/doc/<id>.json`, its versions in
-`data/review-room/doc/<id>-heads/<sha256>/`. A room's file holds its subject, the heads it saw, `seen`, a pull request's last read,
-a directory's pinned snapshot or a document's versions, its host Task, its Library link, `finished`, the captain's tutor pick, the archive mark and
+`data/review-room/doc/<id>-heads/<sha256>/`. A room's file that is there but cannot be read is never taken for a missing room:
+opening, archiving and a tutor pick are refused (`damaged`, saying which file) and it stays byte for byte as it was. A room's file holds its subject, the heads it saw, `seen`, a pull request's last read,
+a directory's pinned snapshot or a document's versions, its host Task, its Library link, `start` (made by a Mission), `finished`, the captain's tutor pick, the archive mark and
 the read mark; its explainer's state is beside it (`<room>-explain/`, above). A merge card's room has no file until its first
 page (or an archive, or a tutor pick) gives it one. The Studio-wide settings are `data/review-room-settings.json` (the default tutor) and
 `data/review-room-explain.json` (above).
@@ -856,7 +905,9 @@ Done when (each line proved by the named suite; `bun run test:review-room` runs 
     is unchanged and no version was made …", "an agreed question runs unconfirmed …", "while the skill works, the tutor takes no
     question …", "hidden text is dropped …"; review-room-explain-scripts "a question's plan is the tutor's, not the skill's …";
     review-room-explain-ui "the question goes with the version shown, and nothing else (no region)", "switching to v2 keeps the
-    conversation …", "pressing Ask puts the question … in the chat at once …", "the push brings the real run …".
+    conversation …", "pressing Ask puts the question … in the chat at once …", "the push brings the real run …". A question's pictures
+    are the room's own files, handed to the tutor, kept with the question, never lost on the way. — review-room-attach (each
+    rule); review-room-explain-ui "pictures, …".
 20. The output frame: sandbox allow-scripts only, the output CSP, Studio's storage shim its only script, served only by its
     capability; Studio's page frames only its own addresses; the new tab the same. — review-room-explain "a version's page
     carries the output CSP …", "the storage shim comes before anything of the page's own, and it is Studio's only script there
@@ -900,6 +951,10 @@ Done when (each line proved by the named suite; `bun run test:review-room` runs 
     fenced, hash-checked, never a diff; a question grounded on the document and the page; once per version on opening; the
     Library and the list keep it. — review-room-document (each rule); review-room-ui "the Review room's home takes a document
     …", "a document's room …".
+29. A Mission's material has a document room by its identity, never its name; a room keeps the start it was made with, and
+    its first page (none after it) is that skill with those instructions, started by itself only as rule 16 allows, and
+    those instructions, unedited, never become the skill's last used ones; its facts
+    and questions are read without git, GitHub, a write, a read mark or a cost. — mission-rooms (each rule).
 
 Tests: `tests/review-baton.ts`; `tests/review-room.ts` (a real code-firstmate Task to its merge card, a scripted stub provider);
 `tests/review-room-admission.ts` (a staffed Task: the seat's receipt and native admission, the adaptive tutor on one vendor, two
@@ -907,7 +962,7 @@ vendors and one model, a member that is not usable, verification before the run,
 `tests/review-room-anywhere.ts` (two real code-firstmate Tasks, one tainted; the GitHub simulator with a bare repository, a
 host Task, a scripted skill); `tests/review-room-directory.ts` (a local bare repository standing in for GitHub);
 `tests/review-room-document.ts` (neutral sample proposals: Markdown, pasted text, HTML, a baton page, a PDF);
-`tests/review-room-zones.ts`; `tests/review-room-explain.ts`; `tests/review-room-explain-scripts.ts` (a made-up skill package's
+`tests/mission-rooms.ts` (in `bun run test:missions`); `tests/review-room-zones.ts`; `tests/review-room-explain.ts`; `tests/review-room-attach.ts`; `tests/review-room-explain-scripts.ts` (a made-up skill package's
 real scripts in the real sandbox); `tests/review-room-download.ts` (a room seeded on disk, `tests/lib/review-room-download-fixture.mjs`,
 in a real isolated Studio); and on the page, in a real isolated Studio and Chromium, `tests/review-room-ui.mjs`,
 `tests/review-room-zones-ui.mjs`, `tests/review-room-explain-ui.mjs` (1440, 900 and 390 wide, light and dark, English and

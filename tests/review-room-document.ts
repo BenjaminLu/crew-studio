@@ -7,7 +7,7 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // untrusted, never a diff. A question is answered by the room's tutor from the document and the page. Opening the room starts
 // baton by itself once per version; the Library and the room list keep it. A scripted stub skill; temporary data only.
 //        bun tests/review-room-document.ts
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { harness, suite, until } from "./rt-harness";
@@ -136,7 +136,7 @@ try {
     "a document's page is paid and asks to confirm first, naming the document as its materials (no diff); nothing is made before", JSON.stringify(e?.offer?.materials));
   let n0 = TOOLRES.length; script.push(baton("Reading list v1", [["mat_list", {}], ["mat_read", { path: "README.md" }], ["mat_read", { path: "document.md" }], ["mat_read", { path: "diff.txt" }]]));
   const r1 = await pageIn(id), hosts = E.list().filter((r: any) => r.def.kind === "review-room-doc-host");
-  ok(hosts.length === 1 && hosts[0].params.room === id && room.view(id).task?.id === hosts[0].id && r1?.status === "done" && X.view(id).versions.length === 1,
+  ok(hosts.length === 1 && hosts[0].params.room === id && room.view(id).task?.id === hosts[0].id && room.view(id).task.host === true && r1?.status === "done" && X.view(id).versions.length === 1,
     "confirmed, the first page makes the document's host Task, once, and runs to its version", JSON.stringify({ hosts: hosts.length, r: r1 && [r1.status, r1.error] }));
   { const ls = listed(n0), [readme, docmd, diff] = reads(n0);
     ok(ls.includes("document.md") && ls.includes("versions.md") && ls.includes("document/original.md") && !ls.some((p) => /^(diff\.txt|commits\.md|head\/|pull-request\.md)/.test(p)) && /error|not found|no such/i.test(diff ?? ""),
@@ -189,6 +189,37 @@ try {
     writeFileSync(join(dir, `${p.id}-heads`, tv.head, "text.md"), "# Tamper\n\nSomething else, written on disk.\n"); script.push(baton("never"));
     const rt = await pageIn(p.id);
     ok(rt?.status === "failed" && /changed on disk since it was uploaded/.test(String(rt.error ?? "")), "a version's file changed on disk since the upload fails the run (integrity), never read in its place", JSON.stringify(rt && [rt.status, rt.error])); script.length = 0; }
+
+  // ---------- after a Studio start nothing has read this machine's models yet: the first room reads them itself ----------
+  { const real = (E.deps as any).usableModels; let known: any = null, reads = 0, gate: Promise<void> = Promise.resolve();
+    (E.deps as any).usableModels = () => known; (E.deps as any).refreshUsable = async () => { reads++; await gate; known = real(); return known; };
+    const gens = (rid: string) => X.view(rid).runs.filter((r: any) => r.kind === "generate");
+    const c1: any = await room.openDoc({ name: "cold one.md", base64: b64("# Cold one\n\nA plan.\n") }, "captain");
+    ok(X.view(c1.id).auto.due === true && room.view(c1.id).offer?.code === "no_tutor", "fixture: just after a start no model is known", JSON.stringify(room.view(c1.id).offer));
+    let open = () => {}; gate = new Promise((r) => { open = r; }); script.length = 0; script.push(baton("Cold one"));
+    const both = [X.auto(c1.id, "captain"), X.auto(c1.id, "captain")]; open(); await Promise.all(both);
+    await until(() => !X.running(c1.id), 60000);
+    ok(gens(c1.id).length === 1 && gens(c1.id)[0].status === "done" && gens(c1.id)[0].provider === "codex" && !X.view(c1.id).auto.tried?.error && reads === 1, "the first document room after a start makes its page by itself, once for two opens at the same moment", JSON.stringify({ runs: gens(c1.id).map((r: any) => [r.status, r.error]), auto: X.view(c1.id).auto, reads }));
+    // Generate, whose offer could not name a tutor yet, reads them too
+    known = null; gate = Promise.resolve(); const c2: any = await room.openDoc({ name: "cold two.md", base64: b64("# Cold two\n\nA plan.\n") }, "captain");
+    const g: any = await refused(() => X.generate(c2.id, { skill: "studio-baton" }, "captain"));
+    ok(g?.code === "confirm_required" && g.offer?.provider === "codex", "Generate after a start offers its tutor to confirm, not no_tutor", JSON.stringify([g?.code, g?.message]));
+    // what the captain changed while the models were read counts: archived meanwhile, nothing starts
+    known = null; const c3: any = await room.openDoc({ name: "cold three.md", base64: b64("# Cold three\n\nA plan.\n") }, "captain");
+    gate = new Promise((r) => { open = r; }); const held = X.auto(c3.id, "captain"); room.archive(c3.id, true, "captain"); open(); const hv: any = await held;
+    ok(gens(c3.id).length === 0 && !hv.auto.tried && hv.auto.why === "archived", "a room archived while the models were read starts nothing, and keeps no failure", JSON.stringify(hv.auto));
+    // no model at all: said once, and Try again reads them again
+    known = null; const none = (E.deps as any).refreshUsable; (E.deps as any).refreshUsable = async () => null; const c4: any = await room.openDoc({ name: "cold four.md", base64: b64("# Cold four\n\nA plan.\n") }, "captain");
+    const nv: any = await X.auto(c4.id, "captain"); ok(nv.auto.tried?.code === "no_tutor" && gens(c4.id).length === 0, "with no model on this machine the room says so", JSON.stringify(nv.auto));
+    (E.deps as any).refreshUsable = none; script.length = 0; script.push(baton("Cold four")); await X.auto(c4.id, "captain", true); await until(() => !X.running(c4.id), 60000);
+    ok(gens(c4.id).length === 1 && gens(c4.id)[0].status === "done", "and Try again makes the page once a model is there", JSON.stringify(gens(c4.id).map((r: any) => [r.status, r.error])));
+    // facts older than their half minute are old, not a hold: the tutor's label says nothing and its confirmation stays the same
+    known = real(); const c5 = c2.id, o1: any = room.setTutor(c5, { provider: "claude", model: "x-1" }, "captain").offer;
+    known = real().map((u: any) => ({ ...u, runnable: false, stale: true, held: `${u.provider}'s facts expired` })); const o2: any = room.view(c5).offer;
+    ok(o2.warning === null && o2.hash === o1.hash && !/expired/.test(JSON.stringify(o2)) && !/expired/.test(JSON.stringify(room.view(c5).tutors)), "facts that only grew old are no warning on the tutor, and ask for no second confirmation", JSON.stringify(o2));
+    room.setTutor(c5, null, "captain"); ok(room.view(c5).offer?.provider === "codex", "nor does Automatic lose its tutor to them", JSON.stringify(room.view(c5).offer));
+    for (const c of [c1, c2, c3, c4]) { rmSync(join(dir, `${c.id}.json`)); } script.length = 0;
+    (E.deps as any).usableModels = real; delete (E.deps as any).refreshUsable; }
 
   // ---------- a PDF, the Library, the list, the record ----------
   { const back: any = await room.openDoc({ name: "reading-list.md", base64: b64(PROPOSAL) }, "captain"), bv: any = room.view(id);

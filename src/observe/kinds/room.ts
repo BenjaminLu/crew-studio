@@ -66,7 +66,7 @@ function roomLogs(s: Sources, id: string, o: { tail: number; since: string | nul
 const ROOM_ID =/^(SC-\d+|R-\d+|PR-[0-9a-f]{12}-[1-9]\d{0,8}|DIR-[0-9a-f]{12}-[0-9a-f]{12}|DOC-[0-9a-f]{12})$/;
 /** The Task a room belongs to: its own (R-…), its merge card's, or the one its subject names. A room of a Task whose text is
  *  withheld from Firstmate (issue text, a peer's Studio) is withheld too: its tutor's words come from that text. */
-function roomWithheld(s: Sources, id: string, data?: any): string | null {
+export function roomWithheld(s: Sources, id: string, data?: any): string | null {
   const e = s.engine, runId = /^R-\d+$/.test(id) ? id : /^SC-\d+$/.test(id) ? e.cards.get(id)?.run : data?.task?.id ?? data?.subject?.task ?? null;
   const r = runId ? e.get(runId) : null; return r ? withheldOf(e, r) : null;
 }

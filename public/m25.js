@@ -374,13 +374,30 @@ function attNote(a) {
   if (host !== "codex" && ref.kind === "image" && (ref.width == null || ref.height == null)) return { refused: false, warn: true, text: T(`Image size unknown — Claude refuses images over ${ATT.claudeSide} px on a side.`, `讀不出圖片尺寸——Claude 會拒收每邊超過 ${ATT.claudeSide} px 的圖片。`) };
   return null;
 }
+// what the chat and a review room's ask box (public/review-explain.js) share: a staged file, its bytes, its chip, the files of a paste
+const attStaged = (f) => ({ key: `a${++attSeq}`, name: String(f.name || T("pasted image", "貼上的圖片")), size: f.size, state: "uploading", ref: null, error: null,
+  url: /^image\/(png|jpeg|webp|gif)$/.test(f.type) ? URL.createObjectURL(f) : null, pdf: f.type === "application/pdf" });
+const attBase64 = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, "")); r.onerror = () => no(r.error); r.readAsDataURL(f); });
+function attChip(a, note, remove) {
+  return h("div", { class: `att-chip${note?.refused ? " is-bad" : ""}`, "data-att": a.state, "data-att-name": a.name, role: "group", "aria-label": a.name },
+    a.url ? h("img", { class: "att-thumb", src: a.url, alt: "" }) : h("span", { class: "att-thumb att-doc" }, icon("doc", "ic sm")),
+    h("span", { class: "att-meta" }, h("span", { class: "att-name" }, a.name),
+      h("span", { class: "att-sub" }, a.state === "uploading" ? T("Uploading…", "上傳中…") : fmtSize(a.ref?.size ?? a.size)),
+      note ? h("span", { class: "att-note", role: note.refused ? "alert" : null, "data-att-note": note.refused ? "refused" : note.warn ? "warn" : "info", "data-att-code": a.code || null }, note.text) : null),
+    h("button", { type: "button", class: "btn ghost icon att-x", "aria-label": T(`Remove ${a.name}`, `移除 ${a.name}`), onclick: () => remove(a.key) }, icon("x", "ic sm")));
+}
+/** the files of a paste; text pasted with them still goes into the box */
+function attPasted(e) {
+  const files = [...(e.clipboardData?.items || [])].filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
+  if (files.length && ![...(e.clipboardData?.types || [])].includes("text/plain")) e.preventDefault();
+  return files;
+}
 function addFiles(list) {
   const files = [...(list || [])];
   if (!files.length) return;
   for (const f of files) {
     if (MS.att.length >= ATT.max) { toast(T(`At most ${ATT.max} files per message.`, `每則訊息最多 ${ATT.max} 個檔案。`)); break; }
-    const a = { key: `a${++attSeq}`, name: String(f.name || T("pasted image", "貼上的圖片")), size: f.size, state: "uploading", ref: null, error: null,
-      url: /^image\/(png|jpeg|webp|gif)$/.test(f.type) ? URL.createObjectURL(f) : null, pdf: f.type === "application/pdf" };
+    const a = attStaged(f);
     MS.att.push(a);
     if (f.size > ATT.pdf) { a.state = "refused"; a.error = T("Too large: images up to 10 MB, PDFs up to 20 MB.", "太大：圖片最大 10 MB，PDF 最大 20 MB。"); continue; }
     upload(a, f);
@@ -389,7 +406,7 @@ function addFiles(list) {
 }
 async function upload(a, f) {
   try {
-    const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, "")); r.onerror = () => no(r.error); r.readAsDataURL(f); });
+    const data = await attBase64(f);
     if (!MS.att.includes(a)) return; // removed while reading
     const r = await postJ("/api/main/attachments", { name: a.name, data });
     if (!MS.att.includes(a)) return;
@@ -407,22 +424,15 @@ function renderAtt() {
   // the tray takes room under the log: keep the newest line in view when it appears
   if (appearing) requestAnimationFrame(() => { const log = $("#chatLog"); if (log) log.scrollTop = log.scrollHeight; });
   if (!show) return tray.replaceChildren();
-  tray.replaceChildren(...MS.att.map((a) => {
-    const note = a.state === "refused" ? { refused: true, text: a.error } : attNote(a);
-    return h("div", { class: `att-chip${note?.refused ? " is-bad" : ""}`, "data-att": a.state, "data-att-name": a.name, role: "group", "aria-label": a.name },
-      a.url ? h("img", { class: "att-thumb", src: a.url, alt: "" }) : h("span", { class: "att-thumb att-doc" }, icon("doc", "ic sm")),
-      h("span", { class: "att-meta" }, h("span", { class: "att-name" }, a.name),
-        h("span", { class: "att-sub" }, a.state === "uploading" ? T("Uploading…", "上傳中…") : fmtSize(a.ref?.size ?? a.size)),
-        note ? h("span", { class: "att-note", role: note.refused ? "alert" : null, "data-att-note": note.refused ? "refused" : note.warn ? "warn" : "info", "data-att-code": a.code || null }, note.text) : null),
-      h("button", { type: "button", class: "btn ghost icon att-x", "aria-label": T(`Remove ${a.name}`, `移除 ${a.name}`), onclick: () => removeAtt(a.key) }, icon("x", "ic sm")));
-  }));
+  tray.replaceChildren(...MS.att.map((a) => attChip(a, a.state === "refused" ? { refused: true, text: a.error } : attNote(a), removeAtt)));
 }
-/** A sent message's files in the history: thumbnails for images, a labelled link for PDFs (opened from Studio's copy). */
-function attView(list) {
+/** A sent message's files in the history: thumbnails for images, a labelled link for PDFs (opened from Studio's copy).
+ *  `at`: where that copy is served (a review room's pictures are the room's own). */
+function attView(list, at = "/api/main/attachments/") {
   return h("div", { class: "att-sent", "data-main-att": list.length }, list.map((r) => {
-    const href = window.crewRemote?.withToken ? window.crewRemote.withToken(`/api/main/attachments/${r.id}`) : `/api/main/attachments/${r.id}`;
+    const href = window.crewRemote?.withToken ? window.crewRemote.withToken(at + r.id) : at + r.id;
     return r.kind === "image"
-      ? h("a", { class: "att-sent-img", href, target: "_blank", rel: "noopener", "data-att-sent": "image", title: r.name }, h("img", { src: `/api/main/attachments/${r.id}`, alt: r.name, loading: "lazy" }))
+      ? h("a", { class: "att-sent-img", href, target: "_blank", rel: "noopener", "data-att-sent": "image", title: r.name }, h("img", { src: at + r.id, alt: r.name, loading: "lazy" }))
       : h("a", { class: "att-chip att-sent-doc", href, target: "_blank", rel: "noopener", "data-att-sent": "pdf", title: r.name }, h("span", { class: "att-thumb att-doc" }, icon("doc", "ic sm")),
           h("span", { class: "att-meta" }, h("span", { class: "att-name" }, r.name), h("span", { class: "att-sub" }, `PDF · ${fmtSize(r.size)}`)));
   }));
@@ -443,10 +453,7 @@ function attView(list) {
   chat.addEventListener("drop", (e) => { if (!hasFiles(e) || !isMain()) return; e.preventDefault(); depth = 0; chat.classList.remove("drop-on"); addFiles(e.dataTransfer.files); });
   input.addEventListener("paste", (e) => {
     if (!isMain()) return;
-    const files = [...(e.clipboardData?.items || [])].filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
-    if (!files.length) return;
-    if (![...(e.clipboardData?.types || [])].includes("text/plain")) e.preventDefault();
-    addFiles(files);
+    addFiles(attPasted(e));
   });
   hydrateIcons?.(chat);
 })();

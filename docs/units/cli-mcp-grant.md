@@ -124,7 +124,7 @@ project?, observe: {preset, kinds?, untrusted?}, ttl}`) picks what it reads (`sr
   reads, and the envelope says `externalText: left out`. `studio_find` never matches untrusted text, ticked or not, so a
   search cannot tell what a pull request's body says. Reason: an external CLI has a shell and the network; private data,
   someone else's words and a way out must not meet there.
-- **Never grantable**: settings, grants, peers, terminals and focus (`NEVER_GRANTABLE`). A custom grant naming one is
+- **Never grantable**: settings, grants, peers, terminals, focus and Missions (`NEVER_GRANTABLE`). A custom grant naming one is
   refused; no preset includes one; no grant's `studio_now` carries the captain's focus.
 - What a grant may not see reads exactly as a missing ref: `studio_get` of another project's Task says "not in Studio (or
   not in this grant)", the same words a ref that does not exist gets. Its events are those whose every ref it sees.

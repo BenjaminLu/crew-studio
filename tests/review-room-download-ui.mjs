@@ -6,6 +6,7 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // saved; the frame keeps sandbox="allow-scripts" only; a paired phone gets no Download and a note; a Library save's versions
 // download from its read-only route. 1440 and 390 wide, light and dark. Nothing paid runs.
 //        node tests/review-room-download-ui.mjs
+import { NOCOST } from "./lib/no-cost.mjs";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -97,6 +98,10 @@ try {
     await w.goto(`${s.base}/#/room/lib:${artifact}@1`); await w.waitForSelector("[data-saved-download]", { timeout: 20000 });
     const ns = await w.$$eval("[data-saved-download]", (bs) => bs.map((b) => b.dataset.savedDownload));
     ok(ns.join(",") === "1,2,3", `${scheme}: the saved room lists a Download for every saved version`, JSON.stringify(ns));
+    { // the save recorded what its runs cost; the page shows none of it, in the heading, the old-board line or a version's line
+      const t = await w.evaluate((art) => { const r = window.crewReviewRoomData(`lib:${art}@1`); r.snapshot.cost = { usd: 1.5 }; r.snapshot.old = { turns: 2, usd: 0.35 }; for (const v of r.snapshot.pages) v.cost = { usd: 0.5 }; render();
+        return document.querySelector("[data-saved-pages]").textContent; }, artifact);
+      ok(!NOCOST.test(t) && /page versions? saved/.test(t) && /old whiteboard: 2 turns/.test(t), `${scheme}: a saved room shows its versions and the old board's turns, with no money though the save recorded it`, t.slice(0, 200)); }
     if (scheme === "light") { const f = await saved(w, '[data-saved-download="3"]');
       ok(f.name === `${ID}-v3-studio-baton.html` && sha(f.body) === sha(FILES[3].files["index.html"]), "a saved version downloads from the save, byte for byte", JSON.stringify({ name: f.name }));
       // the save's own copy is what downloads: the room's v1 changed after the save, the save's v1 did not

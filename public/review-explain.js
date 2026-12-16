@@ -1,6 +1,6 @@
 // The review room's page and its questions (docs/units/review-room.md, src/domain/review-explain.ts): the room presented by a
-// skill, baton (built in) by default; the header's picker chooses another. A skill's run is paid and confirmed (the model, who
-// pays, the cost so far and an estimate, the materials, the expected time, the safety limit, the isolation); it runs in the
+// skill, baton (built in) by default; the header's picker chooses another. A skill's run is confirmed (the model,
+// the materials, the expected time, the safety limit, the isolation); it runs in the
 // background with live progress and a Stop, and Studio says when it ends; every generation is a version in the menu on the
 // output's one-line bar. The chat on the right asks the room's tutor about the page shown: the answer is in the chat only, never
 // a new version (a question asked while the first page is still being made waits for it).
@@ -12,12 +12,12 @@
 // and opens in a tab of its own (a fresh capability, framed exactly as here).
 (() => {
 const X = { st: new Map(), loading: new Set(), err: new Map(), poll: new Map(), pick: null, confirm: null, shown: new Map(), draft: new Map(), caps: new Map(),
-  posting: new Set(), autoPosted: new Set(), autoErr: new Map(), ask: null, consent: new Set(), logOpen: new Set(), queue: new Map(), pend: new Map(), returnTo: null, more: new Set(), madeOpen: new Set(), verMenu: null, news: new Set() };
+  posting: new Set(), autoPosted: new Set(), autoErr: new Map(), consent: new Set(), logOpen: new Set(), queue: new Map(), pend: new Map(), returnTo: null, more: new Set(), madeOpen: new Set(), verMenu: null, news: new Set() };
 const enc = encodeURIComponent;
 /** Studio's built-in baton (src/domain/review-baton.ts BATON_PIN.id): the room's default skill */
 const BUILTIN = "studio-baton";
 const api = async (u) => { const r = await fetch(u); let j = {}; try { j = await r.json(); } catch {} if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { code: j.code }); return j; };
-const postJ = async (u, b) => { const r = await fetch(u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b ?? {}) }); let j = {}; try { j = await r.json(); } catch {} if (!r.ok || j.error) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { code: j.code, offer: j.offer }); return j; };
+const postJ = async (u, b) => { const r = await fetch(u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b ?? {}) }); let j = {}; try { j = await r.json(); } catch {} if (!r.ok || j.error) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { code: j.code, offer: j.offer, missing: j.missing }); return j; };
 const onRoom = (id) => S.route?.name === "room" && S.route.arg === id;
 const base = (id) => `/api/review-room/${enc(id)}/explain`;
 const state = (id) => X.st.get(id) || null;
@@ -25,8 +25,6 @@ const zh = () => /^zh/.test(document.documentElement.lang || "");
 /** Studio's refusals come as "English / 中文": the captain's half only */
 const bi = (m) => { const s = String(m ?? ""), i = s.indexOf(" / "); return i < 0 ? s : zh() ? s.slice(i + 3) : s.slice(0, i); };
 const fmtMin = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 1 ? T("under a minute", "不到一分鐘") : T(`${m} min`, `${m} 分鐘`); };
-const money = (c) => (c && typeof c.usd === "number" ? `$${c.usd.toFixed(c.usd < 1 ? 3 : 2)}` : null);
-const usd = (n) => (typeof n === "number" ? `$${n.toFixed(n < 1 ? 3 : 2)}` : null);
 const hhmm = (t) => String(t || "").slice(11, 16);
 const ts = (s) => { const t = Math.max(0, Math.floor(s || 0)); return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
 const skillName = (st, sid) => sid === BUILTIN ? T("baton (built in)", "baton（內建）") : st?.skills?.find((s) => s.id === sid)?.name || sid;
@@ -44,15 +42,14 @@ const runOf = (st, v) => st?.runs?.find((r) => r.n === v?.run) || null;
  *  "baton e74aeed" (the library's counter differs by machine); any other skill, or a changed built-in, "skill vN" */
 const skillTag = (v) => v?.skill?.upstream ? `baton ${v.skill.upstream}` : v?.skill?.v ? `${T("skill", "skill")} v${v.skill.v}` : "";
 const short = (h) => String(h || "").slice(0, 7);
-/** who runs it and who pays, in a line: the run's provider and model, billed to that provider's account on this Mac */
-const whoPays = (run) => T(`On ${run.provider} · ${run.model || "default model"} · billed to the ${run.provider} account Studio runs it with on this Mac`,
-  `用 ${run.provider} · ${run.model || "預設模型"} · 由這台 Mac 上 Studio 使用的 ${run.provider} 帳號付費`);
+/** who runs it, in a line: the run's provider and model */
+const whoRuns = (run) => T(`On ${run.provider} · ${run.model || "default model"}`, `用 ${run.provider} · ${run.model || "預設模型"}`);
 const liveRun = (st) => (st?.running != null ? st.runs.find((r) => r.n === st.running) : null);
-const readOnly = () => !!window.crewRemote?.token?.(); // a paired phone: Studio runs paid work only from the Mac
+const readOnly = () => !!window.crewRemote?.token?.(); // a paired phone: Studio runs work only from the Mac
 const KIND = { html: ["HTML page", "HTML 頁"], markdown: ["Markdown", "Markdown"], image: ["picture", "圖片"], video: ["video", "影片"], text: ["text", "文字"] };
 /** why a run stopped or failed, in the captain's words (the server's code; its English detail only where it adds something) */
 const WHY = { captain: () => T("You stopped it.", "你按了停止。"), cancelled: () => T("It was cancelled.", "已取消。"), limit: (r) => T(`It ran past the safety limit of ${r.limitMin} min, so Studio stopped it.`, `超過 ${r.limitMin} 分鐘的安全時限，Studio 停下了它。`),
-  interrupted: () => T("Studio stopped while it ran.", "執行到一半時 Studio 停止了。"), closed: () => T("The room stopped taking paid runs: its card was answered or its pull request closed.", "這間審查室不再接受付費執行：卡片已回覆，或 PR 已關閉。"),
+  interrupted: () => T("Studio stopped while it ran.", "執行到一半時 Studio 停止了。"), closed: () => T("The room stopped taking runs: its card was answered or its pull request closed.", "這間審查室不再接受執行：卡片已回覆，或 PR 已關閉。"),
   admission: () => T("A round could not be admitted.", "有一輪無法開始。"), provider: () => T("The model's provider reported an error.", "模型供應商回報錯誤。"), outputLimit: () => T("The model's reply hit its output limit twice in a row, so Studio stopped it.", "模型的回覆連續兩次碰到輸出上限，Studio 停下了它。"), stalled: (r) => r.stalled ? T(`The output did not change for ${r.stalled} rounds in a row, so Studio stopped it.`, `產出連續 ${r.stalled} 輪都沒有變，Studio 停下了它。`) : T("The output stopped changing, so Studio stopped it.", "產出不再變化，Studio 停下了它。"),
   entry: () => T("The skill named an output file that is not there.", "skill 說的產出檔案不存在。"), error: () => T("It could not run.", "無法執行。"), start: () => T("It could not start.", "無法開始。"),
   prepare: () => T("Studio could not install the skill's dependencies, so no round ran.", "Studio 沒辦法安裝 skill 的依賴，所以沒有開始任何一輪。") };
@@ -97,14 +94,15 @@ function ended(id, was) {
   const watching = onRoom(id) && active(id) && !document.hidden;
   if (!watching) { const msg = r.status === "done" ? (r.version ? T(`${sk(r.skill)}: v${r.version} is ready`, `${sk(r.skill)}：v${r.version} 好了`) : T(`${sk(r.skill)} answered your question`, `${sk(r.skill)} 回答了你的問題`)) : `${sk(r.skill)}: ${whyOf(r).text}`;
     try { toast(h("span", { "data-explain-toast": id }, msg, " ", h("a", { href: `#/room/${enc(id)}` }, T("Open the room", "打開審查室")))); } catch {} }
-  const q = X.queue.get(id); if (q && r.kind === "generate" && r.status === "done" && onRoom(id) && active(id)) { X.queue.delete(id); X.shown.delete(id); queueMicrotask(() => send(id, q)); }
+  const q = X.queue.get(id); if (q && r.kind === "generate" && r.status === "done" && onRoom(id) && active(id)) askQueued(id);
   // the generation stopped or failed: the waiting question goes back into the ask box (nothing is asked, nothing is lost)
-  else if (q && r.kind === "generate" && r.status !== "done") { X.queue.delete(id); if (!X.draft.get(id)) X.draft.set(id, q); const ta = document.querySelector("[data-explain-q]"); if (ta && !ta.value) ta.value = q; }
+  else if (q && r.kind === "generate" && r.status !== "done") { X.queue.delete(id); giveBack(id, q); }
 }
 /** a question that waited for the first output, its run finished while the captain was away: asked on coming back to the room
  *  (the paid confirmation still comes first, in the chat) */
 function flushQueue(id) { const q = X.queue.get(id), st = state(id); if (!q || !onRoom(id) || !active(id) || !st || st.running != null || !latest(st)) return;
-  X.queue.delete(id); X.shown.delete(id); queueMicrotask(() => send(id, q)); }
+  askQueued(id); }
+function askQueued(id) { const q = X.queue.get(id); X.queue.delete(id); X.shown.delete(id); queueMicrotask(() => send(id, q)); }
 window.liveListen?.("review-explain", (e) => { let d = {}; try { d = JSON.parse(e.data); } catch {} if (!d.card || !X.st.has(d.card)) return;
   // on the room, or a run it knew of still going elsewhere: read it (so its end is told even off the room)
   if (onRoom(d.card) || state(d.card)?.running != null) load(d.card); });
@@ -114,7 +112,7 @@ function refresh(id) {
   if (!onRoom(id)) return; const el = document.querySelector(`[data-explain-room="${CSS.escape(id)}"]`);
   const r = window.crewReviewRoomData?.(id);
   if (!el || !r || !active(id)) { render(); return; }
-  const st = state(id); tickStart();
+  const st = state(id); tickStart(); window.crewRoomMission?.paint(id);
   // a poll redraws the output's line, the open version menu with it: the control that had the focus there gets it back
   const kept = focusIn(el.querySelector("[data-x-line]"));
   for (const [sel, make] of [["[data-x-line]", () => bar(r, st)], ["[data-x-stage]", () => stage(r, st)], ["[data-x-scope]", () => scope(r, st)], ["[data-x-askrow]", () => askRow(r, st)]]) { const old = el.querySelector(sel); if (old) old.replaceWith(make()); }
@@ -190,8 +188,8 @@ function pickerDialog(r) {
  *  prefill (the skill's default instructions, else what it was last run with) */
 async function openConfirm(r, sid, kind, back, prompt) {
   if (X.confirm?.starting) return;
-  const id = r.card.id; X.pick = null; X.returnTo = back || X.returnTo; const mine = X.confirm = { id, sid, kind, offer: null, loading: true, prompt: typeof prompt === "string" ? prompt : null }; render(); focusLater();
-  let next; try { const o = await readOffer(id, sid, kind, mine.prompt); next = { ...mine, offer: o, loading: false, prompt: o.prompt ? o.prompt.text : mine.prompt ?? "", def: o.prompt?.default ?? null }; } catch (e) { next = { ...mine, offer: { error: e.message }, loading: false }; }
+  const id = r.card.id; X.pick = null; X.returnTo = back || X.returnTo; const mine = X.confirm = { id, sid, kind, offer: null, loading: true, prompt: typeof prompt === "string" ? prompt : null, mission: X.confirm?.id === id && X.confirm.sid === sid ? X.confirm.mission : null }; render(); focusLater();
+  let next; try { const o = await readOffer(id, sid, kind, mine.prompt); next = { ...mine, offer: o, loading: false, prompt: o.prompt ? o.prompt.text : mine.prompt ?? "", def: o.prompt?.default ?? null, mission: o.prompt?.source === "mission" ? o.prompt.text : mine.mission }; } catch (e) { next = { ...mine, offer: { error: e.message }, loading: false }; }
   // closed or replaced while the offer was read: a late offer opens nothing
   if (X.confirm !== mine) return; X.confirm = next;
   render(); focusLater();
@@ -227,6 +225,7 @@ const hasExample = (v, ex) => !!ex && [ex.en, ex.zh].some((t) => t && String(v |
 /** where the field's text comes from, said under it */
 function promptSource(c) {
   const v = (c.prompt ?? "").trim(), o = c.offer?.prompt || {}, def = c.def ?? null;
+  if (v && v === (c.mission ?? "").trim()) return { key: "mission", text: T("The Mission's instructions for this skill.", "這個任務目標給這個 skill 的指示。") };
   if (def != null && v === def) return { key: "default", text: T("Your default for this skill.", "這個 skill 的預設指示。") };
   if (!v) return { key: "none", text: def != null ? T("Empty: the skill's own default this time (your saved default is not used).", "留空：這次照 skill 自己的預設（不用你存的預設指示）。") : T("Empty: the skill's own default.", "留空：照 skill 自己的預設。") };
   if (def == null && o.last && v === o.last && o.source === "last") return { key: "last", text: T("What you last asked this skill for (no default saved yet).", "上次給這個 skill 的指示（還沒存預設）。") };
@@ -349,20 +348,15 @@ function confirmDialog(r) {
     if (X.confirm !== c) { X.err.set(id, why); render(); return; }
     X.confirm = { ...(err?.offer ? withOffer(c, err.offer) : c), note: why }; render(); focusLater(); load(id); };
   const setLimit = async (v) => { try { await postJ("/api/review-room/explain/settings", { limitMin: Number(v) }); if (X.confirm === c) await openConfirm(r, c.sid, c.kind, undefined, c.kind === "generate" ? c.prompt ?? "" : undefined); } catch (e) { if (X.confirm === c) { X.confirm = { ...c, note: bi(e.message) }; render(); } } };
-  const cost = o?.cost || {};
   return h("div", { class: "rx-modalbg", onclick: (e) => { if (e.target === e.currentTarget) closeDialog(); } },
     h("div", { class: "rx-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "rx-conf-h", "data-explain-confirm": c.sid },
       h("h2", { id: "rx-conf-h" }, T(`Explain with ${sk(o?.skill) || c.sid}`, `用 ${sk(o?.skill) || c.sid} 解釋`)),
       c.loading ? h("p", { class: "faint" }, T("Reading the offer…", "讀取中…"))
       : o?.error ? h("p", { class: "rx-state err", role: "alert" }, h("span", { class: "rx-ic", "aria-hidden": "true" }, "✕"), bi(o.error))
-      : [h("p", { class: "rx-sub" }, T("A paid run on the room's tutor model. Nothing starts until you confirm.", "用審查室導師的模型付費執行。按確認之前什麼都不會開始。")),
+      : [h("p", { class: "rx-sub" }, T("A run on the room's tutor model. Nothing starts until you confirm.", "用審查室導師的模型執行。按確認之前什麼都不會開始。")),
         c.kind === "generate" ? promptField(c, o) : null,
         h("div", { class: "rx-cost" },
           row(T("Model", "模型"), h("b", { "data-explain-model": `${o.provider}/${o.model}` }, `${o.provider} · ${o.model ?? T("default model", "預設模型")}${o.effort ? ` · ${o.effort}` : ""}`), o.independence?.en ? h("small", { class: "faint" }, ` — ${T(o.independence.en, o.independence.zh)}`) : null),
-          row(T("Who pays", "誰付費"), h("span", { "data-explain-billing": "" }, o.billing ? T(o.billing.en, o.billing.zh) : "")),
-          row(T("Cost", "費用"), h("span", { "data-explain-costrow": "" },
-            cost.estimate != null ? T(`about ${usd(cost.estimate)} a run (the median of earlier runs here)`, `每次約 ${usd(cost.estimate)}（這裡之前幾次的中位數）`) : T("no estimate yet: billed by the tokens the skill uses, more rounds cost more", "還沒有估計：依 skill 用掉的 token 計費，輪數越多越貴"),
-            cost.runs ? T(` · this room so far ${usd(cost.spent)} over ${cost.runs} run${cost.runs === 1 ? "" : "s"}`, ` · 這間審查室目前共 ${usd(cost.spent)}（${cost.runs} 次）`) : "")),
           row(T("Skill", "Skill"), `${sk(o.skill)} (v${o.skill.v})`),
           row(T("Materials (read-only)", "給 skill 的材料（唯讀）"), T(o.materials.en.join(", "), o.materials.zh.join("、"))),
           row(T("Rounds", "輪數"), T(o.rounds.en, o.rounds.zh)),
@@ -448,8 +442,8 @@ function bar(r, st) {
       h("span", { class: "rx-vername" }, gen ? sk(run.skill) : cur ? skillName(st, cur.skill.id) : T("Versions", "版本")), gen ? " · " : " ", gen ? h("span", { class: "rx-vergen" }, T("generating…", "產生中…")) : cur ? `v${cur.n}` : null,
       h("span", { class: "rx-vercount" }, `${count}`), " ▾") : null,
     cur && !gen ? versionHead(r, st, cur) : h("span", { class: "rx-linefill" }),
-    cur && !gen && runOf(st, cur) ? h("span", { class: "rx-vfacts faint", "data-explain-vfacts": cur.n, title: whoPays(runOf(st, cur)) },
-      [runOf(st, cur).head ? `head ${short(runOf(st, cur).head)}` : null, money(runOf(st, cur).cost), runOf(st, cur).model || null].filter(Boolean).join(" · ")) : null,
+    cur && !gen && runOf(st, cur) ? h("span", { class: "rx-vfacts faint", "data-explain-vfacts": cur.n, title: whoRuns(runOf(st, cur)) },
+      [runOf(st, cur).head ? `head ${short(runOf(st, cur).head)}` : null, runOf(st, cur).model || null].filter(Boolean).join(" · ")) : null,
     cur && !gen ? autoNote(r, st) : null,
     cur ? lineTools(r, st, cur) : null,
     // under the menu, a clear layer over the page (and the output's frame, which keeps its own clicks): a click there closes it
@@ -487,7 +481,7 @@ function verMenu(r, st) {
     // each version with its own Download beside it (Tab reaches it; the arrow keys walk the versions)
     [...st.versions].reverse().map((v) => h("div", { class: "rx-verrow" }, h("button", { type: "button", class: `rx-ver${cur?.n === v.n ? " on" : ""}`, "data-explain-version": v.n, "data-skill": v.skill.id, "aria-current": cur?.n === v.n ? "true" : null,
         onclick: () => { X.verMenu = null; showVersion(r, v); focusLater("[data-explain-versions]"); } },
-      h("span", { class: "k" }, `${skillName(st, v.skill.id)} v${v.n}`), v.summary || v.entry, h("small", { "data-explain-verfacts": v.n }, `${hhmm(v.at)} · ${T(...(KIND[v.kind] || KIND.text))}${skillTag(v) ? ` · ${skillTag(v)}` : ""}${runOf(st, v)?.head ? ` · ${T("head", "head")} ${short(runOf(st, v).head)}` : ""}${money(runOf(st, v)?.cost) ? ` · ${money(runOf(st, v).cost)}` : ""}${v.from ? T(` · from v${v.from}, a follow-up`, ` · 由 v${v.from} 追問改的`) : ""}`),
+      h("span", { class: "k" }, `${skillName(st, v.skill.id)} v${v.n}`), v.summary || v.entry, h("small", { "data-explain-verfacts": v.n }, `${hhmm(v.at)} · ${T(...(KIND[v.kind] || KIND.text))}${skillTag(v) ? ` · ${skillTag(v)}` : ""}${runOf(st, v)?.head ? ` · ${T("head", "head")} ${short(runOf(st, v).head)}` : ""}${v.from ? T(` · from v${v.from}, a follow-up`, ` · 由 v${v.from} 追問改的`) : ""}`),
       madeFrom(v) ? h("small", { class: "rx-verprompt", "data-explain-verprompt": v.n, title: madeFrom(v).full }, madeFrom(v).short) : null),
       readOnly() ? null : h("button", { type: "button", class: "rx-verdl", "data-explain-verdl": v.n, title: T(`Download v${v.n} as a file, exactly as kept`, `把 v${v.n} 原封不動下載成檔案`), "aria-label": T(`Download v${v.n}`, `下載 v${v.n}`),
         onclick: (e) => download(id, v, e.currentTarget) }, "↓"))),
@@ -554,8 +548,8 @@ function genStrip(r, st, run) {
   const id = r.card.id, ms = Date.now() - Date.parse(run.at), last = (run.progress || []).at(-1);
   return h("div", { class: "rx-genstrip", role: "status", "data-explain-genstrip": run.n },
     h("b", {}, T(`${sk(run.skill)} is making a new version${run.head ? ` for ${short(run.head)}` : ""}`, `${sk(run.skill)} 正在產生新的一版${run.head ? `（${short(run.head)}）` : ""}`)),
-    h("span", { class: "faint" }, `${fmtMin(ms)} · ${T(`round ${run.rounds.length || 1}`, `第 ${run.rounds.length || 1} 輪`)}${money(run.cost) ? ` · ${money(run.cost)}` : ""}`),
-    h("span", { class: "faint", "data-explain-model": "" }, whoPays(run)),
+    h("span", { class: "faint" }, `${fmtMin(ms)} · ${T(`round ${run.rounds.length || 1}`, `第 ${run.rounds.length || 1} 輪`)}`),
+    h("span", { class: "faint", "data-explain-model": "" }, whoRuns(run)),
     last ? h("span", { class: "faint" }, last.text) : null, h("span", { class: "rx-genstrip-fill" }),
     readOnly() ? null : h("button", { type: "button", class: "btn sm", "data-explain-stop": "", disabled: X.posting.has(`${id}/stop`) ? true : null, onclick: () => stop(id) }, T("Stop", "停止")));
 }
@@ -566,8 +560,8 @@ function progressCard(r, st, run) {
   return h("div", { class: "rx-gen", "data-x-stage": "", "data-x-keep": "gen", "data-explain-progress": run.n },
     h("div", { class: "rx-gencard" },
       h("h3", {}, T(`${sk(run.skill)} is making the explanation`, `${sk(run.skill)} 正在產生說明`)),
-      h("div", { class: "faint", "data-explain-model": "" }, whoPays(run)),
-      h("div", { class: "faint" }, T(`${fmtMin(ms)} so far · round ${rounds || 1} · it runs in the background: you can leave, Studio tells you when it is done`, `已跑 ${fmtMin(ms)} · 第 ${rounds || 1} 輪 · 在背景跑：可以先離開，做好了 Studio 會通知`), money(run.cost) ? ` · ${money(run.cost)}` : ""),
+      h("div", { class: "faint", "data-explain-model": "" }, whoRuns(run)),
+      h("div", { class: "faint" }, T(`${fmtMin(ms)} so far · round ${rounds || 1} · it runs in the background: you can leave, Studio tells you when it is done`, `已跑 ${fmtMin(ms)} · 第 ${rounds || 1} 輪 · 在背景跑：可以先離開，做好了 Studio 會通知`)),
       h("ol", { class: "rx-steps", "data-explain-steps": "" },
         step(read ? "done" : "now", read ? "✓" : "●", T("Studio reads the materials (read-only)", "Studio 讀材料（唯讀）")),
         // a version approved with scripts: its dependencies from its lockfiles, in Studio's sandbox, before the first round
@@ -594,52 +588,109 @@ const askMode = (r, st) => { const id = r.card.id, v = shownVersion(id), run = l
   if (!takesRuns(r) || r.snapshot || readOnly()) return "closed"; if (run?.kind === "ask") return "answering"; if (run?.kind === "generate" && !v) return "queue"; if (run) return "busy"; return v ? "ask" : "none"; };
 function syncAsk(r, st) {
   const ta = document.querySelector("[data-explain-q]"); if (!ta) return; const m = askMode(r, st);
-  ta.disabled = m === "closed" || m === "none";
+  ta.disabled = m === "closed" || m === "none"; const at = document.querySelector("[data-explain-attach]"); if (at) at.disabled = ta.disabled;
   ta.placeholder = m === "queue" ? T("Ask now: it is sent once the output is ready", "現在就可以問：產出好了就送出") : m === "none" ? T("Generate an output first", "先產生一份產出") : T("Ask about this explanation…", "問這份說明…");
 }
+// ---------- a question is its text and its pictures, {text, files}: kept together in the ask box (X.draft), while it waits for the
+// first output (X.queue) and while it is being sent (X.pend). Each place hands it on whole, or gives it back to the ask box ----------
+/** what a question may carry, mirroring src/domain/review-explain.ts attach (the server reads the type from the bytes and decides) */
+const PIC = { max: 5, bytes: 3932160, accept: "image/png,image/jpeg,image/webp,image/gif" };
+const NONE = { text: "", files: [] };
+const draftOf = (id) => X.draft.get(id) || NONE;
+const askBox = (id) => document.querySelector(`[data-explain-room="${CSS.escape(id)}"] [data-explain-q]`);
+const setText = (id, text) => X.draft.set(id, { ...draftOf(id), text });
+/** the ask box emptied: its question went on (its pictures with it) */
+function emptyBox(id) { X.draft.delete(id); const ta = askBox(id); if (ta) ta.value = ""; drawPics(id); }
+/** a question back into the ask box, before whatever was written there meanwhile (the caret stays where it is) */
+function giveBack(id, q) { const d = draftOf(id), gap = q.text && d.text.trim() ? "\n\n" : "", text = gap ? q.text + gap + d.text : q.text || d.text;
+  X.draft.set(id, { text, files: [...q.files, ...d.files] }); const ta = askBox(id);
+  if (ta && ta.value !== text) { if (gap && ta.value === d.text) ta.setRangeText(q.text + gap, 0, 0, "preserve"); else ta.value = text; }
+  drawPics(id); }
+// a reload (a new release, app.js) would lose a picture not asked about yet
+window.pageDirty?.provide("review-room-pictures", () => [X.draft, X.queue].some((m) => [...m.values()].some((q) => q.files.length)) || [...X.pend].some(([id, p]) => p.q.files.length && !pendRun(id, state(id))));
+const picTray = (id) => fillPics(id, h("div", { class: "att-tray", "data-explain-pics": "", "aria-live": "polite" }));
+function fillPics(id, tray) { const files = draftOf(id).files, at = [...tray.children].findIndex((c) => c.contains(document.activeElement)); tray.hidden = !files.length;
+  tray.replaceChildren(...files.map((a) => attChip(a, a.state === "refused" ? { refused: true, text: a.error } : null, (key) => removePic(id, key))));
+  if (at >= 0) tray.children[at]?.querySelector("button").focus(); // an upload that ends while the focus is on a chip
+  return tray; }
+const drawPics = (id) => { const tray = document.querySelector(`[data-explain-room="${CSS.escape(id)}"] [data-explain-pics]`); if (tray) fillPics(id, tray); };
+function removePic(id, key) { const d = draftOf(id), a = d.files.find((x) => x.key === key); if (!a) return; if (a.url) URL.revokeObjectURL(a.url);
+  X.draft.set(id, { ...d, files: d.files.filter((x) => x !== a) }); drawPics(id); askBox(id)?.focus(); }
+function addPics(id, list) {
+  for (const f of list) { const d = draftOf(id); if (d.files.length >= PIC.max) { toast(T(`At most ${PIC.max} pictures per question.`, `每個問題最多 ${PIC.max} 張圖片。`)); break; }
+    const a = attStaged(f); X.draft.set(id, { ...d, files: [...d.files, a] });
+    if (f.size > PIC.bytes) Object.assign(a, { state: "refused", code: "attachmentTooLarge", error: T("Too large: a picture may be at most 3.75 MB.", "太大：圖片最大 3.75 MB。") }); else uploadPic(id, a, f); }
+  drawPics(id);
+}
+/** kept in the room's own folder at once, so it waits with its question; a picture that could not be kept stays, with why */
+async function uploadPic(id, a, f) {
+  try { a.ref = await postJ(`${base(id)}/attach`, { name: a.name, base64: await attBase64(f) }); a.state = "ready"; a.name = a.ref.name; }
+  catch (e) { a.state = "refused"; a.code = e.code || "upload"; a.error = e.code ? bi(e.message) : `${T("Upload failed", "上傳失敗")}: ${bi(e?.message || e)}`; }
+  drawPics(id);
+}
+/** a question's pictures in the chat, from the room's copy */
+const picsView = (id, refs) => (refs?.length ? attView(refs, `${base(id)}/attachment/`) : null);
 /** the question being sent (X.pend): shown in the chat at once, before the server answers. Sending, then Starting (a confirmed
  *  follow-up is admitted first: a model Studio verifies again can take a minute), waiting for the paid confirmation, or refused
  *  with why and Retry. The server's run takes its place: when /ask answers, or when a push or poll brings that run first. */
 const PEND_STARTING_MS = 400;
-/** the run that is this question, once the server has it: an ask run newer than the pending one began after, with its text */
-const pendRun = (id, st) => { const p = X.pend.get(id); return p && st ? st.runs.find((x) => x.kind === "ask" && x.n > p.after && x.question === p.q) || null : null; };
+const picKey = (refs) => [...new Set((refs || []).map((a) => a.id))].join(); // the same picture twice is one
+/** the run that is this question, once the server has it: an ask run newer than the pending one began after, with its text and pictures */
+const pendRun = (id, st) => { const p = X.pend.get(id); return p && st ? st.runs.find((x) => x.kind === "ask" && x.n > p.after && x.question === p.q.text && picKey(x.attachments) === picKey(p.q.files.map((a) => a.ref))) || null : null; };
 function settled(id) { const p = X.pend.get(id); if (p && (p.phase === "sending" || p.phase === "starting") && pendRun(id, state(id))) { clearTimeout(p.timer); X.pend.delete(id); } }
 const pendInView = () => requestAnimationFrame(() => document.querySelector("[data-explain-pending]")?.scrollIntoView({ block: "nearest" }));
 /** Ask in room id: its own state, version and draft, only while that room is the one shown and explained by a skill
  *  (a question never goes to another room's /ask, whatever was drawn last). The paid confirmation comes back as an offer. */
 async function send(id, q, confirm, consent, decision) {
-  const r = window.crewReviewRoomData?.(id); if (!r || !onRoom(id) || !active(id)) return;
-  const text = String(q ?? X.draft.get(id) ?? "").trim(); if (!text) return; const m = askMode(r, state(id));
+  const r = window.crewReviewRoomData?.(id), had = X.pend.get(id), again = !!q && had?.q === q; // again: the pending question (Retry, the confirmation)
+  // a question that waited and cannot be asked now goes back into the ask box
+  const not = () => { if (q && !again) giveBack(id, q); };
+  if (!r || !onRoom(id) || !active(id)) return not();
+  const d = draftOf(id), ask = q || { text: d.text.trim(), files: d.files }, m = askMode(r, state(id));
+  if (!q && !readyToAsk(id, ask)) return;
   if (L.full) exitFull(); // the follow-up's confirmation and its answer are in the chat
   // the first output is still being made: the question waits for it (sent when the run ends with a version)
-  if (m === "queue") { if (X.pend.get(id)?.q === text) unpend(id, true); X.queue.set(id, text); X.draft.delete(id); const ta = document.querySelector(`[data-explain-room="${CSS.escape(id)}"] [data-explain-q]`); if (ta) ta.value = ""; refresh(id); return; }
-  if (m !== "ask" || X.posting.has(`${id}/ask`)) return;
-  const v = shownVersion(id), st0 = state(id); X.posting.add(`${id}/ask`); X.ask = null;
+  if (m === "queue") { const was = X.queue.get(id); if (again) unpend(id, true); if (!q) emptyBox(id); X.queue.set(id, ask); if (was) giveBack(id, was); refresh(id); return; }
+  if (m !== "ask" || X.posting.has(`${id}/ask`)) return not();
+  const v = shownVersion(id), st0 = state(id); X.posting.add(`${id}/ask`);
   // the question is in the chat now and out of the ask box (Cancel or a refusal gives it back: nothing is lost)
-  clearTimeout(X.pend.get(id)?.timer);
-  const p = { q: text, v: v.n, phase: "sending", why: null, after: st0?.runs.at(-1)?.n ?? 0, timer: null }; X.pend.set(id, p);
+  clearTimeout(had?.timer); const setAside = had && !again && !pendRun(id, st0) ? had.q : null;
+  const p = { q: ask, v: v.n, phase: "sending", why: null, offer: null, after: st0?.runs.at(-1)?.n ?? 0, timer: null }; X.pend.set(id, p);
   p.timer = setTimeout(() => { if (X.pend.get(id) === p && p.phase === "sending") { p.phase = "starting"; refresh(id); } }, PEND_STARTING_MS);
-  X.draft.delete(id); const ta0 = document.querySelector(`[data-explain-room="${CSS.escape(id)}"] [data-explain-q]`); if (ta0) ta0.value = "";
+  if (!q) emptyBox(id);
+  if (setAside) giveBack(id, setAside); // an earlier question still waiting for the captain (refused, or not confirmed) is not lost to this one
   refresh(id); pendInView();
-  try { X.st.set(id, await postJ(`${base(id)}/ask`, { question: text, version: v.n, ...(confirm ? { confirm, consent: !!consent } : {}), ...(decision ? { skillDecision: decision } : {}) }));
-    clearTimeout(p.timer); if (X.pend.get(id) === p) X.pend.delete(id); schedule(id); }
+  try { X.st.set(id, await postJ(`${base(id)}/ask`, { question: ask.text, version: v.n, ...(ask.files.length ? { attachments: ask.files.map((a) => a.ref.id) } : {}), ...(confirm ? { confirm, consent: !!consent } : {}), ...(decision ? { skillDecision: decision } : {}) }));
+    clearTimeout(p.timer); if (X.pend.get(id) === p) X.pend.delete(id); schedule(id); for (const a of ask.files) if (a.url) URL.revokeObjectURL(a.url); }
   catch (e) { clearTimeout(p.timer); const mine = X.pend.get(id) === p;
-    if (e.code === "confirm_required" && e.offer) { X.ask = { id, q: text, offer: e.offer }; if (mine) p.phase = "confirm"; want = "[data-explain-askok]"; }
+    if (e.code === "confirm_required" && e.offer) { if (mine) { p.phase = "confirm"; p.offer = e.offer; want = "[data-explain-askok]"; } else giveBack(id, ask); }
+    // a picture Studio no longer has (swept before it was asked about): marked, and the question is back in the box to remove it
+    else if (mine && Array.isArray(e.missing) && ask.files.some((a) => e.missing.includes(a.ref?.id))) { for (const a of ask.files) if (e.missing.includes(a.ref?.id)) Object.assign(a, { state: "refused", code: e.code, error: T("Studio no longer has this picture: remove it, then attach it again.", "Studio 已經沒有這張圖片：請移除後重新附加。") }); unpend(id); }
     else if (mine) { p.phase = "refused"; p.why = bi(e.message); } else X.err.set(id, bi(e.message)); }
   finally { X.posting.delete(`${id}/ask`); refresh(id); if (X.pend.get(id) === p && p.phase === "refused") pendInView(); }
 }
-/** the pending question set aside: back into the ask box when the box is empty (Cancel on the confirmation, or on a refusal) */
-function unpend(id, drop) { const p = X.pend.get(id); if (!p) return; clearTimeout(p.timer); X.pend.delete(id);
-  if (!drop && !X.draft.get(id)) { X.draft.set(id, p.q); const ta = document.querySelector(`[data-explain-room="${CSS.escape(id)}"] [data-explain-q]`); if (ta && !ta.value) ta.value = p.q; } }
-/** Retry a refused question: the same text, about the version shown now */
+/** whether the ask box's question can go: it has words, at most PIC.max pictures, each one kept by Studio; else why not, and nothing moves */
+function readyToAsk(id, { text, files }) {
+  const bad = files.find((a) => a.state === "refused");
+  const why = !text ? (files.length ? T("Write your question about the picture first.", "請先寫下對圖片的問題。") : "") : files.length > PIC.max ? T(`At most ${PIC.max} pictures per question: remove some first.`, `每個問題最多 ${PIC.max} 張圖片：請先移除幾張。`)
+    : bad ? T(`Remove ${bad.name} first: it cannot be sent.`, `請先移除 ${bad.name}：它無法送出。`) : files.some((a) => a.state !== "ready") ? T("Wait until the pictures finish uploading.", "請等圖片上傳完成。") : null;
+  if (why) { toast(why); if (!text) askBox(id)?.focus(); } return why == null; }
+/** the pending question set aside: back into the ask box (Cancel on the confirmation, or on a refusal) */
+function unpend(id, drop) { const p = X.pend.get(id); if (!p) return; clearTimeout(p.timer); X.pend.delete(id); if (!drop) giveBack(id, p.q); }
+/** Retry a refused question: the same text and pictures, about the version shown now */
 function retry(id) { const p = X.pend.get(id); if (!p || p.phase !== "refused") return; send(id, p.q); }
 function chat(r, st) {
   const id = r.card.id;
   if (readOnly()) return h("aside", { class: "rx-chat", "data-x-chat": "" }, msgs(r, st), announcer(), h("p", { class: "rx-ro faint", "data-explain-readonly": "" }, T("Read only here: ask and run the skill on the Mac.", "這裡只能看：在 Mac 上追問和執行 skill。")));
   return h("aside", { class: "rx-chat", "data-x-chat": "" }, msgs(r, st), announcer(),
-    h("div", { class: "rx-ask" },
-      h("textarea", { "data-explain-q": "", rows: "3", "aria-label": T("Your question", "你的問題"), oninput: (e) => X.draft.set(id, e.target.value), onkeydown: (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(id); } } }, X.draft.get(id) || ""),
-      scope(r, st), askRow(r, st)));
+    h("div", { class: "rx-ask" }, picTray(id),
+      h("textarea", { "data-explain-q": "", rows: "3", "aria-label": T("Your question", "你的問題"), oninput: (e) => setText(id, e.target.value), onpaste: (e) => addPics(id, attPasted(e)), onkeydown: (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(id); } } }, draftOf(id).text),
+      h("div", { class: "rx-row" }, attachButton(id), scope(r, st)), askRow(r, st)));
+}
+/** the way to a file for a keyboard or a pointer (a paste goes into the box); never redrawn by a poll, so an open file picker keeps its input */
+function attachButton(id) {
+  const add = T("Attach pictures", "附加圖片"), file = h("input", { type: "file", accept: PIC.accept, multiple: true, hidden: true, tabindex: "-1", "aria-hidden": "true", "data-explain-file": "", onchange: (e) => { addPics(id, e.target.files); e.target.value = ""; } });
+  return [h("button", { type: "button", class: "btn ghost icon", "data-explain-attach": "", "aria-label": add, title: add, onclick: () => file.click() }, icon("clip", "ic")), file];
 }
 function askRow(r, st) {
   const id = r.card.id, m = askMode(r, st), o = r.offer;
@@ -673,19 +724,19 @@ function answerView(text) {
   return h("div", { class: "rx-md", "data-explain-md": "" }, out);
 }
 function msgs(r, st) {
-  const id = r.card.id, a = X.ask && X.ask.id === id ? X.ask : null, out = [];
+  const id = r.card.id, out = [];
   // what the tutor grounds on: the change's code, or (a document room) the document itself
   const src = r.subject?.kind === "doc" ? ["the document", "文件本身"] : ["the change's code", "改動的程式碼"];
   // every message has a key (data-k) the in-place patch finds it by (patchMsgs)
   const put = (k, e) => { e.dataset.k = k; out.push(e); };
   put("intro", h("div", { class: "rx-m sys" }, T(`Ask about this page: the room's tutor answers here, from the page shown and ${src[0]}. It never changes the page; Generate again does.`, `問這一頁：審查室的導師在這裡回答，依據目前這一版頁面和${src[1]}。它不會改頁面；要改頁面請按重新產生。`)));
   for (const run of st.runs) {
-    const spent = [run.ended ? fmtMin(Date.parse(run.ended) - Date.parse(run.at)) : null, money(run.cost)].filter(Boolean).join(" · ");
+    const spent = run.ended ? fmtMin(Date.parse(run.ended) - Date.parse(run.at)) : "";
     if (run.kind === "generate") {
       if (run.status === "done" || run.status === "running") put(`g${run.n}`, h("div", { class: "rx-m sys", "data-explain-run": run.n, "data-status": run.status }, run.status === "running" ? T(`${sk(run.skill)}: generating…`, `${sk(run.skill)}：產生中…`) : T(`${sk(run.skill)} v${run.version} made · ${spent}`, `${sk(run.skill)} v${run.version} 完成 · ${spent}`)));
       else { const w = whyOf(run); put(`g${run.n}`, h("div", { class: `rx-m ${run.status === "stopped" ? "warn" : "err"}`, "data-explain-run": run.n, "data-status": run.status }, h("span", { class: "rx-ic", "aria-hidden": "true" }, run.status === "stopped" ? "⚠" : "✕"), h("b", {}, sk(run.skill)), " ", w.text, spent ? h("small", { class: "faint" }, ` · ${spent}`) : null)); }
       continue; }
-    put(`q${run.n}`, h("div", { class: "rx-m me", "data-explain-q-run": run.n }, run.from ? h("span", { class: "rx-thumb", "data-explain-about": run.from }, T(`about v${run.from}`, `關於 v${run.from}`)) : null, run.question));
+    put(`q${run.n}`, h("div", { class: "rx-m me", "data-explain-q-run": run.n }, run.from ? h("span", { class: "rx-thumb", "data-explain-about": run.from }, T(`about v${run.from}`, `關於 v${run.from}`)) : null, run.question, picsView(id, run.attachments)));
     put(`a${run.n}`, h("div", { class: `rx-m ${run.status === "done" || run.status === "running" ? "ai" : run.status === "stopped" ? "warn" : "err"}`, "data-explain-answer": run.n, "data-status": run.status },
       run.status === "running" ? [h("span", { class: "faint" }, T("Working on it…", "處理中…")), ...(run.progress || []).slice(-3).map((p) => { if (p.script) { const s = scriptLine(p.script); return h("div", { class: `rx-callrow ${s.cls}` }, h("span", { class: "d" }, s.mark), " ", s.body); } return h("div", { class: "faint" }, `· ${p.text}`); }),
         readOnly() ? null : h("div", {}, h("button", { type: "button", class: "btn sm", "data-explain-stop": "", onclick: () => stop(id) }, T("Stop", "停止")))]
@@ -695,21 +746,22 @@ function msgs(r, st) {
       : (() => { const w = whyOf(run); return [h("span", { class: "rx-ic", "aria-hidden": "true" }, run.status === "stopped" ? "⚠" : "✕"), w.text, w.detail ? h("small", { class: "faint" }, ` ${w.detail}`) : null]; })()));
   }
   const q = X.queue.get(id);
-  if (q) put("queued", h("div", { class: "rx-m me rx-queued", "data-explain-queued": "" }, h("span", { class: "rx-thumb" }, T("waits for the output", "等產出好了再問")), q,
-    h("button", { type: "button", class: "rx-x", "aria-label": T("Do not ask it", "不問了"), onclick: () => { X.queue.delete(id); refresh(id); } }, "✕")));
+  if (q) put("queued", h("div", { class: "rx-m me rx-queued", "data-explain-queued": "" }, h("span", { class: "rx-thumb" }, T("waits for the output", "等產出好了再問")), q.text,
+    h("button", { type: "button", class: "rx-x", "aria-label": T("Do not ask it", "不問了"), onclick: () => { X.queue.delete(id); giveBack(id, q); refresh(id); focusLater("[data-explain-q]"); } }, "✕"), picsView(id, q.files.map((x) => x.ref))));
   // the question being sent, until the server's run (above) is it
   const p = X.pend.get(id);
   if (p && !pendRun(id, st)) { const PH = { sending: T("Sending…", "送出中…"), starting: T("Starting…", "開始中…"), confirm: T("Waits for your confirmation", "等你確認"), refused: T("Not asked", "沒有送出") };
-    put("pending", h("div", { class: `rx-m me rx-pending${p.phase === "refused" ? " refused" : ""}`, "data-explain-pending": p.phase, "aria-busy": p.phase === "sending" || p.phase === "starting" ? "true" : null }, h("span", { class: "rx-thumb" }, T(`about v${p.v}`, `關於 v${p.v}`)), p.q,
+    put("pending", h("div", { class: `rx-m me rx-pending${p.phase === "refused" ? " refused" : ""}`, "data-explain-pending": p.phase, "aria-busy": p.phase === "sending" || p.phase === "starting" ? "true" : null }, h("span", { class: "rx-thumb" }, T(`about v${p.v}`, `關於 v${p.v}`)), p.q.text, picsView(id, p.q.files.map((x) => x.ref)),
       h("small", { class: "rx-pendstate", role: "status", "data-explain-pendstate": "" }, PH[p.phase])));
     if (p.phase === "refused") put("refused", h("div", { class: "rx-m err", role: "alert", "data-explain-error": "" }, h("span", { class: "rx-ic", "aria-hidden": "true" }, "✕"), p.why,
       h("div", { class: "rx-foot" }, h("button", { type: "button", class: "btn sm", "data-explain-pendx": "", onclick: () => { unpend(id); refresh(id); focusLater("[data-explain-q]"); } }, T("Back to the ask box", "放回輸入框")),
         h("button", { type: "button", class: "btn sm primary", "data-explain-retry": "", disabled: askMode(r, st) === "ask" ? null : true, title: askMode(r, st) === "ask" ? "" : T("Wait for the skill to finish", "等 skill 做完"), onclick: () => retry(id) }, T("Retry", "重試"))))); }
-  if (a) put(`confirm:${a.offer.hash}:${a.q}`, h("div", { class: "rx-m ai rx-askconfirm", "data-explain-askconfirm": "", role: "group", "aria-label": T("Confirm the paid question", "確認付費提問") },
-    h("p", {}, T(`The room's tutor answers this question: a paid run on ${a.offer.provider} · ${a.offer.model ?? "default model"}. It reads the page shown and ${src[0]}, and never changes the page.`, `審查室的導師回答這個問題：用 ${a.offer.provider} · ${a.offer.model ?? "預設模型"} 付費執行。它讀目前這一版頁面和${src[1]}，不會改頁面。`), a.offer.billing ? h("small", { class: "faint" }, ` ${T(a.offer.billing.en, a.offer.billing.zh)}`) : null),
+  const a = p?.phase === "confirm" ? p : null, pics = a?.q.files.length ?? 0;
+  if (a) put(`confirm:${a.offer.hash}:${a.q.text}`, h("div", { class: "rx-m ai rx-askconfirm", "data-explain-askconfirm": "", role: "group", "aria-label": T("Confirm the question", "確認提問") },
+    h("p", {}, T(`The room's tutor answers this question: a run on ${a.offer.provider} · ${a.offer.model ?? "default model"}. It reads the page shown${pics ? `, your ${pics === 1 ? "picture" : `${pics} pictures`}` : ""} and ${src[0]}, and never changes the page.`, `審查室的導師回答這個問題：用 ${a.offer.provider} · ${a.offer.model ?? "預設模型"} 執行。它讀目前這一版頁面${pics ? `、你附的 ${pics} 張圖片` : ""}和${src[1]}，不會改頁面。`)),
     h("label", {}, h("input", { type: "checkbox", "data-explain-consent": "", onchange: (e) => { if (e.target.checked) X.consent.add(id); else X.consent.delete(id); } }),
       T(" Ask the next questions here on this tutor without confirming each", " 之後在這裡問同一位導師時不用再確認")),
-    h("div", { class: "rx-foot" }, h("button", { type: "button", class: "btn sm", onclick: () => { X.ask = null; if (X.pend.get(id)?.phase === "confirm") unpend(id); refresh(id); focusLater("[data-explain-q]"); } }, T("Cancel", "取消")),
+    h("div", { class: "rx-foot" }, h("button", { type: "button", class: "btn sm", onclick: () => { unpend(id); refresh(id); focusLater("[data-explain-q]"); } }, T("Cancel", "取消")),
       h("button", { type: "button", class: "btn sm primary", "data-explain-askok": "", onclick: () => send(id, a.q, a.offer.hash, X.consent.has(id)) }, T("Confirm and ask", "確認並提問")))));
 
   const err = X.err.get(id); if (err) put("err", h("div", { class: "rx-m err", role: "alert", "data-explain-error": "" }, h("span", { class: "rx-ic", "aria-hidden": "true" }, "✕"), err));

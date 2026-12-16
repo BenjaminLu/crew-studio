@@ -17,8 +17,11 @@ import { RetroStore, signal } from "../../src/retro-signals";
 import { Projects } from "../../src/doors";
 import { createProjectOverview } from "../../src/project-overview";
 import { Worktrees } from "../../src/worktrees";
+import { createMissionRoutes } from "../../src/mission-routes";
 
 export const SECRET = "sk-" + "ant-" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6";
+/** a document's review room, opened from a Mission's material: one answered question */
+export const DOC_ROOM = "DOC-0123456789ab";
 export async function observeP2Fixture() {
   const F = await observeFixture(), data = F.H.data;
   // ---------- skills: baton v1 (text), v2 (with a script, approved by the captain, not yet prepared) ----------
@@ -66,9 +69,27 @@ export async function observeP2Fixture() {
   const projects = new Projects(data), repo = mkdtempSync(join(tmpdir(), "crew-obs-proj-"));
   projects.add({ id: "harbor-app", name: "Harbor app", path: null, base: "main" }); void repo;
   const overview = createProjectOverview({ dataDir: data, projects, engine: F.E, session: "fixture-session", worktrees: new Worktrees(data), artifacts });
+  // ---------- Missions: the real store and page over the stub review room, whose document rooms a test adds to missionRooms ----------
+  const at = new Date(Date.now() - 600_000).toISOString(), missionRooms: Record<string, any> = {};
+  /** a room with these answered questions, newest last; task: the Task that hosts it */
+  const missionRoom = (id: string, asks: [string, string][], task: string | null = null) => { const qa = asks.map(([question, answer], i) => ({ n: i + 2, version: 1, at, question, answer }));
+    missionRooms[id] = { qa, view: { subject: { kind: "doc", room: id }, task: task ? { id: task, title: "x" } : null },
+      facts: { id, kind: "doc", head: "a".repeat(64), open: true, running: false, archived: false, answered: qa.length, last: qa.length ? { question: qa.at(-1)!.question, at, status: "done" } : null, pages: [{ n: 1, skill: `baton ${INJECTION}`, at }] } }; };
+  const rr: any = F.reviewRoom, view0 = rr.view;
+  rr.view = (id: string, opened = false) => { const x = missionRooms[id]; if (!x) return view0(id, opened); if (opened) throw new Error("a read tool opened the room"); return structuredClone(x.view); };
+  rr.facts = (id: string) => structuredClone(missionRooms[id]?.facts ?? null); rr.qa = (id: string, n: number) => structuredClone((missionRooms[id]?.qa ?? []).slice(-n));
+  missionRoom(DOC_ROOM, [["Why two options?", `One is reversible. ${INJECTION}`]]);
+  const missionPrs: any[] = [{ id: `${REPO}#1601`, open: false, merged: true, live: true, next: null, envs: [], title: `Harbor map tiles ${INJECTION}`, url: `https://github.com/${REPO}/pull/1601`, repo: REPO, number: 1601 }];
+  const missions = createMissionRoutes({ dataDir: data, session: "fixture-session", rooms: () => rr, skills: () => [{ id: "baton", name: "baton" }], artifactDoc: () => null, prRows: () => missionPrs,
+    runs: () => F.E.list().map((r: any) => ({ id: r.id, title: r.title, status: r.status, workflow: r.workflow })), openCards: () => F.E.cards.list({ open: true }).map((c: any) => ({ id: c.id, run: c.run, kind: c.kind, title: c.title })) });
+  missions.store.create({ title: "Payments migration", goal: "Run both paths for a week with no difference", done: ["Live everywhere", "Dashboards agree"] });
+  missions.store.update("M-01", (m) => { m.done[0].evidence = { kind: "pr-live", pr: `${REPO}#1601` }; m.tasks = [F.ids.plain]; m.prs = [`${REPO}#1601`]; m.roomDefault = { skill: "baton", prompt: "One page." };
+    m.asks = [{ id: "a1", who: "The reviewer", what: "Which field is compared?", status: "answered", answer: `All five. ${INJECTION}`, at }];
+    m.materials = [{ id: "m1", kind: "link", title: "Migration plan", ref: "https://example.com/plan", source: "manual", addedAt: at, room: DOC_ROOM, understood: { at, head: "b".repeat(64) } }, { id: "m2", kind: "note", title: "F3 duplicate submit", ref: "Submitting twice books twice.", source: "manual", addedAt: at }]; });
   const sources = { engine: F.E, taskRow: (r: any) => taskRow(F.E, r), prs: () => F.prs, focus: F.focus, log, dataDir: data, skills: () => skills, packages: () => packages, artifacts: () => artifacts, crew: () => crew,
-    terminals: () => terminals, doctor: () => doctorItems, settings: () => settings, peers: () => peers, projects: () => overview };
+    terminals: () => terminals, doctor: () => doctorItems, settings: () => settings, peers: () => peers, projects: () => overview,
+    missions: () => ({ list: () => missions.store.list(), read: (id: string) => missions.read(id) }) };
   const observe = createObserve(sources as any);
-  return { ...F, observe, sources, skills, packages, artifacts, log, retro, note, terms, terminals, doctorItems, settings, peers, crew, overview, projects };
+  return { ...F, observe, sources, skills, packages, artifacts, log, retro, note, terms, terminals, doctorItems, settings, peers, crew, overview, projects, missions, missionRoom, missionRooms, missionPrs };
 }
 export { INJECTION, ROOM, REPO };

@@ -31,7 +31,19 @@ export function docName(raw: unknown, file = true): string | null {
 }
 export const docKey = (name: string) => name.replace(/\.[A-Za-z0-9]{1,10}$/, "").normalize("NFKC").toLowerCase().replace(/[\s_-]+/g, " ").trim();
 export const docRoomId = (name: string) => `DOC-${sha(`doc\0${docKey(name)}`).slice(0, 12)}`;
+/** The room of a Mission's material by what the material is (file:<path>, link:<url>, note:<mission>/<material>, artifact:<id>),
+ *  never by its name: two files called README.md are two rooms, and a renamed document keeps its own. */
+export const materialRoomId = (identity: string): string => `DOC-${sha(`material\0${identity}`).slice(0, 12)}`;
 const extOf = (name: string) => { const m = /\.[A-Za-z0-9]{1,10}$/.exec(name); return m ? m[0].toLowerCase() : ""; };
+
+/** A request's JSON body that may carry a document's bytes as base64: read up to what the largest document needs, never more */
+export async function readDocumentBody(req: Request): Promise<{ body: any } | { refused: { error: string; code: string }; status: number }> {
+  const cap = Math.ceil(DOC_MAX_BYTES() / 3) * 4 + 256 * 1024, reader = req.body?.getReader(), chunks: Uint8Array[] = []; let size = 0;
+  if (reader) while (true) { const r = await reader.read(); if (r.done) break; size += r.value.length;
+    if (size > cap) { await reader.cancel(); return { status: 413, refused: { error: `The document is larger than ${DOC_MAX_BYTES() / 1024 ** 2} MB / 文件超過 ${DOC_MAX_BYTES() / 1024 ** 2} MB`, code: "too_large" } }; }
+    chunks.push(r.value); }
+  try { return { body: JSON.parse(Buffer.concat(chunks).toString("utf8")) }; } catch { return { status: 400, refused: { error: "Send the document as JSON: {name, base64} or {title, text}", code: "bad_request" } }; }
+}
 
 /** What a document holds once read: its bytes as uploaded, its type, the text a run reads, and the files kept beside it (a baton
  *  page's packet and context). */

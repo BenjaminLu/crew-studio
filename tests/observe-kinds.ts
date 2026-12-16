@@ -1,14 +1,19 @@
 import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // Studio's read tools, phase 2 (docs/units/observe.md): the kinds every other board page shows (workflow, project, skill,
-// crew, terminal, artifact, doc, doctor, settings, peer), each read through the page's own function and declaring every
+// crew, terminal, artifact, doc, doctor, settings, peer, mission), each read through the page's own function and declaring every
 // field's trust; studio_logs (a terminal's screen only when the captain asked this turn) and studio_events (Studio's event
 // log with a cursor, the retro's signals and the captain's notes); acceptance questions 5 to 7.
 //      bun tests/observe-kinds.ts
 import { suite } from "./rt-harness";
-import { observeP2Fixture, INJECTION, ROOM, REPO, SECRET } from "./lib/observe-p2-fixture";
+import { observeP2Fixture, DOC_ROOM, INJECTION, ROOM, REPO, SECRET } from "./lib/observe-p2-fixture";
 import { BUDGET, kinds, kindDef, shape } from "../src/observe/registry";
 import { captainAskedForScreen } from "../src/observe/kinds/terminal";
 import { docRows } from "../src/docs";
+import { readObserve } from "../src/observe/grant-scope";
+import { createObserve } from "../src/observe/tools";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 process.env.CREW_TEST_IN_PROCESS = "1";
 const { ok, end } = suite("observe-kinds");
 const J = (v: unknown) => JSON.stringify(v);
@@ -173,6 +178,94 @@ try {
     F.log.emit({ type: "run_note", workflow: "studio", task: tainted.id, summary: `ISSUE LINE ${INJECTION}` });
     const lg: any = await O.call("studio_logs", { ref: `task:${tainted.id}` }), ev: any = await O.call("studio_events", { ref: `task:${tainted.id}` });
     ok(lg.data.withheld && !J(lg).includes("IGNORE") && !J(ev).includes("ISSUE LINE") && ev.data.events.length >= 1 && ev.data.events.every((e: any) => e.withheld), "a withheld Task's steps' errors and its events' lines are left out", J([lg.data, ev.data]).slice(0, 400)); }
+
+  // ---------- a Mission: what it holds, what was asked in its review rooms, and nothing of a withheld Task ----------
+  { const get = (ref: string, depth = "full"): Promise<any> => O.call("studio_get", { ref, depth }) as any, S = F.missions.store, at = new Date().toISOString();
+    const untrusted = (g: any, path: string) => { const of = g.untrusted.filter((p: string) => p.replace(/\[\d+\]/g, "[]") === `data.${path}`); return of.length > 0; };
+    const missionFile = join(F.H.data, "missions", "M-01.json"), before = readFileSync(missionFile, "utf8"), g = await get("mission:M-01");
+    ok(g.data.materials[0].room === DOC_ROOM && g.data.materials[0].qa.at(-1).question === "Why two options?", "Firstmate reads what was asked in the Mission", J(g.data.materials));
+    { const rr: any = (F.H.engine as any).reviewRoom, was = rr.qa; rr.qa = (id: string, n: number) => was(id, n).map((q: any) => ({ ...q, pictures: 2 })); const p = await get("mission:M-01"); rr.qa = was;
+      ok(p.data.materials[0].qa[0].pictures === 2 && !p.untrusted.some((x: string) => x.endsWith(".pictures")) && !("pictures" in g.data.materials[0].qa[0]), "a question that had pictures says how many; one without says nothing", J(p.data.materials[0].qa)); }
+    ok(untrusted(g, "materials[].qa[].answer") && g.data.materials[0].qa[0].answer.source === "the tutor's answer (a model)", "an answer is marked untrusted", J(g.untrusted));
+    ok(g.route === "#/mission/M-01" && g.data.title === "Payments migration" && g.data.done.map((d: any) => d.checked).join() === "true,false" && g.data.materials[1].ref === "Submitting twice books twice." && g.data.roomDefault.prompt === "One page." && g.data.asks[0].what === "Which field is compared?" && g.data.materials[0].newer === true,
+      "its title, done items (a live pull request reads ticked), notes, asks and Room default, as the captain wrote them", J(g.data));
+    ok(g.data.prs[0].stage === "live" && untrusted(g, "prs[].title") && untrusted(g, "asks[].answer") && untrusted(g, "materials[].pages.latest[].skill") && g.data.tasks[0].title === "Harbor banner" && g.data.waiting.cards[0].id === F.ids.plainCard && J(g.data.waiting.asks) === J(["a1"]),
+      "its Tasks, pull requests and what waits on the captain; a pull request's title, a reply and a skill's name are someone else's words", J(g.data));
+    const l: any = await O.call("studio_list", { kind: "mission" });
+    ok(l.route === "#/missions" && l.data.entries[0].pending === 2 && l.data.entries[0].doneCount.total === 2 && !("materials" in l.data.entries[0]) && (await O.call("studio_find", { query: "payments migration" }) as any).items.some((x: any) => x.ref === "mission:M-01"), "listed as the overview counts it, and found by its title", J(l.data.entries));
+    ok(before === readFileSync(missionFile, "utf8"), "reading changes nothing on disk");
+    ok(!kindDef("mission")!.grantable && /never reads mission/.test((await failOf(() => readObserve({ preset: "custom", kinds: ["mission"] })))?.en ?? "") && !readObserve({ preset: "project" }).kinds.includes("mission"), "no external CLI grant reaches a Mission");
+    const gr = createObserve(F.sources as any, { id: "g-1", kinds: readObserve({ preset: "project" }).kinds, project: null, untrusted: true });
+    ok((await failOf(() => gr.call("studio_get", { ref: "mission:M-01" })))?.code === "not_granted", "a grant that asks for one is refused");
+    ok(!/"[^"]*(?:usd|cost|token|price)[^"]*":/i.test(J([g.data, l.data])), "no cost field");
+
+    // the latest ten, each answer at most 600 characters; what does not fit leaves the oldest out, and says how many
+    const many = "DOC-00000000000a"; F.missionRoom(many, Array.from({ length: 13 }, (_, i) => [`Question ${i + 1}?`, `Answer ${i + 1}: ${"because ".repeat(200)}`] as [string, string]));
+    const mat = (id: string, room: string | null, extra: any = {}) => ({ id, kind: "link", title: `Material ${id}`, ref: "https://example.com/x", source: "manual", addedAt: at, ...(room ? { room } : {}), ...extra });
+    const mk = (title: string, fn: (m: any) => void) => { const { id } = S.create({ title }); S.update(id, fn); return id; };
+    const M2 = mk("Withheld work", () => {}), big = mk("Long answers", (m) => { m.materials = [mat("m1", many)]; });
+    const b = await get(`mission:${big}`), bq = b.data.materials[0];
+    ok(bq.qa.length === 10 && bq.qa[0].question === "Question 4?" && bq.qa.at(-1).question === "Question 13?" && bq.answered === 13 && bq.questionsNotShown === 3 && bq.qa.every((x: any) => x.answer.text.length === 600) && !b.truncated, "the latest ten questions, each answer cut at 600 characters", J([bq.qa.length, bq.questionsNotShown, b.truncated]));
+    const bs = await get(`mission:${big}`, "summary"), sq = bs.data.materials[0];
+    ok(bytes(bs) <= BUDGET.summary && sq.qa.length >= 1 && sq.qa.at(-1).question === "Question 13?" && sq.questionsNotShown === 13 - sq.qa.length && !bs.truncated, "a short read leaves the oldest out, never the newest", J([bytes(bs), sq.qa.length, bs.truncated]));
+    const wide = mk("Many rooms", (m) => { m.materials = Array.from({ length: 6 }, (_, i) => mat(`m${i + 1}`, many)); }), w = await get(`mission:${wide}`);
+    ok(bytes(w) <= BUDGET.full && w.data.materials.length === 6 && !w.truncated && w.data.materials.every((x: any) => x.qa.length >= 2 && x.qa.at(-1).question === "Question 13?"), "six long rooms share the room there is: each keeps its newest", J([bytes(w), w.truncated, w.data.materials.map((x: any) => x.qa.length)]));
+
+    // several rooms: answers get shorter, then questions go, before any material does; what is still left out is counted
+    { const en = "DOC-00000000001a", zh = "DOC-00000000001b"; F.missionRoom(en, [["Why two paths?", "because ".repeat(200)]]); F.missionRoom(zh, [["為什麼要兩條路徑？", "因為其中一條可以還原。".repeat(80)]]);
+      for (const [room, n, depth] of [[zh, 2, "summary"], [en, 3, "summary"], [en, 6, "summary"], [zh, 12, "full"], [en, 20, "full"], [zh, 30, "full"]] as const) {
+        const id = mk(`Rooms ${room} ${n}`, (m) => { m.materials = Array.from({ length: n }, (_, i) => mat(`m${i + 1}`, room)); }), r = await get(`mission:${id}`, depth), ms = r.data.materials;
+        ok(ms.length === n && !r.truncated && !r.data.notShown && bytes(r) <= BUDGET[depth] && ms.every((x: any) => x.title && x.answered === 1 && x.qa.length + x.questionsNotShown === 1), `${n} rooms with ${room === zh ? "Chinese" : "English"} answers, ${depth}: every material is there`, J([ms.length, r.truncated, bytes(r), ms.map((x: any) => x.qa?.length)]));
+        if (n <= 3 || n === 12) ok(ms.every((x: any) => x.qa.length === 1 && x.qa[0].answer.text.length >= 80), "and each still has its question, the answer shortened", J(ms.map((x: any) => x.qa[0]?.answer.text.length))); }
+      const huge = mk("Too many", (m) => { m.done = Array.from({ length: 60 }, (_, i) => ({ id: `d${i + 1}`, text: `完成條件 ${i + 1} ${"說明".repeat(40)}`, checked: false, evidence: null })); m.materials = Array.from({ length: 200 }, (_, i) => mat(`m${i + 1}`, zh, i % 2 ? {} : { kind: "note", ref: "筆記".repeat(900) })); });
+      for (const depth of ["summary", "full"] as const) { const r = await get(`mission:${huge}`, depth), d = r.data;
+        ok(!r.truncated && bytes(r) <= BUDGET[depth] && d.materials.length > 0 && d.materials.at(-1).id === "m200" && d.materials.length + d.notShown.materials === 200 && d.done.length > 0 && d.done.length + (d.notShown.done ?? 0) === 60, `more than fits, ${depth}: the newest materials, and how many of each list are left out`, J([r.truncated, bytes(r), d.materials.length, d.done.length, d.notShown])); } }
+
+    // a withheld Task: its room, by its own id or as a pull request's or a document's host, its card, its artifact
+    const SECRET_ANSWER = "the customer list leaked", SECRET_Q = "Why did the issue name the customer?", tainted = F.E.start({ workflow: "pick-fixture", version: 1, title: "SECRET-TITLE issue", text: "x", by: "fixture", params: { _tainted: "issue-text" } } as any);
+    const { until } = await import("./rt-harness"); await until(() => F.E.cards.list({ run: tainted.id, open: true }).length > 0);
+    const prRoom = "PR-00000000000b-7", docRoom = "DOC-00000000000b", blind = "DOC-00000000000c", artRoom = "DOC-00000000000d";
+    for (const [id, task] of [[tainted.id, null], [prRoom, tainted.id], [docRoom, tainted.id], [blind, null], [artRoom, null]] as const) { F.missionRoom(id, [[SECRET_Q, SECRET_ANSWER]], task); F.missionRooms[id].facts.pages[0].skill = "SECRET-SKILL"; }
+    delete F.missionRooms[blind].view; const v0 = F.reviewRoom.view; (F.reviewRoom as any).view = (id: string, o = false) => { if (id === blind) throw new Error("git is not there"); return v0(id, o); };
+    const d = join(mkdtempSync(join(tmpdir(), "crew-obs-mart-")), "v1"); mkdirSync(d, { recursive: true }); writeFileSync(join(d, "a.md"), "x");
+    F.artifacts.create({ id: "issue-notes", title: "SECRET-TITLE art", type: "doc", source: "md", entry: "a.md" }); F.artifacts.addVersion("issue-notes", { from: d, primary: "a.md", createdBy: { kind: "agent", run: tainted.id }, status: "in-review", summary: "x" } as any);
+    S.update(M2, (m) => { m.tasks = [tainted.id.toLowerCase()]; m.materials = [mat("m1", tainted.id, { kind: "room", ref: tainted.id, title: "SECRET-TITLE room" }), mat("m2", prRoom, { title: "SECRET-TITLE pr" }), mat("m3", docRoom, { kind: "note", ref: "SECRET-NOTE", title: "SECRET-TITLE note" }), mat("m4", blind, { title: "SECRET-TITLE blind" }), mat("m5", artRoom, { kind: "artifact", ref: "issue-notes", title: "SECRET-TITLE art" }), mat("m6", DOC_ROOM), mat("m7", null, { kind: "room", ref: tainted.id, title: "SECRET-TITLE unopened" }),
+      ...[prRoom, docRoom, blind].map((ref, i) => mat(`m${i + 8}`, null, { kind: "room", ref, title: "SECRET-TITLE unopened" })), mat("m11", null, { kind: "room", ref: "PR-00000000dead-9", title: "No such room" }), mat("m12", null, { kind: "room", ref: DOC_ROOM, title: "Plain room" })]; });
+    const hid = await get(`mission:${M2}`), hs = await get(`mission:${M2}`, "summary"), hl = await O.call("studio_list", { kind: "mission" });
+    ok(M2 === "M-02" && !J(await get("mission:M-02")).includes(SECRET_ANSWER), "a withheld Task's room gives no words");
+    ok(![hid, hs, hl].some((x) => /SECRET-|issue name the customer/.test(J(x))), "nor its last question, its pages' skill, its title, a note's text, its Task's or its card's title", J(hid.data).slice(0, 900));
+    const ms = hid.data.materials; ok(ms.slice(0, 5).every((x: any) => typeof x.withheld === "string" && x.withheld && x.answered === 1 && x.pages.count === 1 && !("qa" in x) && !("last" in x)) && !("withheld" in ms[5]) && ms[5].qa.length === 1 && ms.slice(6, 10).every((x: any) => x.withheld && !("title" in x)), "it gives its counts and says it is withheld; the Mission's other rooms read as before", J(ms));
+    ok(ms[10].title === "No such room" && !("withheld" in ms[10]) && ms[11].title === "Plain room" && !("withheld" in ms[11]), "a room not opened yet that Studio does not have, or whose Task is not withheld, keeps its title", J(ms.slice(10)));
+    ok(hid.data.tasks[0].withheld && !("title" in hid.data.tasks[0]) && hid.data.waiting.cards.length === 1 && hid.data.waiting.cards[0].withheld, "its Task and card are there, without their titles", J([hid.data.tasks, hid.data.waiting]));
+
+    // following a pull request to production: its stage as the page shows it, and no field this kind does not declare
+    { const rows = F.missionPrs, watched = rows.splice(0); try {
+        const of = (n: number) => `${REPO}#${n}`, row = (n: number, o: any) => ({ id: of(n), open: false, merged: true, live: false, next: null, envs: [], title: `Change ${n}`, url: `https://github.com/${of(n)}`, repo: REPO, number: n,
+          view: { repo: REPO, tab: o.live ? "live" : "merged", envs: [{ name: "prod", on: !!o.live, production: true }], ship: { live: !!o.live, waits: o.live ? null : "prod", liveAt: o.live ? at : null } }, ...o });
+        const follow = mk("Follow to production", (m) => { m.prs = [1, 2, 3, 4].map((n) => of(1700 + n)); m.prLive = { [of(1703)]: at }; m.done = [{ id: "d1", text: "Live", checked: false, evidence: { kind: "pr-live", pr: of(1702) } }]; });
+        rows.push(row(1701, {}), row(1702, { live: true }), row(1704, { open: true, merged: false, next: "fix", view: { repo: REPO, envs: [], next: { rule: "changes", kind: "fix", who: ["dev"], reason: INJECTION } } }));
+        const file = join(F.H.data, "missions", `${follow}.json`), was = readFileSync(file, "utf8"), r = await get(`mission:${follow}`), listed: any = (await O.call("studio_list", { kind: "mission" }) as any).data.entries.find((e: any) => e.id === follow);
+        ok(r.data.prs.map((p: any) => p.stage).join() === "rolling,live,live,fix" && r.data.done[0].checked === true && r.data.prs[2].found === false, "a pull request reads rolling, live, live after PR watch dropped it, or fix, in the order linked", J(r.data.prs));
+        ok(r.data.prs.every((p: any) => Object.keys(p).sort().join() === "found,id,stage,title,url") && !("prs" in listed), "with its declared fields only; a list gives no pull request counts it cannot know", J([r.data.prs[3], listed]));
+        ok(was === readFileSync(file, "utf8"), "and reading records neither the live time nor the tick");
+        const many = mk("Many pull requests", (m) => { m.prs = Array.from({ length: 200 }, (_, i) => of(2001 + i)); }); rows.push(row(2200, { open: true, merged: false, next: "merge" }));
+        const s = await get(`mission:${many}`, "summary"); ok(s.data.notShown.prs > 0 && s.data.prs.at(-1).id === of(2200) && s.data.prs.at(-1).stage === "merge", "more than fits: the newest pull request, ready to merge, is not the one left out", J([s.data.notShown, s.data.prs.at(-1)]));
+        S.remove(follow); S.remove(many);
+      } finally { rows.splice(0, rows.length, ...watched); } }
+
+    // a room gone, an entry or a whole file damaged: still readable, and said
+    const odd = mk("Odd ends", (m) => { m.materials = [mat("m1", "DOC-00000000dead"), mat("m2", null, { kind: "file", ref: `${homedir()}/notes/plan.md`, title: `${homedir()}/notes/plan.md` })]; }), oddFile = join(F.H.data, "missions", `${odd}.json`);
+    const edit = (fn: (j: any) => void) => { const j = JSON.parse(readFileSync(oddFile, "utf8")); fn(j); writeFileSync(oddFile, JSON.stringify(j)); };
+    edit((j) => j.materials.push(null)); const o1 = await get(`mission:${odd}`);
+    ok(/gone, or its file is damaged/.test(o1.data.materials[0].problem) && o1.data.materials[0].title === "Material m1" && /damaged/.test(o1.data.materials[2].problem), "a material whose room is gone, or that is damaged, says so", J(o1.data.materials));
+    ok(o1.data.materials[1].ref === "~/notes/plan.md" && !J(o1).includes(homedir()), "a file on this Mac is named from the home folder", J(o1.data.materials[1]));
+    { const fo = mk("A folder", (m) => { m.materials = [mat("m1", null, { kind: "folder", ref: `${homedir()}/specs`, title: "specs" })]; }), o = await get(`mission:${fo}`);
+      ok(o.data.materials[0].ref === "~/specs" && !J(o).includes(homedir()), "so is a folder (the Finder dialog adds them)", J(o.data.materials[0])); S.remove(fo); }
+    edit((j) => { j.tasks = [5]; j.done = [null]; }); const said: string[] = [], err = console.error; console.error = (...a: any[]) => { said.push(a.map(String).join(" ")); };
+    const o2 = await get(`mission:${odd}`); await get(`mission:${odd}`); console.error = err; ok(said.length === 1 && said[0].includes(odd) && /Error/.test(said[0]), "why a Mission could not be read whole is in Studio's log, once", J(said));
+    const l2: any = await O.call("studio_list", { kind: "mission" });
+    ok(o2.data.title === "Odd ends" && /damaged/.test(o2.data.problem) && l2.data.entries.some((e: any) => e.id === odd && /damaged/.test(e.problem)) && l2.data.total === S.list().length, "a damaged Mission still reads by its title and says it is damaged; the others are listed as before", J([o2.data, l2.data.entries.map((e: any) => e.id)]));
+    ok((await failOf(() => get("mission:M-99")))?.code === "not_found" && (await failOf(() => get("mission:nope")))?.code === "invalid_params", "no such Mission, and an id that is none"); }
 
   // ---------- the runtime: Firstmate gets the six tools; the screen only on the captain's own message naming it ----------
   { const { harness } = await import("./rt-harness"); const { createRuntime } = await import("../src/runtime/index"); const { join } = await import("node:path");

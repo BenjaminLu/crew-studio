@@ -204,7 +204,7 @@ function cliGrants() {
         h("b", {}, T(g.en, g.zh)), h("div", {}, g.kinds.map((k) => h("label", { class: "bb-set" }, h("input", { type: "checkbox", name: "grantKind", value: k, checked: pick.kinds.has(k) || null, onchange: (e) => { e.target.checked ? pick.kinds.add(k) : pick.kinds.delete(k); draw(); } }), h("span", {}, kindName(k)))))))) : null,
       h("label", { class: "bb-set" }, h("input", { type: "checkbox", id: "grantUntrusted", checked: pick.untrusted || null, onchange: (e) => { pick.untrusted = e.target.checked; } }),
         h("span", {}, h("b", {}, T("Include external text", "包含外部文字")), h("span", { class: "faint" }, T(" (pull request text, reviewers' comments, models' answers; off: the CLI never sees them, nor finds them by searching)", "（PR 內文、reviewer 留言、模型的回答；不勾就讀不到，也搜不到）")))),
-      h("span", { class: "faint" }, T("Settings, grants, peers, terminals and what you are looking at are never shared.", "設定、授權、peer、terminal 和你正在看的畫面永遠不會給。")));
+      h("span", { class: "faint" }, T("Missions, settings, grants, peers, terminals and what you are looking at are never shared.", "任務目標、設定、授權、peer、terminal 和你正在看的畫面永遠不會給。")));
     const ok = pick.scopes.size > 0 && (!needsProject() || projects.length) && (!(pick.scopes.has("observe") && pick.preset === "custom") || pick.kinds.size > 0);
     const issue = h("button", { class: "btn primary", id: "grantIssue", disabled: !ok || null, onclick: async () => { issue.disabled = true;
       const body = { scopes: [...pick.scopes], ttl: ttl.value, ...(pick.name ? { name: pick.name } : {}), ...(needsProject() || (mayPickProject() && project.value) ? { project: project.value } : {}),

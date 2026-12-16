@@ -44,7 +44,8 @@ export type AttachmentFile = AttachmentRef & { path: string };
 
 export type AttachmentRefusalCode = "attachmentType" | "attachmentEmpty" | "attachmentTooLarge" | "attachmentCount" | "attachmentMissing"
   | "attachmentNoHost" | "attachmentChanged" | "claudeImageTooLarge" | "claudeMessageTooLarge" | "claudeImageDimensions" | "claudePdfPages" | "cursorNoPdf";
-export type AttachmentRefusal = { ok: false; code: AttachmentRefusalCode; reason: { en: string; "zh-TW": string } };
+export type AttachmentRefusal = { ok: false; code: AttachmentRefusalCode; reason: { en: string; "zh-TW": string };
+  /** attachmentMissing: the ids Studio no longer has */ missing?: string[] };
 /** A new file through a fresh temporary one (O_EXCL, no symlink followed), renamed into place: rename replaces a link, never writes through it. */
 function writeNew(dir: string, file: string, bytes: Uint8Array) {
   const tmp = join(dir, `.tmp-${randomBytes(8).toString("hex")}`);
@@ -136,7 +137,8 @@ export function checkBytes(bytes: Uint8Array): { ok: true; mime: AttachmentMime 
 
 export class AttachmentStore {
   readonly dir: string;
-  constructor(dataDir: string) { this.dir = join(dataDir, "chat-attachments"); }
+  /** `folder`: a store of its own under dataDir (a review room's pictures, beside its pages); the chat's files by default */
+  constructor(dataDir: string, folder = "chat-attachments") { this.dir = join(dataDir, folder); }
 
   /** The folder, created 0700; refused when it is (or became) a symlink or not a directory. */
   private folder(): string {
@@ -222,9 +224,9 @@ export class AttachmentStore {
     const seen = new Map<string, unknown>();
     for (const x of list) { const id = typeof x === "string" ? x : (x as any)?.id; if (!seen.has(id)) seen.set(id, typeof x === "object" && x ? (x as any).name : undefined); }
     if (seen.size > ATTACH_MAX_PER_MESSAGE) return no("attachmentCount", `At most ${ATTACH_MAX_PER_MESSAGE} files per message.`, `每則訊息最多 ${ATTACH_MAX_PER_MESSAGE} 個檔案。`);
-    const files: AttachmentFile[] = [];
-    for (const [id, name] of seen) {
-      const f = this.get(id); if (!f) return no("attachmentMissing", "An attached file is no longer available; attach it again.", "有附件已不存在，請重新附加。");
+    const files: AttachmentFile[] = [], missing = [...seen.keys()].filter((id) => !this.get(id));
+    if (missing.length) return { ...no("attachmentMissing", "An attached file is no longer available; attach it again.", "有附件已不存在，請重新附加。"), missing: missing.filter((id) => typeof id === "string") };
+    for (const [id, name] of seen) { const f = this.get(id)!;
       files.push(typeof name === "string" && name.trim() ? { ...f, name: displayName(name, f.mime) } : f);
     }
     return { ok: true, files };

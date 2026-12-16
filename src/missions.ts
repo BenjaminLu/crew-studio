@@ -3,22 +3,44 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { allocate, withLock } from "./ids";
+import { ROOM_ID } from "./domain/review-room";
 import { asksCaptain } from "./pr-watch-missed";
 
 export type MissionStatus = "active" | "paused" | "done";
 export type DoneItem = { id: string; text: string; checked: boolean; evidence: { kind: "pr-live"; pr: string } | { kind: "link"; url: string } | null };
-export type MaterialKind = "link" | "pr" | "file" | "folder" | "artifact" | "room";
-export type Material = { id: string; kind: MaterialKind; title: string; ref: string; source: "manual" | "here" | "task" | "suggested"; addedAt: string };
+export type MaterialKind = "link" | "pr" | "file" | "folder" | "artifact" | "room" | "note";
+export type Material = { id: string; kind: MaterialKind; title: string; ref: string; source: "manual" | "here" | "task" | "suggested"; addedAt: string;
+  room?: string | null; understood?: { at: string; head: string | null } | null };
 export type AskStatus = "open" | "asked" | "answered" | "confirmed";
 export type Ask = { id: string; who: string; what: string; status: AskStatus; answer: string | null; at: string };
 export type Mission = { schema: 1; id: string; title: string; goal: string; status: MissionStatus; emoji: string | null;
   done: DoneItem[]; materials: Material[]; tasks: string[]; prs: string[]; asks: Ask[]; createdAt: string; updatedAt: string;
+  roomDefault?: { skill: string; prompt: string } | null;
   /** when each linked PR was first seen live (PR watch's live time), kept after PR watch drops the row 14 days later */
-  prLive?: Record<string, string> };
+  prLive?: Record<string, string>;
+  /** the highest material number given (m<N>): a removed material's id is never given again, so a room opened for it
+   *  (a note's room goes by its id) never passes to a later material. Absent in older files: their ids are read instead */
+  materialSeq?: number };
 
 const STATUSES: MissionStatus[] = ["active", "paused", "done"];
 const ID = /^[A-Za-z0-9_-]+$/;
+const SKILL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
+const SEQ = (n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 1_000_000;
 const cap = (s: unknown, n: number) => String(s ?? "").slice(0, n);
+
+/** An optional field of the wrong shape (a hand-edited file) reads as absent: the rest stays, and reading rewrites no file */
+function clean(m: Mission): Mission {
+  const d: any = m.roomDefault; if (d != null && !(SKILL_ID.test(typeof d.skill === "string" ? d.skill : "") && typeof d.prompt === "string")) delete m.roomDefault;
+  if (m.materialSeq !== undefined && !SEQ(m.materialSeq)) delete m.materialSeq;
+  const l: any = m.prLive; if (l !== undefined && !(l && typeof l === "object" && !Array.isArray(l))) delete m.prLive;
+  for (const [id, at] of Object.entries(m.prLive ?? {})) if (typeof at !== "string") delete m.prLive![id];
+  for (const x of m.materials) {
+    const u: any = x?.understood;
+    if (x?.room != null && !(typeof x.room === "string" && ROOM_ID.test(x.room))) delete x.room;
+    if (u != null && !(typeof u.at === "string" && (u.head === null || typeof u.head === "string"))) delete x.understood;
+  }
+  return m;
+}
 
 /** Re-apply the caps and refuse what is not a Mission; returns the cleaned mission. */
 function validate(m: Mission): Mission {
@@ -35,6 +57,12 @@ function validate(m: Mission): Mission {
   for (const d of m.done) d.text = cap(d.text, 200);
   for (const a of m.asks) { a.who = cap(a.who, 80); a.what = cap(a.what, 400); a.answer = a.answer == null ? null : cap(a.answer, 2000); }
   for (const x of m.materials) { x.title = cap(x.title, 200); x.ref = cap(x.ref, 2000); }
+  if (m.roomDefault != null) {
+    if (typeof m.roomDefault.skill !== "string" || !SKILL_ID.test(m.roomDefault.skill)) throw new Error("unknown skill id");
+    m.roomDefault.prompt = cap(m.roomDefault.prompt, 2000);
+  }
+  if (m.materialSeq !== undefined && !SEQ(m.materialSeq)) throw new Error("materialSeq is a whole number");
+  for (const x of m.materials) if (x.room != null && (typeof x.room !== "string" || x.room.length > 120)) throw new Error("a room id is longer than 120 characters");
   // a live record is kept only for a PR the Mission links, as a time
   const linked = new Set(m.prs.map((r) => r.toLowerCase())), rec = m.prLive && typeof m.prLive === "object" && !Array.isArray(m.prLive) ? m.prLive : {};
   m.prLive = Object.fromEntries(Object.entries(rec).filter(([k, v]) => linked.has(k.toLowerCase()) && typeof v === "string" && v.length <= 40));
@@ -54,7 +82,7 @@ export class MissionStore {
       // a hand-edited file of the wrong shape counts as corrupt, so no route ever trips over it
       const shaped = m && typeof m === "object" && m.id === id && typeof m.title === "string"
         && ["done", "materials", "tasks", "prs", "asks"].every((k) => Array.isArray(m[k]));
-      return shaped ? m as Mission : null;
+      return shaped ? clean(m as Mission) : null;
     } catch { return null; }
   }
 
@@ -77,7 +105,7 @@ export class MissionStore {
     const m = validate({ schema: 1, id, title: a.title, goal: a.goal ?? "", status: "active", emoji: a.emoji ?? null,
       done: (a.done ?? []).map((x, i) => ({ id: `d${i + 1}`, text: typeof x === "string" ? x : x.text, checked: typeof x === "string" ? false : x.checked === true, evidence: null })),
       materials: (a.materials ?? []).map((x, i) => ({ id: `m${i + 1}`, kind: x.kind as MaterialKind, title: x.title, ref: x.ref, source: "manual" as const, addedAt: now })),
-      tasks: [], prs: [...(a.prs ?? [])], asks: [], createdAt: now, updatedAt: now });
+      tasks: [], prs: [...(a.prs ?? [])], asks: [], createdAt: now, updatedAt: now, materialSeq: (a.materials ?? []).length });
     this.save(m);
     return m;
   }
@@ -253,4 +281,17 @@ export function unfiled(missions: Mission[], runs: { id: string }[], prIds: stri
   const tasks = ids(live.flatMap((m) => m.tasks)), prs = ids(live.flatMap((m) => m.prs));
   return { tasks: runs.map((r) => r.id).filter((id) => !has(tasks, id)), prs: prIds.filter((id) => !has(prs, id)),
     cards: openCards.filter((c) => !has(tasks, c.run)).map((c) => c.id) };
+}
+
+/** Every material that opens the review room `room`, with its Mission; room ids are compared exactly. */
+export function materialsOfRoom(missions: Mission[], room: string): { mission: Mission; material: Material }[] {
+  return missions.flatMap((mission) => mission.materials.filter((material) => material?.room === room).map((material) => ({ mission, material })));
+}
+
+/** The next material id of a Mission: past every id it has given (materialSeq) or holds, and past any `taken` (a room still
+ *  there for an older file's removed note). Records it, so it is never given again. */
+export function nextMaterialId(m: Mission, taken: (id: string) => boolean = () => false): string {
+  let n = Math.max(m.materialSeq ?? 0, ...m.materials.map((y) => Number(/^m(\d+)$/.exec(String(y?.id ?? ""))?.[1] ?? 0))) + 1;
+  while (m.materials.some((y) => y?.id === `m${n}`) || taken(`m${n}`)) n++;
+  m.materialSeq = n; return `m${n}`;
 }
