@@ -241,6 +241,8 @@ try {
   ok(!(await panes(p)).includes(gone) && !(await p.locator(`.wt-pane[data-term-pane="${gone}"]`).count()), "and its tab does not come back", JSON.stringify(await panes(p)));
   ok(!p.url().includes(encodeURIComponent(gone)), "and the address no longer names it", p.url());
   { const l = await listed(p); ok(l.some((t) => t.id === failed && !t.running) && !l.some((t) => t.id === clean), "after the restart a failed shell is listed again, a shell that ended well is not", JSON.stringify(l)); }
+  // an ended terminal in no tab is in the session list's folded "Ended" group: unfolded, its row opens it
+  if ((await p.locator("[data-sl-ended]").getAttribute("aria-expanded")) === "false") await p.locator("[data-sl-ended]").click();
   await p.locator(`[data-term-row="${gone}"]`).first().click();
   ok(await until(async () => (await p.locator(`.wt-pane[data-term-pane="${gone}"]`).count()) === 1 && /old-output-mark/.test(await rowsOf(p, gone))), "opened on purpose from the list, its old output shows");
 
