@@ -49,7 +49,8 @@ try {
     await ctx.addInitScript(() => { try { localStorage.setItem("crew.onboarding.journey.dismissed.v1", "1"); } catch {} });
     await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.abort());
     const p = await ctx.newPage(); p.on("pageerror", (e) => errors.push(`${width}/${scheme}: ${e}`));
-    await p.goto(`${base}/`); await p.waitForTimeout(600);
+    // the sidebar is read once Missions has loaded: while it loads, its section is a skeleton (a busy machine took over 600 ms)
+    await p.goto(`${base}/`); await p.waitForFunction(() => location.hash === "#/missions" && !!document.querySelector("[data-missions]:not([data-loading])") && !document.querySelector("[data-missions-nav] .pj-side-skel"), null, { timeout: 15000 }).catch(() => {});
     ok(p.url().endsWith("#/missions"), `home is Missions at ${width} ${scheme}`, p.url());
     const views = await p.$$eval(".nav > .nav-item", (bs) => bs.filter((b) => !b.hidden && getComputedStyle(b).display !== "none").map((b) => b.dataset.view));
     // Projects (e0476a6): on a desktop it is the sidebar's own Projects section; the backbone item shows only on a phone
