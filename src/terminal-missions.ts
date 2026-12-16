@@ -36,7 +36,7 @@ export type MissionPort = {
   worktree?(mission: string, run: string): string | null;
 };
 /** A workflow Task as Studio's engine keeps it, reduced to what a sandbox pane needs (runInfoOf). */
-export type RunInfo = { id: string; title: string; status: string; worktree: string | null; branch: string | null;
+export type RunInfo = { id: string; title: string; status: string; /** its agent rounds in all (rounds: the last eight) */ count: number; worktree: string | null; branch: string | null;
   rounds: { node: string; label: string; round: number; startedAt: string | null; endedAt: string | null; outcome: string }[] };
 /** A Mission's workflow Task, shown as a read-only pane: its latest agent round streams there (GET /api/node-runs/<run>/<node>/<round>/transcript). */
 export type Sandbox = { id: string; run: string; mission: string; pr: string | null; title: string; status: string; live: boolean;
@@ -44,12 +44,14 @@ export type Sandbox = { id: string; run: string; mission: string; pr: string | n
   /** its agent rounds so far, the last eight, as the PR plan's chain shows them (spec ✓ → build ✓ → build 2 …) */
   chain: { label: string; round: number; outcome: string }[] };
 const LIVE_RUN = new Set(["queued", "running", "waiting", "paused"]);
+const SB_PER_MISSION = 6, SB_MAX = 24;
 /** The engine's run, as a sandbox pane reads it: its agent rounds (src/task-round.ts roundsOf) and its Task worktree (ctx.worktree). */
 export function runInfoOf(r: Run | null | undefined): RunInfo | null {
   if (!r) return null;
   const wt = typeof (r as any).ctx?.worktree === "string" ? (r as any).ctx.worktree as string : null;
-  const rounds = roundsOf(r).filter((x) => x.actor.kind === "agent").map((x) => ({ node: x.node, label: x.actor.label ?? x.node, round: x.number, startedAt: x.startedAt, endedAt: x.endedAt, outcome: x.outcome }));
-  return { id: r.id, title: taskTitle(r), status: String(r.status ?? ""), worktree: wt && isDir(wt) ? wt : null, branch: typeof (r as any).ctx?.branch === "string" ? (r as any).ctx.branch : null, rounds };
+  const all = roundsOf(r).filter((x) => x.actor.kind === "agent");
+  const rounds = all.slice(-8).map((x) => ({ node: x.node, label: x.actor.label ?? x.node, round: x.number, startedAt: x.startedAt, endedAt: x.endedAt, outcome: x.outcome }));
+  return { id: r.id, title: taskTitle(r), status: String(r.status ?? ""), count: all.length, worktree: wt && isDir(wt) ? wt : null, branch: typeof (r as any).ctx?.branch === "string" ? (r as any).ctx.branch : null, rounds };
 }
 export type TermProjectRef = { id: string; name: string; path: string; base?: string; repo?: string | null };
 
@@ -112,14 +114,20 @@ export function missionPort(o: { store: MissionStore; projects: () => TermProjec
       const m = o.store.get(id), page = m && o.page ? o.page(id) : null; if (!m || !page) return null;
       return leadBrief(page, m.status === "done" ? [] : foldersOf(m));
     },
+    // the active and paused Missions only, each Mission's latest Tasks first (at most SB_PER_MISSION with an agent round),
+    // at most SB_MAX in all: a GET /api/terminals never walks every Task Studio ever ran
     sandboxes() {
       const out: Sandbox[] = [];
       for (const m of o.store.list()) {
+        if (m.status === "done") continue;
         const pr = (m as any).taskPr && typeof (m as any).taskPr === "object" ? (m as any).taskPr as Record<string, string> : {};
-        for (const id of m.tasks) {
-          const r = runOf(id); const last = r?.rounds.at(-1); if (!r || !last) continue;
+        let n = 0;
+        for (const id of [...m.tasks].reverse()) {
+          if (n >= SB_PER_MISSION || out.length >= SB_MAX) break;
+          const r = runOf(id); const last = r?.rounds.at(-1); if (!r || !last) continue; n++;
           out.push({ id: `S-${r.id}`, run: r.id, mission: m.id, pr: typeof pr[r.id] === "string" ? pr[r.id] : null, title: r.title, status: r.status, live: LIVE_RUN.has(r.status),
-            node: last.node, nodeLabel: last.label, round: last.round, rounds: r.rounds.length, chain: r.rounds.slice(-8).map((x) => ({ label: x.label, round: x.round, outcome: x.outcome })), worktree: r.worktree, branch: r.branch, startedAt: r.rounds[0]?.startedAt ?? null, endedAt: LIVE_RUN.has(r.status) ? null : last.endedAt });
+            node: last.node, nodeLabel: last.label, round: last.round, rounds: r.count, chain: r.rounds.slice(-8).map((x) => ({ label: x.label, round: x.round, outcome: x.outcome })),
+            worktree: r.worktree, branch: r.branch, startedAt: r.rounds[0]?.startedAt ?? null, endedAt: LIVE_RUN.has(r.status) ? null : last.endedAt });
         }
       }
       return out;
