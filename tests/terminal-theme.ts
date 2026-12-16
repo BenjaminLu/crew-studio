@@ -1,6 +1,6 @@
 import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // The web terminal's colours (public/term-theme.js, docs/units/web-terminal.md "Colours"): against the background Studio
-// gives the terminal (--surface-2, read from public/styles.css) in its light theme and its dark one, the foreground, all 16
+// gives the terminal (--term-surface, read from public/styles.css) in its light theme and its dark one, the foreground, all 16
 // ANSI colours and the dim form of each reach WCAG AA (4.5:1); the page builds xterm with that theme and asks xterm to
 // keep any other colour (256-colour, truecolor) at 4.5:1 too.
 import { readFileSync } from "node:fs";
@@ -12,17 +12,18 @@ const ok = (c: unknown, name: string, detail = "") => { if (c) { pass++; console
 const root = join(import.meta.dir, "..");
 const css = readFileSync(join(root, "public/styles.css"), "utf8");
 // a theme's block in styles.css: :root (light), the dark media query's, and [data-theme="dark"]'s
-const vars = (block: string) => { const v = (n: string) => block.match(new RegExp(`--${n}:\\s*(#[0-9a-fA-F]{3,8})`))?.[1]; return { bg: v("surface-2"), fg: v("text"), accent: v("accent") }; };
+const vars = (block: string) => { const v = (n: string) => block.match(new RegExp(`--${n}:\\s*(#[0-9a-fA-F]{3,8})`))?.[1]; return { bg: v("term-surface"), fg: v("text"), accent: v("accent") }; };
 const lightBlock = css.slice(css.indexOf(":root"), css.indexOf("}", css.indexOf(":root")));
 const darkAt = css.indexOf('[data-theme="dark"]'), darkBlock = css.slice(darkAt, css.indexOf("}", darkAt));
 const sides = { light: vars(lightBlock), dark: vars(darkBlock) };
 ok(sides.light.bg && sides.light.fg && sides.dark.bg && sides.dark.fg && sides.light.bg !== sides.dark.bg, "styles.css gives the terminal a background and a text colour in both themes", JSON.stringify(sides));
+ok(sides.light.bg?.toLowerCase() === "#fbfaf6" && sides.dark.bg?.toLowerCase() === "#110f0d", "the terminal is warm paper in the light theme and warm black in the dark one", JSON.stringify(sides));
 
 const fmt = (n: number) => n.toFixed(2);
 for (const [side, v] of Object.entries(sides)) {
   const { theme, dim, dark } = TT.themeFor(v.bg, v.fg, v.accent);
   ok(dark === (side === "dark"), `${side}: the palette for a ${side} background is chosen`);
-  ok(theme.background === v.bg.toLowerCase(), `${side}: the terminal's background is Studio's --surface-2 (${v.bg})`);
+  ok(theme.background === v.bg.toLowerCase(), `${side}: the terminal's background is Studio's --term-surface (${v.bg})`);
   const fgc = TT.contrast(theme.foreground, theme.background);
   ok(fgc >= TT.AA, `${side}: the foreground ${theme.foreground} is ${fmt(fgc)}:1`);
   const dfc = TT.contrast(dim.foreground, theme.background);

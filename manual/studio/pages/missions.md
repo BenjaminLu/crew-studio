@@ -8,7 +8,11 @@ it. Describe the pages from here, never from memory; read what a Mission holds w
 - **Overview (`#/missions`).** One row per Mission with its title, status, done count (checked "Done when" items of all),
   its pull requests by stage ("All PRs live" once every one is), how many things wait on the captain and how many Tasks run.
   Done Missions are folded. One line at the top counts what belongs to no Mission, pull requests not live yet first, and
-  links to Unfiled. The captain starts a Mission with the new-Mission form (title, goal, "Done when" items).
+  links to Unfiled. The captain starts a Mission from a document by default ("Start from a document"): a GitHub
+  issue or pull request, a file on the Mac (typed, or chosen in Finder), pasted text such as a Confluence page, or a
+  link. Studio reads it and drafts the title, goal, "Done when" items and materials by fixed rules, without a model;
+  the captain edits the draft, leaves out what does not belong and creates the Mission. Studio does not sign in to
+  websites or read PDFs: for those the captain pastes the text. "Just a name" still starts one from a title alone.
 - **A Mission page (`#/mission/<id>`, ids `M-01`, `M-02`, …).** The title, the status (active, paused, done), the goal and
   the "Done when" chips (a chip is ticked by the captain, or by itself when its evidence is a pull request that is live).
   Below, in order: Waiting on you (open cards of the Mission's Tasks and answered asks), Running (its Tasks and pull
@@ -16,24 +20,33 @@ it. Describe the pages from here, never from memory; read what a Mission holds w
   when pull request watch does not know it; below that, what it waits on, its environments and a service a release may have
   missed, in the Pull requests page's own words; the ones that need the captain come first), Materials (below) and Asks (who the captain has to ask, what, and whether it
   is to ask, asked, answered or confirmed).
-- **Materials.** Links, pull requests, files, artifacts, rooms and notes (any other text typed there). Clicking a row
-  opens that material's review room, always the same one: a file is read again at each open, and a link other than a
-  GitHub pull request, repository or folder first asks for its content (pasted text or a file), since Studio never fetches
-  it. A row says where its questions stand: "Not asked yet", how many were answered with the last one, or "✓ Got it" in
-  their place once the captain pressed "Got it" in the room (only ever their click), with "newer version since" when the
-  material changed after that. Chips name the room's page versions. "Room default", folded above the list, sets the skill
-  and instructions that rooms opened from this Mission start with; rooms already there stay as they are.
+- **Materials.** Links, pull requests, files, folders, artifacts, rooms and notes (any other text typed there); on the Mac
+  "Choose in Finder…" adds files and folders, several at once. Clicking a row opens that material's review room, always the
+  same one: a file is read again at each open, and a link other than a GitHub pull request, repository or folder first asks
+  for its content (pasted text or a file), since Studio never fetches it. A folder on the Mac opens no room: the captain
+  adds a file in it, or the folder's GitHub address. A row says where its questions stand: "Not asked yet", how many were
+  answered with the last one, or "✓ Got it" in their place once the captain pressed "Got it" in the room (only ever their
+  click), with "newer version since" when the material changed after that. Chips name the room's page versions. "Room
+  default", folded above the list, sets the skill and instructions that rooms opened from this Mission start with; rooms
+  already there stay as they are.
 - **Followed until live.** A linked pull request stays Live on its Mission after Pull requests stops listing it, 14 days
   after it went live. Choosing Done while one is not live lists those first and asks again; the captain may finish anyway.
+- **Start a task (開任務), on a Mission page.** In Running, on the Mac, while the Mission is not done. The captain picks a
+  workflow (the ones the Tasks page offers), its project and inputs, one line for what this Task does, and a brief
+  prefilled from the Mission (title, goal, done items not ticked yet, materials). Start is the Tasks page's start: the
+  same staffing confirmation, staffed start checks, round sandbox, gates and merge authorization. The Task is on the
+  Mission from the start and never shows in Unfiled. Materials go into the brief as paths and links; whether an agent
+  can read one is its workflow's sandbox rule.
 - **Unfiled (`#/unfiled`).** The Tasks, pull requests and open cards that no active or paused Mission claims. Each has an
   "Add to Mission" picker. A done Mission no longer claims its work, so that work returns here.
 - **What the captain does there.** Create, edit and delete a Mission, change its status, add, tick and remove "Done when"
-  items, link or unlink a Task or pull request, add or remove materials and asks, open a material's room and ask there, set
-  the Room default, answer an ask. A pull request row opens that pull request on the Pull requests page (`#/prs`).
+  items, start a Task on it, link or unlink a Task or pull request, add or remove materials and asks, open a material's
+  room and ask there, set the Room default, answer an ask. A pull request row opens that pull request on the Pull requests
+  page (`#/prs`).
 - **Home.** Studio opens on Missions; the sidebar lists its Missions item with the number waiting on the captain, each
   active or paused Mission below it, and Unfiled with the number of pieces no Mission claims.
-- **Not yet.** No Firstmate thread per Mission, no automatic filing of work: linking is the captain's. Firstmate does not
-  link, file or edit anything there.
+- **Not yet.** No Firstmate thread per Mission, no automatic filing of work: linking is the captain's (or the start of a
+  Task from the Mission page). Firstmate does not start, link, file or edit anything there.
 
 ## Environment
 

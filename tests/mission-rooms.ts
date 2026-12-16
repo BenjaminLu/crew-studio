@@ -274,6 +274,8 @@ try {
       ok(bin.status === 200 && bin.json.room === x.json.room && !!bin.json.gone, "a file that is no document any more still opens its room", JSON.stringify(bin.json));
       rmSync(fileA); const lost = await open(await mat("file", fileA)); ok(lost.status === 400 && lost.json.code === "gone", "a missing file with no room yet is refused: gone", JSON.stringify(lost));
       for (const [id, code] of [[m4, "is_folder"], [m5, "bad_type"], [m6, "refused"]]) { const r = await open(id); ok(r.status === 400 && r.json.code === code && / \/ /.test(r.json.error) && !r.json.error.includes(tmp) && !/png|inner/.test(r.json.error) && !kept(id).room, `${id} is refused: ${code}`, JSON.stringify(r)); }
+      { const fo = await mat("folder", f("a")), r = await open(fo); // a folder on this Mac (the Finder dialog adds them) is no document
+        ok(r.status === 400 && r.json.code === "is_folder" && / \/ /.test(r.json.error) && !r.json.error.includes(tmp) && !kept(fo).room, "a folder material opens no room: is_folder", JSON.stringify(r)); }
       writeFileSync(f("big.md"), "x".repeat(2048)); process.env.CREW_REVIEW_DOC_MB = "0.001"; const big = await open(await mat("file", f("big.md"))); delete process.env.CREW_REVIEW_DOC_MB;
       ok(big.status === 400 && big.json.code === "too_large", "a file over the cap is refused: too_large", JSON.stringify(big));
       writeFileSync(join(home, "plan.md"), "# Plan"); ok((await open(await mat("file", "~/plan.md"))).status === 200, "~/ is the captain's home");
@@ -301,6 +303,9 @@ try {
       // ---- notes, pull requests, directories, rooms, artifacts ----
       const n1 = await mat("note", "Submitting twice books twice.", "F3 duplicate submit"), nr = await open(n1); ok(nr.status === 200 && RR.facts(nr.json.room)?.kind === "doc" && (await open(n1)).json.room === nr.json.room, "a note opens as a document");
       await post(`/api/missions/${mid}/materials`, { remove: n1 }); const n2 = await mat("note", "Another finding.", "F4"), nr2 = await open(n2); ok(nr2.json.room !== nr.json.room && nr2.json.added.n === 1, "a note added after another was removed never takes over its room", JSON.stringify([n1, n2]));
+      // the Finder's batch (addMany, from main's pickMany) gives no id whose note room is still there either
+      { await post(`/api/missions/${mid}/materials`, { remove: n2 }); const many = (await post(`/api/missions/${mid}/materials`, { addMany: [{ kind: "note", ref: "A third finding.", title: "F5" }] })).json.materials.at(-1).id, nr3 = await open(many);
+        ok(![n1, n2].includes(many) && ![nr.json.room, nr2.json.room].includes(nr3.json.room) && nr3.json.added.n === 1, "nor does a note added with addMany", JSON.stringify([n1, n2, many])); }
       const g0 = asked, pr = await open(await mat("pr", "acme/kit#7")), g1 = asked, prl = await mat("link", `${PULL.html_url}/files#diff-1`), prlr = await open(prl);
       ok(pr.json.room === P.id && prlr.json.room === P.id && g1 > g0, "a pull request and a link to one open its room", JSON.stringify([pr, prlr])); { const g = asked; await open(prl); ok(asked === g, "a later click asks GitHub nothing"); }
       ok((await open(await mat("link", "https://github.com/acme/kit/tree/main"))).json.room === D.id, "a link to a directory opens its room");

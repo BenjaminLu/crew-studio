@@ -1,6 +1,6 @@
 // Missions: a goal the captain is driving, with the runs, PRs, materials and asks that serve it.
 // One JSON file per mission at <dir>/missions/<id>.json; the pure views below are what the pages read.
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { allocate, withLock } from "./ids";
 import { ROOM_ID } from "./domain/review-room";
@@ -8,7 +8,7 @@ import { asksCaptain } from "./pr-watch-missed";
 
 export type MissionStatus = "active" | "paused" | "done";
 export type DoneItem = { id: string; text: string; checked: boolean; evidence: { kind: "pr-live"; pr: string } | { kind: "link"; url: string } | null };
-export type MaterialKind = "link" | "pr" | "file" | "artifact" | "room" | "note";
+export type MaterialKind = "link" | "pr" | "file" | "folder" | "artifact" | "room" | "note";
 export type Material = { id: string; kind: MaterialKind; title: string; ref: string; source: "manual" | "here" | "task" | "suggested"; addedAt: string;
   room?: string | null; understood?: { at: string; head: string | null } | null };
 export type AskStatus = "open" | "asked" | "answered" | "confirmed";
@@ -89,14 +89,17 @@ export class MissionStore {
     return out.sort((a, b) => rank(a.status) - rank(b.status) || (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
   }
 
-  create(a: { title: string; goal?: string; done?: string[]; emoji?: string }): Mission {
+  /** one write: a done item is text or {text, checked}; materials and PRs come already checked (src/mission-routes.ts) */
+  create(a: { title: string; goal?: string; done?: (string | { text: string; checked?: boolean })[]; emoji?: string;
+    materials?: { kind: string; ref: string; title: string }[]; prs?: string[] }): Mission {
     if (!cap(a.title, 120).trim()) throw new Error("title is required");
     mkdirSync(this.root, { recursive: true });
     const id = allocate(this.dir, "M", { width: 2, existing: () => readdirSync(this.root).map((n) => n.replace(/\.json$/, "")) });
     const now = new Date().toISOString();
     const m = validate({ schema: 1, id, title: a.title, goal: a.goal ?? "", status: "active", emoji: a.emoji ?? null,
-      done: (a.done ?? []).map((text, i) => ({ id: `d${i + 1}`, text, checked: false, evidence: null })),
-      materials: [], tasks: [], prs: [], asks: [], createdAt: now, updatedAt: now });
+      done: (a.done ?? []).map((x, i) => ({ id: `d${i + 1}`, text: typeof x === "string" ? x : x.text, checked: typeof x === "string" ? false : x.checked === true, evidence: null })),
+      materials: (a.materials ?? []).map((x, i) => ({ id: `m${i + 1}`, kind: x.kind as MaterialKind, title: x.title, ref: x.ref, source: "manual" as const, addedAt: now })),
+      tasks: [], prs: [...(a.prs ?? [])], asks: [], createdAt: now, updatedAt: now });
     this.save(m);
     return m;
   }
@@ -116,14 +119,28 @@ export class MissionStore {
     });
   }
 
+  /** deleting moves the file to <dir>/missions/.trash/<id>-<time>.json: gone from every page, still on disk to restore by hand */
   remove(id: string): boolean {
     if (!ID.test(id)) return false;
     return withLock(this.dir, `mission-${id}`, () => {
       if (!this.get(id)) return false;
-      rmSync(this.file(id), { force: true });
+      const trash = join(this.root, ".trash"); mkdirSync(trash, { recursive: true });
+      renameSync(this.file(id), join(trash, `${id}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`));
       return true;
     });
   }
+}
+
+/** What POST /api/wruns asks of Missions when a Task is started on one (src/runtime/index.ts RuntimeDeps.missions): an
+ *  active or paused Mission takes new Tasks, a done or missing one does not; once the Task exists it joins tasks[] under the
+ *  Mission's lock (once, whatever the case of its id). A Mission deleted or finished in between makes onStarted throw. */
+export function missionStart(store: MissionStore) {
+  return {
+    usable: (id: string) => { const m = store.get(id); return !!m && m.status !== "done"; },
+    // re-checked under the lock: a Mission finished since the start was checked takes no Task (it would read as Unfiled)
+    onStarted: (runId: string, missionId: string) => { store.update(missionId, (m) => { if (m.status === "done") throw new Error(`mission ${missionId} is done`);
+      if (!m.tasks.some((t) => t.toLowerCase() === runId.toLowerCase())) m.tasks.push(runId); }); },
+  };
 }
 
 /** A PR as PR watch's view() shows it (src/pr-watch.ts viewRows / mergedRows), adapted in src/server.ts. `live` is PR

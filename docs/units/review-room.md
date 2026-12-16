@@ -331,14 +331,17 @@ Quality first: a skill's run is not one model round.
   pick has no skill: the stage asks for one ("Pick the skill that explains this room", `[data-explain-noskill]`) and the picker
   says so. A room once set to the old tutor's board (`state.tutor`) is explained with the default skill like any other. baton
   (the built-in, or the captain's own copy by the id `baton`) runs with Studio's adapter (`BATON_ADAPTER`), pinned with it: the
-  room's materials are its record (never git, gh or a session transcript), diagram-design is read from the skill's folder, and
+  room's materials are its record (never git, gh or a session transcript), diagram-design is read from the skill's folder (only
+  for a picture baton cannot draw from data: architecture, sequence, database lifecycle and table maps need no SVG), and
   its render, verify and snapshot scripts run through `skill_run`. baton's failure-mode table (its runbook, under the boundary
   map) is required, as upstream's `verify.py` requires it on the engineer register: a row's evidence is a permalink at the
   room's head commit (`/blob/<sha>/<path>#La-Lb`, the lines found in `head/`, in place of upstream's `git grep`), a mode whose
   handling the materials do not show stays in the table but is never `handled` and is an open question, and a document room
   cites the document's sentence instead (`planned` only where the document says so). Such head-commit permalinks (a row's
   evidence, upstream's code links) are the only links the page carries; in the room's frame (no `allow-popups`) they open no
-  window, so they are read there by their label and open from the downloaded page. The page's own search (`/`), its `#q=<code>`
+  window, so they are read there by their label and open from the downloaded page. A page shows one
+  conclusion and one picture; detail opens on a click, and `verify.py` fails a page that shows too many words before one. Its
+  fonts (Geist) are embedded, which the room's CSP allows (`font-src data:`). The page's own search (`/`), its `#q=<code>`
   deep link and its row-to-map links work inside the frame.
 - **Opening a room starts it** (the captain's decision): when `autoRun` is on (default) and the room is explained with the
   default skill, opening it (`POST …/explain/auto`, sent once per room and head by the page; never from a paired phone)

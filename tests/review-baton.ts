@@ -5,10 +5,12 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // materials and never git, gh or a transcript.
 //        bun tests/review-baton.ts
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkedTempDir } from "./lib/git-hygiene.mjs";
+import { folderTools } from "../src/agent";
 import { Skills } from "../src/skills";
+import { withoutFontData } from "../src/domain/review-explain";
 import { BATON_ADAPTER, BATON_PIN, batonUpstreamOf, isPinnedBaton } from "../src/domain/review-baton";
 
 let pass = 0, fail = 0;
@@ -64,8 +66,9 @@ ok(batonUpstreamOf(BATON_PIN) === BATON_PIN.upstream.commit
   && batonUpstreamOf({ id: "studio-baton", sha256: "9eef584142c1dd243fe8b2395cf03482e7d3c5dcefd5d1b44bbb8e220fe828f1", filesSha256: "7688fcaa6672ed7d483f8b299dce2cebc7debfd5ccdef91bbf4ba179020d6ae9" }) === "c382464ab02a14ad3dda364143c74bff58ddbcfc"
   && batonUpstreamOf({ id: "studio-baton", sha256: "96d3ca8f0dc741e1fd308ed6d6d3496f8618aa8f9f12de03031ab7bf5b721cb4", filesSha256: "745774aad1f9aded7229689dc0d1c273659d4bbaf45d0e050d001d1ea9e9937b" }) === "e74aeed230ce8126b7b5be5c42d1dcb202d93a40"
   && batonUpstreamOf({ id: "studio-baton", sha256: "ee3a9f5221a1c77e10e2f8d3954d7ce558fc50ca3edd403e5a087d5ab2afce4a", filesSha256: "b9e6622e7a06ee1d9674f7d589c93f9e4d6054fec7bf43647df28e4e2c1ffe06" }) === "ba68615428b9c366eb5339778683e67b9b6c31c7"
+  && batonUpstreamOf({ id: "studio-baton", sha256: "092c6eb38310ccf2384d9a84772daacd2bc95dbebd8dded215eb5e2bd1337dcb", filesSha256: "cfb08291b4fcba2feabd21d6a10d5496e1b2f87ecfc111ef08f1f849fa5d3d50" }) === "2d7f9b9c87f16a738008e7635f5d2f23a7546d3c"
   && batonUpstreamOf({ id: "studio-baton", sha256: BATON_PIN.sha256, filesSha256: "0".repeat(64) }) === null && batonUpstreamOf({ id: "baton", sha256: BATON_PIN.sha256, filesSha256: BATON_PIN.filesSha256 }) === null,
-  "the upstream commit of a built-in version, by both hashes: the current pin, ba68615, e74aeed and c382464; a changed file or another skill has none");
+  "the upstream commit of a built-in version, by both hashes: the current pin, 2d7f9b9, ba68615, e74aeed and c382464; a changed file or another skill has none");
 
 // 2d7f9b9: the failure-mode table under the boundary map (the runbook), one system map drawn everywhere, full-text search. The
 // adapter says what upstream now requires and how the room does what upstream does with git; each rule it names is upstream's
@@ -94,6 +97,33 @@ ok(!/No external URL anywhere on the page/.test(BATON_ADAPTER) && /Nothing on th
   "the adapter: nothing loads from a URL; links are head-commit permalinks (a row's ref, spec.md's code links), never another URL");
 ok(/except a failure row's `action`: write its hans by hand/.test(BATON_ADAPTER) && /Write `hans` for `action` by hand/.test(readFileSync(join(dir, "references/boundary-review.md"), "utf8")),
   "the adapter: a failure row's action carries its own hans (upstream: OpenCC mistranslates on-call paging)");
+
+// b85ec1f: figures drawn from data, the page cap, embedded fonts. The adapter says which figures need no SVG and what their
+// evidence is here; the cap and the evidence rule are upstream's own (the vendored verify.py holds them).
+{ const vp = readFileSync(join(dir, "scripts/verify.py"), "utf8"), co = readFileSync(join(dir, "references/components.md"), "utf8");
+  ok(/def check_drawn/.test(vp) && /def check_page_size/.test(vp) && /Drawn from data/.test(co) && existsSync(join(dir, "examples/packet.json")),
+    "upstream checks the drawn figures and the page size, and has the reference and the example the adapter names"); }
+ok(/drawn from data/.test(BATON_ADAPTER) && /write no SVG/.test(BATON_ADAPTER) && /An edge's `evidence` names the file and lines/.test(BATON_ADAPTER) && /In a document room a step has no `ref`/.test(BATON_ADAPTER)
+  && /When the code is not in the\s+materials, the step has no `ref`/.test(BATON_ADAPTER) && /A copy of baton without that section is older/.test(BATON_ADAPTER)
+  && /architecture, sequence,\s+lifecycle, tables, chain/.test(BATON_ADAPTER),
+  "the adapter: architecture, sequence, lifecycle and tables come from data, each step's evidence from the materials");
+ok(/One page, one conclusion, one picture/.test(BATON_ADAPTER) && /never drop a failure mode, a finding or a proof to fit/.test(BATON_ADAPTER),
+  "the adapter: a full page is split or folded behind a click, never cut");
+ok(["templates/fonts/Geist-Variable.woff2", "templates/fonts/GeistMono-Variable.woff2", "templates/fonts/OFL.txt"].every((f) => b?.files.includes(f)) && /SIL Open Font License/.test(notice) && /SIL Open Font License/.test(third),
+  "the page's fonts are in the package with their license, credited in NOTICE.md and THIRD_PARTY_NOTICES.md");
+
+// the room's file tools read a page without its embedded font data, and refuse to write such a reading back over the font; the
+// shared folder tools (a code worker's, a deliverable's) read a file exactly as it is
+{ const d = checkedTempDir("baton-read-"), font = "A".repeat(90_000), page = join(d, "index.html"), src = `<style>@font-face{src:url(data:font/woff2;base64,${font})}</style>\n<p>words</p>`; writeFileSync(page, src);
+  const shared = folderTools(d, () => {}, "out"), room = withoutFontData(shared), call = (ts: typeof room, n: string, a: any): any => ts.find((t) => t.name === n)!.run(a, undefined as any);
+  const r = await call(room, "out_read", { path: "index.html" }), raw = await call(shared, "out_read", { path: "index.html" });
+  ok(r.text.length < 400 && /90000 characters of font data left out/.test(r.text) && /<p>words<\/p>/.test(r.text) && raw.text.includes(font),
+    "the room reads a page without its font data; the shared folder tools read it whole", String(r.text).slice(0, 200));
+  const back = r.text.split("\n").map((l: string) => l.replace(/^\d+\t/, "")).join("\n");
+  const w = await call(room, "out_write", { path: "index.html", content: back }), p = await call(room, "out_replace", { path: "index.html", old: "words", new: back }), kept = readFileSync(page, "utf8") === src;
+  const fine = await call(room, "out_replace", { path: "index.html", old: "words", new: "text" });
+  ok(/would destroy the font/.test(w.error ?? "") && /would destroy the font/.test(p.error ?? "") && kept && fine.ok === true && readFileSync(page, "utf8").includes(font),
+    "writing such a reading back is refused and the file keeps its font; a plain edit still works", JSON.stringify({ w, p, kept, fine })); }
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

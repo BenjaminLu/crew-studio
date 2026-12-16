@@ -1,6 +1,9 @@
 // The HTTP layer for Missions (src/missions.ts). Desktop reads need Studio's session; a phone cannot write.
 //   GET  /api/missions            summaries (with each Mission's PRs by stage) + how much work is unfiled
-//   POST /api/missions            create
+//   POST /api/missions            create, in one write: title, goal, done items (text or {text, checked}), materials and
+//                                 PRs; every part is checked first, so a refusal creates nothing
+//   POST /api/missions/intake     (desktop) read a document (GitHub issue or PR, a file, pasted text, a link) and answer a
+//                                 draft (src/mission-intake.ts); creates nothing
 //   GET  /api/missions/unfiled    the work that belongs to no active or paused Mission (PRs not live first)
 //   GET  /api/missions/<id>       one Mission with its tasks, PRs (stage, PR watch's row, missed services; the captain's
 //                                 first) and what waits on the captain
@@ -9,11 +12,17 @@
 //   POST /api/missions/<id>/materials/<mid>/room   open the material's review room (src/mission-rooms.ts)
 //   GET  /api/missions/rooms/<room>                the materials bound to a room
 //   POST /api/missions/rooms/<room>/understood     the captain's "Got it", on or off
+//   POST /api/missions/pick-paths (desktop, macOS) a Finder dialog for files and folders, several at once
+//                                 (src/folder-picker.ts): answers {paths:[{path, folder}]} or {cancelled:true} and adds
+//                                 nothing; the page then sends them to /materials as addMany. The overview's read and a
+//                                 Mission's carry pathPicker: whether the page offers the button.
 // A linked task or PR that Studio no longer knows is kept and shown with found:false. There are no cost fields.
 import { homedir } from "node:os";
 import { hasSession } from "./csrf";
 import { readDocumentBody } from "./domain/review-doc";
 import { ROOM_ID, isRoomHostWorkflow } from "./domain/review-room";
+import { FolderPickerError, type FolderPicker } from "./folder-picker";
+import { IntakeError, intake, type ReadDeps } from "./mission-intake";
 import { contentOf, createMaterialRooms, materialRow, openError, type MaterialRow, type RoomsPort } from "./mission-rooms";
 import { MissionStore, applyLive, byYouFirst, liveChanges, materialsOfRoom, missionPending, missionSummary, notLive, prEntry, recordedLive, unfiled, type CardRef, type Mission, type MissionStatus, type PrRow } from "./missions";
 
@@ -25,17 +34,44 @@ export type MissionDeps = { dataDir: string; session: string;
   /** the review room (null: not installed), the skill library, and a Library artifact as a document or the room it was saved from */
   rooms: () => RoomsPort | null; skills: () => { id: string; name: string }[]; artifactDoc: (id: string) => { room: string } | { name: string; base64: string } | null;
   /** what ~/ is in a file material (tests) */
-  home?: string };
+  home?: string;
+  /** shared with the Add local project form, so only one Finder dialog is ever open */
+  picker?: Pick<FolderPicker, "supported" | "pickMany">;
+  /** reading a document for a new Mission: GitHub's fetch and Studio's token (absent: GitHub "not connected"), the
+   *  textutil runner, the platform; src/server.ts passes the real ones, tests stubs */
+  intake?: Omit<ReadDeps, "signal"> };
 export type MissionPage = { mission: Mission; pending: ReturnType<typeof missionPending>; tasks: { id: string; title: string; status: string | null; found: boolean }[];
   prs: ReturnType<typeof prEntry>[]; materials: MaterialRow[] };
 
 class Bad extends Error {}
 const str = (v: unknown, what: string) => { if (typeof v !== "string" || !v.trim()) throw new Bad(`${what} is required`); return v; };
-const KINDS = ["link", "pr", "file", "artifact", "room", "note"];
+const KINDS = ["link", "pr", "file", "folder", "artifact", "room", "note"];
+const MAX_ADD = 100;
+/** one material as a write sends it: a known kind and a reference of that kind's shape */
+const material = (a: any) => { if (!a || typeof a !== "object") throw new Bad("each material is an object"); const kind = String(a.kind), ref = str(a.ref, "ref");
+  if (!KINDS.includes(kind)) throw new Bad("unknown material kind"); checkRef(kind, ref); return { kind, ref, title: a.title ? String(a.title) : ref }; };
+const list = (v: unknown, what: string) => { if (v === undefined) return []; if (!Array.isArray(v)) throw new Bad(`${what} is a list`); return v; };
+/** a create's body, every part checked before anything is written */
+function createArgs(b: any) {
+  const done = list(b.done, "done").map((x: any) => {
+    if (typeof x === "string") return { text: x, checked: false };
+    if (!x || typeof x !== "object" || typeof x.text !== "string") throw new Bad("each done item is text or {text, checked}");
+    if (x.checked !== undefined && typeof x.checked !== "boolean") throw new Bad("checked is true or false");
+    return { text: x.text, checked: x.checked === true };
+  }).filter((x: { text: string }) => x.text.trim());
+  if (done.length > 100) throw new Bad("too many done items (max 100)");
+  const mats = list(b.materials, "materials"); if (mats.length > MAX_ADD) throw new Bad(`at most ${MAX_ADD} materials at once`);
+  const materials: { kind: string; ref: string; title: string }[] = [];
+  for (const x of mats.map(material)) if (!materials.some((y) => y.kind === x.kind && y.ref === x.ref)) materials.push(x);
+  const prs: string[] = [];
+  for (const r of list(b.prs, "prs")) { const ref = str(r, "pr"); checkRef("pr", ref); if (ref.length > 200) throw new Bad("a PR reference is longer than 200 characters"); if (!prs.some((y) => y.toLowerCase() === ref.toLowerCase())) prs.push(ref); }
+  if (prs.length > 200) throw new Bad("too many prs (max 200)");
+  return { title: String(b.title ?? ""), goal: b.goal === undefined ? undefined : String(b.goal), done, materials, prs, emoji: b.emoji ? String(b.emoji) : undefined };
+}
 
 function checkRef(kind: string, ref: string) {
   if (kind === "link") { let u: URL; try { u = new URL(ref); } catch { throw new Bad("a link must be an http(s) URL"); } if (u.protocol !== "http:" && u.protocol !== "https:") throw new Bad("a link must be an http(s) URL"); }
-  else if (kind === "file") { if (!((ref.startsWith("/") && !ref.startsWith("//")) || ref.startsWith("~/"))) throw new Bad("a file must be an absolute path or start with ~/"); }
+  else if (kind === "file" || kind === "folder") { if (!((ref.startsWith("/") && !ref.startsWith("//")) || ref.startsWith("~/"))) throw new Bad("a file must be an absolute path or start with ~/"); }
   else if (kind === "pr") { if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+#\d+$/.test(ref)) throw new Bad("a pull request is owner/repo#N"); }
   else if (kind === "note") { if (ref.length > 2000) throw new Bad("a note is at most 2000 characters"); }
   else if (!/^[A-Za-z0-9._:-]{1,120}$/.test(ref)) throw new Bad(`a ${kind} reference is an id of letters, digits and . _ : -`);
@@ -102,16 +138,22 @@ export function createMissionRoutes(d: MissionDeps) {
       const ref = str(b.ref, "ref"), list = b.kind === "task" ? m.tasks : m.prs, at = list.findIndex((x) => key(x) === key(ref));
       if (b.on === true && at < 0) list.push(ref); else if (b.on === false && at >= 0) list.splice(at, 1); else if (typeof b.on !== "boolean") throw new Bad("on is true or false");
     } else if (sub === "materials") {
-      if (b.add) {
-        const kind = String(b.add.kind), ref = str(b.add.ref, "ref");
-        if (!KINDS.includes(kind)) throw new Bad("unknown material kind");
-        checkRef(kind, ref);
-        let n = m.materials.length + 1; while (m.materials.some((x) => x?.id === `m${n}`) || rooms.idTaken(m.id, `m${n}`)) n++;
-        m.materials.push({ id: `m${n}`, kind: kind as any, title: String(b.add.title || ref), ref, source: "manual", addedAt: new Date().toISOString() });
+      const one = material;
+      const push = (x: { kind: string; ref: string; title: string }) => {
+        // a note's room goes by its material's id: an id whose room is still there is not given again
+        let n = m.materials.length + 1; while (m.materials.some((y) => y?.id === `m${n}`) || rooms.idTaken(m.id, `m${n}`)) n++;
+        m.materials.push({ id: `m${n}`, kind: x.kind as any, title: x.title, ref: x.ref, source: "manual", addedAt: new Date().toISOString() });
+      };
+      if (b.add) push(one(b.add));
+      // several at once (the Finder dialog): every one is checked before any is added; a path already in the list is skipped
+      else if (Array.isArray(b.addMany)) {
+        if (!b.addMany.length || b.addMany.length > MAX_ADD) throw new Bad(`addMany takes 1 to ${MAX_ADD} materials`);
+        const all = b.addMany.map(one);
+        for (const x of all) if (!m.materials.some((y) => y?.kind === x.kind && y.ref === x.ref)) push(x);
       } else if (typeof b.remove === "string") {
         if (!m.materials.some((x) => x.id === b.remove)) throw new Bad("no such material");
         m.materials = m.materials.filter((x) => x.id !== b.remove);
-      } else throw new Bad("add or remove");
+      } else throw new Bad("add, addMany or remove");
     } else if (sub === "room-default") {
       if (b.clear === true && Object.keys(b).length === 1) m.roomDefault = null;
       else {
@@ -163,6 +205,24 @@ export function createMissionRoutes(d: MissionDeps) {
     const parts = url.pathname.split("/").filter(Boolean);
     if (parts[0] !== "api" || parts[1] !== "missions" || parts.length > 6) return null;
     const id = parts[2], sub = parts[3] ?? "";
+    if (id === "pick-paths" && !sub) {
+      if (req.method !== "POST") return json({ error: "use POST" }, 405);
+      if (who.kind !== "desktop") return json({ error: "do this on the Mac", code: "desktopOnly" }, 403);
+      if (!hasSession(req, d.session)) return json({ error: "Studio session required" }, 401);
+      if (!d.picker) return json({ error: "Choosing files is available on macOS only. Paste the path instead.", tw: "只有 macOS 能從 Finder 選，請直接貼上路徑。", code: "unsupported" }, 501);
+      try { return json(await d.picker.pickMany(req.signal)); }
+      catch (e: any) { if (e instanceof FolderPickerError) return json({ error: e.message, tw: e.tw, code: e.code }, e.status);
+        return json({ error: "The Finder dialog could not be opened. Paste the path instead.", tw: "無法開啟 Finder 選擇視窗，請直接貼上路徑。", code: "failed" }, 500); }
+    }
+    if (id === "intake" && !sub) {
+      if (req.method !== "POST") return json({ error: "use POST" }, 405);
+      if (who.kind !== "desktop") return json({ error: "do this on the Mac", code: "desktopOnly" }, 403);
+      if (!hasSession(req, d.session)) return json({ error: "Studio session required" }, 401);
+      const b: any = await req.json().catch(() => null);
+      try { return json(await intake(b?.source, { ...d.intake, signal: req.signal })); }
+      catch (e: any) { if (e instanceof IntakeError) return json({ error: e.message, tw: e.tw, code: e.code }, e.status);
+        return json({ error: "Studio could not read that document.", tw: "Studio 讀不了這份文件。", code: "failed" }, 500); }
+    }
     const write = req.method === "POST", opens = write && parts.length === 6 && sub === "materials" && parts[5] === "room", inRooms = id === "rooms" && !!parts[3] && parts.length <= 5;
     if (!opens && !inRooms && (parts.length > 4 || !["", "done", "link", "materials", "asks", "room-default", "delete"].includes(sub))) return null;
     if (!write && req.method !== "GET") return null;
@@ -179,19 +239,20 @@ export function createMissionRoutes(d: MissionDeps) {
           const missions = store.list().map((m) => remember(m, rowOf));
           // prsOpen: PRs no active Mission follows that are not in production yet
           return json({ missions: missions.map((m) => missionSummary(m, cards, runs, rowOf)),
-            unfiled: { tasks: u.tasks.length, prs: u.prs.length, cards: u.cards.length, prsOpen: u.prs.filter((p) => notLive(p.stage)).length } });
+            unfiled: { tasks: u.tasks.length, prs: u.prs.length, cards: u.cards.length, prsOpen: u.prs.filter((p) => notLive(p.stage)).length },
+            pathPicker: !!d.picker?.supported && who.kind === "desktop" });
         }
         const b: any = await req.json().catch(() => null);
         if (!b || typeof b !== "object") throw new Bad("send a JSON object");
-        const done = Array.isArray(b.done) ? b.done.filter((x: unknown) => typeof x === "string" && x.trim()) : [];
-        try { return json(store.create({ title: String(b.title ?? ""), goal: b.goal === undefined ? undefined : String(b.goal), done, emoji: b.emoji ? String(b.emoji) : undefined }), 201); }
+        const args = createArgs(b);
+        try { return json(store.create(args), 201); }
         catch (e: any) { throw new Bad(e.message); }
       }
       if (id === "unfiled" && !write && !sub) return json(unfiledNow());
       if (id === "unfiled") return null;
       const m = store.get(id);
       if (!m) return json({ error: "no such mission", code: "notFound" }, 404);
-      if (!write) return sub ? null : json(page(m));
+      if (!write) return sub ? null : json({ ...page(m), pathPicker: !!d.picker?.supported && who.kind === "desktop" });
       if (sub === "delete") { store.remove(id); return json({ ok: true }); }
       const b: any = await req.json().catch(() => null);
       if (!b || typeof b !== "object") throw new Bad("send a JSON object");

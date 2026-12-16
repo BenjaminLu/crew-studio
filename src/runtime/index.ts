@@ -55,7 +55,7 @@ import {installReadiness} from "../readiness";
 //   POST /api/checks/try                 run one check on its sample input (the editor's "try on sample")
 //   GET/POST /api/policies               org and project policy
 //   POST /api/intake                     classify an intent into a workflow (+ door hint)
-//   GET/POST /api/wruns                  runs; start one from an intent
+//   GET/POST /api/wruns                  runs; start one from an intent (with `mission`: on that Mission, linked in the same request)
 //   GET  /api/wruns/<id>                 a run with its events, ledger, done-line map and cards
 //   POST /api/wruns/<id>/(pause|resume|cancel)    POST /api/wruns/<id>/nodes/<node>/agent  (hot swap)
 //   GET  /api/wruns/<id>/file?path=…     a file from the run folder (spec, briefs, hand-offs, check evidence)
@@ -126,6 +126,9 @@ export type RuntimeDeps = {
   /** the readiness gate (src/readiness): false inside the gate's own dry run */
   readiness?: false | { login?: (provider: string) => import("../readiness/stages").LoginState; knownProviders?: () => string[]; repoRoot?: string | null;
     /** send Firstmate a gate-repair turn; false when Firstmate is not running */ ask?: (text: string) => boolean; dryTimeoutMs?: number; smokePollMs?: number };
+  /** Missions (src/missions.ts missionStart): a start that names one (`mission`) is refused unless the Mission takes work (active or
+   *  paused); once the Task exists, onStarted links it there. A throw from onStarted leaves the Task running, unlinked. */
+  missions?: { usable(id: string): boolean; onStarted(runId: string, missionId: string): void };
 };
 
 export function skillTextFor(fmRoot: string) {
@@ -608,6 +611,10 @@ export function createRuntime(d: RuntimeDeps) {
         let autoVerified:string[]=[];
         const refuse = (o: Record<string, unknown>, st: number, code: FailureCode) => json({ ...o, failure: failure(code, String(o.error ?? ""), { source: "params" }) }, st);
         const text = String(b?.text ?? "").trim(); if (!text && !b?.workflow) return refuse({ error: "say what you want done" }, 400, "invalid-input.params");
+        // a Task started on a Mission (its page's Start a task): checked before anything else, so a refusal allocates no Task.
+        // It is linked by this request once the Task exists; it never becomes a workflow param.
+        const mission = b?.mission === undefined || b?.mission === null ? null : b.mission;
+        if (mission !== null && (typeof mission !== "string" || !d.missions?.usable(mission))) return refuse({ error: "This Mission does not take new Tasks: it does not exist or is done / 這個任務目標不存在或已完成，不能再開任務", code: "mission_unavailable", mission }, 409, "invalid-input.params");
         const cls = classifyIntent(defs, text, engine.policies.get("sensitive_paths", { project: b?.params?.project ? String(b.params.project) : b?.project ? String(b.project) : null }).value ?? [], engine.policies.get("intake.one_way_words").value ?? []);
         const wf = b?.workflow || cls.workflow; if (!wf) return refuse({ error: "Choose a workflow below; your request is still saved. / 請從下方選擇流程；你輸入的需求已保留。", code: "workflow_required", classifier: cls }, 409, "invalid-input.params");
         {const held=defs.held(wf);if(held)return refuse({error:`This workflow is ${held.en}. It stays in the catalog for editing. / 此流程${held.zh}，仍可在流程目錄中編輯。`,code:"workflow_held",held},409,"invalid-input.config");}
@@ -643,7 +650,9 @@ export function createRuntime(d: RuntimeDeps) {
         }
         const started=staffedStartRun(chosenDef,()=>ownClaude.start({ workflow: wf, version: b?.version ? Number(b.version) : undefined, title: b?.title, text: ownWorkflow(chosenDef) ? ownBrief(chosenDef, text, params) : text, params, by, classifier: cls },b?.claudeVerification),autoVerified);
         if(!started.ok)return json(started.body,started.status);
-        return json(runView(started.run.id, who));
+        if(mission===null)return json(runView(started.run.id, who));
+        let missionLinked=true;try{d.missions!.onStarted(started.run.id,mission);}catch{missionLinked=false;}
+        return json({...runView(started.run.id, who),mission,missionLinked});
       }
       const recovery=/^\/api\/wruns\/(R-\d+)\/continuation\/(offer|confirm)$/.exec(p);
       const claudeVerification=/^\/api\/wruns\/(R-\d+)\/claude-verification\/(offer|confirm)$/.exec(p);

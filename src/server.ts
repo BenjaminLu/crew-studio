@@ -49,7 +49,7 @@ import { homedir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { Board } from "./board";
 import { FmState, type Card, type Ev } from "./fm";
-import { GitHub, MERGED_KEPT } from "./github";
+import { GitHub, MERGED_KEPT, findToken } from "./github";
 import { Store } from "./store";
 import { TOOLS, toolByName, type ToolCtx } from "./tools";
 import { manualFor } from "./manual";
@@ -77,6 +77,8 @@ import { createImprove } from "./improve";
 import { createChanges } from "./changes";
 import { createMissionRoutes } from "./mission-routes";
 import { artifactDocument } from "./mission-rooms";
+import { MissionStore, missionStart } from "./missions";
+import { createFolderPicker } from "./folder-picker";
 import { createProjectOverview } from "./project-overview";
 import { createPrWatch, FOLLOW_WORKFLOW } from "./pr-watch";
 import { modelJudge } from "./pr-watch-missed";
@@ -523,6 +525,8 @@ const gateLogins = () => {
 
 const verifyOnboardingTeam=teamVerifier({dataDir:DATA,agents,select:pick=>nativeSelection({role:'worker',host:null,explicit:true,provider:pick.provider,model:pick.model,effort:pick.effort,configured:{[pick.provider]:{model:pick.model,effort:pick.effort}},fallback:[],known:[pick.provider]})});
 const runtime = createRuntime({prs:()=>prWatch,focus,
+  // a Task started on a Mission (POST /api/wruns with mission) is linked to it in the same request (src/missions.ts)
+  missions:missionStart(new MissionStore(DATA)),
   // what Studio's read tools read that only the server holds (src/observe/registry.ts Sources): each the page's own reads
   observe:{terminals:()=>terminals,doctor:()=>doctorCache.length?doctorCache:doctor(),projects:()=>projectOverview,missions:()=>({list:()=>missionRoutes.store.list(),read:(id)=>missionRoutes.read(id)}),
     settings:()=>{const c=chatInfo(),k=keyStatus() as any;return {language:null,chat:{provider:c.provider,model:c.model,cli:c.cli},keys:{anthropic:!!k.anthropic,openai:!!k.openai,compatible:!!k.compatBaseUrl&&!!k.compatKey},sharing:focus.on,phoneDrive:remote.allowDrive,lan:{on:!!lan}};},
@@ -669,9 +673,13 @@ const serveStatic = (path: string) => {
 
 const SESSION = sessionToken(DATA);
 // the project rows of Settings' Projects entry and the projects index, and each project's page: read only (src/project-overview.ts)
-const projectOverview = createProjectOverview({ dataDir: DATA, projects: new Projects(DATA), engine: runtime.engine, session: SESSION, worktrees, artifacts: m3.store, protectedRoots: PROTECTED, prepareLocalProject: runtime.prepareLocalProject });
+// one Finder dialog at a time, whether it was opened by Add local project or by a Mission's materials
+const folderPicker = createFolderPicker();
+const projectOverview = createProjectOverview({ dataDir: DATA, projects: new Projects(DATA), engine: runtime.engine, session: SESSION, worktrees, artifacts: m3.store, protectedRoots: PROTECTED, prepareLocalProject: runtime.prepareLocalProject, folderPicker });
 // Missions: a goal the captain drives and the Tasks and PRs that serve it (src/mission-routes.ts)
-const missionRoutes = createMissionRoutes({ dataDir: DATA, session: SESSION,
+// a new Mission's document: GitHub read with Studio's token (env, settings or gh), textutil through the picker's runner
+const missionRoutes = createMissionRoutes({ dataDir: DATA, session: SESSION, picker: folderPicker,
+  intake: { fetch: (u, i) => fetch(u, i), token: () => findToken(DATA).token },
   rooms: () => runtime.engine.reviewRoom ?? null, skills: () => improve.skills.library().map((s) => ({ id: s.id, name: s.name })), artifactDoc: (id) => artifactDocument(m3.store, id),
   runs: () => runtime.engine.list().map((r) => ({ id: r.id, title: r.title, status: r.status, workflow: r.workflow })),
   openCards: () => runtime.engine.cards.list({ open: true }).map((c) => ({ id: c.id, run: c.run, kind: c.kind, title: c.title })),

@@ -37,7 +37,7 @@ a.ms-unfiled:hover{box-shadow:inset 0 0 0 1px var(--warn)}
 .ms-card{position:relative;display:grid;gap:12px;align-content:start;padding:18px 16px 14px;border-radius:14px;background:var(--surface);border:1px solid var(--border);text-decoration:none;color:var(--text);overflow:hidden;transition:transform .16s,box-shadow .16s;min-width:0}
 .ms-card::before{content:"";position:absolute;inset:0 0 auto 0;height:4px;background:var(--ct,var(--border-strong))}
 a.ms-card:hover{transform:translateY(-2px);box-shadow:var(--shadow-2)}
-a.ms-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+a.ms-card:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 .ms-card.paused{opacity:.75}
 .ms-top{display:flex;gap:12px;align-items:flex-start;min-width:0}
 .ms-tt{flex:1;min-width:0}
@@ -54,6 +54,36 @@ a.ms-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .ms-new b{font-size:14px}
 .ms-newform{display:flex;gap:8px;width:100%;min-width:0}
 .ms-newform .input{flex:1;min-width:0;font-size:14px}
+/* the new-Mission card: from a document by default (read, then the editable draft), or just a name */
+.ms-grid > .ms-new{grid-column:1/-1}
+.ms-new{gap:10px}
+.ms-new-lead{font-size:13px;margin-top:-6px}
+.ms-intake{display:grid;gap:8px;width:100%;min-width:0}
+.ms-intake-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0}
+.ms-intake-row > .input{flex:1 1 220px;min-width:0;font-size:14px}
+.ms-intake-text{width:100%;min-width:0;resize:vertical;font-size:13px;line-height:1.5}
+.ms-quick-link{all:unset;box-sizing:border-box;cursor:pointer;justify-self:end;font-size:12px;color:var(--text-2);border-radius:4px;padding:2px 4px}
+.ms-quick-link:hover{color:var(--text);text-decoration:underline}
+.ms-quick-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ms-first-body{display:grid;gap:10px;width:100%;text-align:left;min-width:0}
+.ms-draft{display:grid;gap:12px;min-width:0}
+.ms-dr-head{font-size:14px;overflow-wrap:anywhere}
+.ms-dr-sec{display:grid;grid-template-columns:110px minmax(0,1fr);gap:6px 12px;align-items:start;min-width:0}
+.ms-dr-h{font-size:12px;color:var(--text-2);padding-top:8px}
+.ms-dr-body{display:grid;gap:6px;min-width:0}
+.ms-dr-body > .input,.ms-dr-body > textarea.input{width:100%;min-width:0;resize:vertical}
+.ms-dr-item{display:flex;gap:8px;align-items:center;min-width:0}
+.ms-dr-item > .input{flex:1;min-width:0}
+.ms-dr-item.off{opacity:.55}
+.ms-dr-item.off > .input,.ms-dr-item.off .ms-dr-mat-t{text-decoration:line-through}
+.ms-dr-mat{cursor:pointer;font-size:13px;padding:4px 0}
+.ms-dr-mat-t{min-width:0;overflow-wrap:anywhere}
+.ms-dr-mat .ms-id{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ms-dr-notes{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:13px}
+.ms-dr-notes li{display:flex;gap:6px;align-items:flex-start;background:var(--warn-soft);border-radius:8px;padding:6px 10px}
+.ms-dr-notes .ic{color:var(--warn);flex:none;margin-top:2px}
+.ms-dr-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+@media (max-width:560px){.ms-dr-sec{grid-template-columns:minmax(0,1fr)}.ms-dr-h{padding-top:0}}
 .ms-first{display:grid;justify-items:center;text-align:center;gap:10px;padding:32px 20px;max-width:560px;width:100%;margin:8px auto 0}
 .ms-first h2{margin:0;font-size:20px;letter-spacing:-.01em}
 .ms-first p{margin:0;max-width:440px}
@@ -71,7 +101,7 @@ a.ms-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .ms-goal-in{font-size:14px;color:var(--text-2)}
 .ms-goal-in::placeholder{color:var(--text-3)}
 .ms-title-in:hover,.ms-goal-in:hover{background:color-mix(in srgb,var(--surface) 70%,transparent)}
-.ms-title-in:focus,.ms-goal-in:focus{background:var(--surface);box-shadow:0 0 0 2px var(--accent)}
+.ms-title-in:focus,.ms-goal-in:focus{background:var(--surface);box-shadow:0 0 0 2px var(--brand)}
 .ms-status{width:auto;flex:none;background:var(--surface)}
 .ms-conds{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .ms-conds-h{font-size:12px;color:var(--text-2);margin-right:2px}
@@ -82,16 +112,16 @@ a.ms-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .ms-box .ic{width:9px;height:9px;stroke-width:3.5;color:var(--on-ok)}
 .chip.ms-cond.on{background:var(--ok-soft);border-color:transparent;color:var(--ok)}
 .chip.ms-cond.on .ms-box{background:var(--ok);border-color:var(--ok)}
-.chip.ms-cond:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.chip.ms-cond:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 /* a done item and the × that removes it (a typo is corrected by removing and adding again) */
 .ms-cond-w{display:inline-flex;align-items:center;gap:0;max-width:100%;min-width:0}
 .ms-cond-x{all:unset;box-sizing:border-box;cursor:pointer;display:grid;place-items:center;width:22px;height:22px;margin-left:-2px;border-radius:50%;color:var(--text-3);opacity:.6;flex:none}
 .ms-cond-x .ic{width:12px;height:12px}
 .ms-cond-x:hover,.ms-cond-x:focus-visible{opacity:1;color:var(--text);background:var(--surface-3)}
-.ms-cond-x:focus-visible{outline:2px solid var(--accent)}
+.ms-cond-x:focus-visible{outline:2px solid var(--brand)}
 .ms-ro{font-size:12px;color:var(--text-2)}
 .ms-cond-add input{border:1px dashed var(--border-strong);border-radius:99px;padding:3px 10px;font:12px var(--f-sans);min-height:28px;background:color-mix(in srgb,var(--surface) 70%,transparent);color:var(--text);width:150px}
-.ms-cond-add input:focus{outline:none;border-style:solid;border-color:var(--accent);background:var(--surface)}
+.ms-cond-add input:focus{outline:2px solid var(--brand);outline-offset:1px;border-style:solid;border-color:var(--brand);background:var(--surface)}
 
 .ms-sec{min-width:0}
 .ms-sec .sec-head h2{margin:0;font-size:16px}
@@ -100,7 +130,7 @@ a.ms-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .ms-pend.open{border-color:var(--border-strong);box-shadow:var(--shadow-2);border-left:3px solid var(--human)}
 .ms-pend-h{display:flex;gap:10px;align-items:center;padding:8px 12px 8px 4px;min-width:0}
 .ms-plain{all:unset;box-sizing:border-box;cursor:pointer;flex:1;min-width:0;display:flex;gap:10px;align-items:center;padding:4px 8px;border-radius:8px}
-.ms-plain:focus-visible{outline:2px solid var(--accent)}
+.ms-plain:focus-visible{outline:2px solid var(--brand)}
 .ms-pend-t{flex:1;min-width:0;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ms-pend.open .ms-pend-t{white-space:normal;font-size:15px;font-weight:600;overflow-wrap:anywhere}
 .ms-pend-b{padding:0 14px 12px 16px;font-size:13px;overflow-wrap:anywhere}
@@ -156,11 +186,17 @@ a.ms-missed:hover{box-shadow:inset 0 0 0 1px var(--warn)}
 .ms-finish-l{margin:0;padding-left:22px;display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
 .ms-finish-l a{color:inherit}
 .ms-finish-a{display:flex;gap:8px;flex-wrap:wrap}
+.ms-delete{background:var(--bad-soft)}.ms-delete .ms-finish-t .ic{color:var(--bad)}
+.ms-delete .btn.danger{background:var(--bad);border-color:var(--bad);color:var(--on-bad)}
+.ms-del{flex:none;color:var(--muted)}.ms-del:hover{color:var(--bad)}
 .ms-empty-row{padding:12px 8px;font-size:13px;color:var(--text-2)}
 .ms-foot{display:grid;gap:8px;padding:10px 8px 8px}
 .ms-inline{display:flex;gap:8px;min-width:0}
 .ms-inline .input{flex:1;min-width:0}
 .ms-inline .ms-who{flex:0 1 140px}
+.ms-mat-add{flex-wrap:wrap}
+.ms-mat-add [data-material-ref]{flex:2 1 160px}
+.ms-mat-add [data-material-title]{flex:1 1 110px}
 /* a material: the whole row opens its room (the button's ::after covers it); remove and the original stay on top */
 .ms-mat{border-bottom:1px solid var(--border);min-width:0}
 .ms-mat:has(+ .ms-foot){border-bottom:0}
@@ -170,7 +206,7 @@ a.ms-missed:hover{box-shadow:inset 0 0 0 1px var(--warn)}
 .ms-mat-open > .ic{color:var(--text-3);flex:none;margin-top:3px}
 .ms-plain.ms-mat-open::after{content:"";position:absolute;inset:0;border-radius:8px}
 .ms-plain.ms-mat-open:focus-visible{outline:none}
-.ms-plain.ms-mat-open:focus-visible::after{outline:2px solid var(--accent);outline-offset:-2px}
+.ms-plain.ms-mat-open:focus-visible::after{outline:2px solid var(--brand);outline-offset:-2px}
 .ms-mat .ms-x,.ms-mat .ms-orig{position:relative;z-index:1;flex:none}
 .ms-mat .ms-orig{opacity:.55}.ms-mat .ms-orig:hover,.ms-mat .ms-orig:focus-visible{opacity:1}
 .ms-mat-b{flex:1;min-width:0;display:grid;gap:3px}
@@ -188,7 +224,7 @@ a.ms-missed:hover{box-shadow:inset 0 0 0 1px var(--warn)}
 .ms-content-f span{min-width:0;overflow-wrap:anywhere}
 .ms-rd{margin-bottom:8px;font-size:13px}
 .ms-rd summary{cursor:pointer;width:max-content;max-width:100%;color:var(--text-2);border-radius:6px;padding:2px 4px}
-.ms-rd summary:focus-visible{outline:2px solid var(--accent)}
+.ms-rd summary:focus-visible{outline:2px solid var(--brand)}
 .ms-rd form{display:grid;gap:8px;padding:8px 4px}
 .ms-rd label{display:grid;gap:4px;font-size:12px;color:var(--text-2)}
 .ms-rd .btn{justify-self:start}
@@ -218,3 +254,16 @@ a.ms-missed:hover{box-shadow:inset 0 0 0 1px var(--warn)}
 }
 @media (max-width:760px){.ms-cols{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion: reduce){.ms-in,.ms-track i.at,.ms-page .d.pulse{animation:none}.ms-card,a.ms-card:hover{transition:none;transform:none}}
+/* Start a task on this Mission: the Tasks page's start (window.crewStart), in the Running section */
+.ms-start{display:grid;gap:10px;padding:14px 16px;margin:8px 0 10px;min-width:0;border-color:var(--accent-soft)}
+.ms-start-h{display:grid;gap:2px;font-size:14px}
+.ms-start-h .faint{font-size:12px}
+.ms-start-f{display:grid;gap:4px;min-width:0}
+.ms-start-l{font-size:12px;color:var(--text-2)}
+.ms-start-f > .input{width:100%;min-width:0;box-sizing:border-box}
+.ms-start-brief{resize:vertical;font-size:13px;line-height:1.5;font-family:var(--f-mono)}
+.ms-start-about{margin:-4px 0 0;font-size:12px;overflow-wrap:anywhere}
+.ms-start-fields{display:grid;gap:4px;min-width:0}
+.ms-start-fields .rt-row,.ms-start-fields .rt-field{margin:0}
+.ms-start-fields .rt-crew{overflow-wrap:anywhere;font-size:12px}
+.ms-start-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}

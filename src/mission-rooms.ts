@@ -35,8 +35,11 @@ export function openError(e: any): { status: number; error: string; code: string
   return { status: 500, error: "Studio could not open this material's room / Studio 無法開啟這份資料的審查室", code: "failed" };
 }
 
-/** How a material becomes a room. Only a GitHub pull request or directory is read by its address; any other link is content the captain sends. */
+/** How a material becomes a room. Only a GitHub pull request or directory is read by its address; any other link is content the captain sends.
+ *  A local folder opens none: it is refused (is_folder). */
 export function roomPlan(m: Material): RoomPlan {
+  // a folder on this Mac (the Finder dialog adds them) is no document: only one on GitHub opens a room, added by its address
+  if (m.kind === "folder") throw isFolder();
   if (m.kind === "room") return { via: "room", room: m.ref };
   if (m.kind === "file") return { via: "file", path: m.ref };
   if (m.kind === "artifact") return { via: "artifact", id: m.ref };
@@ -58,6 +61,7 @@ const within = (root: string, p: string) => p === root || p.startsWith(root.ends
 const tooLarge = () => refuse(`The file is larger than ${DOC_MAX_BYTES() / 1024 ** 2} MB / 檔案超過 ${DOC_MAX_BYTES() / 1024 ** 2} MB`, "too_large");
 const notDocument = () => refuse(`Only a document opens a room, and this is none: ${DOC_EXTENSIONS.join(", ")} / 這不是文件，只有文件能開審查室：${DOC_EXTENSIONS.join("、")}`, "bad_type");
 const unreadable = () => refuse("Studio cannot read that file / Studio 讀不到這個檔案", "refused");
+const isFolder = () => refuse("That is a folder: pick a file in it, or add the folder's GitHub address / 這是資料夾：請選裡面的檔案，或加入資料夾的 GitHub 網址", "is_folder");
 /** The bytes of the regular file at `path` (a real path), its type and size checked on the file that was opened, before any is read */
 function readOpened(path: string): Buffer {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -78,7 +82,7 @@ export function readLocalDocument(path: string, o: { home: string; dataDir: stri
     const p = real(at); let data = o.dataDir; try { data = real(o.dataDir); } catch {}
     if (within(data, p)) throw refuse("That is in Studio's own data folder: Studio does not open its own files as a document / 這在 Studio 自己的資料夾裡：Studio 不會把自己的檔案當文件開啟", "refused");
     const st = statSync(p), ext = extname(p);
-    if (st.isDirectory()) throw refuse("That is a folder: pick a file in it, or add the folder's GitHub address / 這是資料夾：請選裡面的檔案，或加入資料夾的 GitHub 網址", "is_folder");
+    if (st.isDirectory()) throw isFolder();
     if (!st.isFile() || !DOC_EXTENSIONS.includes(ext.toLowerCase())) throw notDocument();
     // named as the captain named it, with the extension of the file it is
     return { name: basename(at, extname(at)) + ext, base64: readOpened(p).toString("base64"), real: p };

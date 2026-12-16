@@ -7,10 +7,10 @@
   --rr-paper: #fffcf4; --rr-paper-edge: #efe6cf; --rr-ink: #1f2a44; --rr-ink-2: #5b6478; --rr-marker: #1d3f72;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --rr-paper: #1b1f27; --rr-paper-edge: #2a303b; --rr-ink: #ece6d6; --rr-ink-2: #a9b0bf; --rr-marker: #9cc0ff;
+  --rr-paper: #1c1916; --rr-paper-edge: #2f2a25; --rr-ink: #ece6d6; --rr-ink-2: #b8b0a3; --rr-marker: #9cc0ff;
   } }
 :root[data-theme="dark"] {
-  --rr-paper: #1b1f27; --rr-paper-edge: #2a303b; --rr-ink: #ece6d6; --rr-ink-2: #a9b0bf; --rr-marker: #9cc0ff;
+  --rr-paper: #1c1916; --rr-paper-edge: #2f2a25; --rr-ink: #ece6d6; --rr-ink-2: #b8b0a3; --rr-marker: #9cc0ff;
   }
 
 /* ---------- focus mode (app.js pageFocus: body[data-focus="room"]; the rail, the Firstmate sheet and the hidden button are
@@ -158,15 +158,15 @@ body[data-focus="room"] .main { overflow: hidden !important; padding: 0 !importa
 /* ---------- "Explain with": the room presented by one of the captain's skills (public/review-explain.js) ---------- */
 .rx-pick { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; flex: none; margin-left: auto; }
 .rx-pickbtn { cursor: pointer; color: var(--text); font: inherit; font-size: 13px; height: 32px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
-.rx-pickbtn:focus-visible, .rx-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rx-pickbtn:focus-visible, .rx-opt:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .rx-ic { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; flex: none; margin-right: 6px; vertical-align: -3px; }
 .rx-state { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 12px 14px; border-radius: 10px; border: 1px solid; max-width: 520px; }
 .rx-state p { margin: 4px 0 0; }
 .rx-state > div { min-width: 0; overflow-wrap: anywhere; }
 .rx-state.warn, .rx-m.warn { background: color-mix(in srgb, var(--warn, #b54708) 9%, var(--surface)); border-color: color-mix(in srgb, var(--warn, #b54708) 40%, transparent); }
-.rx-state.warn .rx-ic, .rx-m.warn .rx-ic { background: var(--warn, #b54708); color: #fff; }
+.rx-state.warn .rx-ic, .rx-m.warn .rx-ic { background: var(--warn, #b54708); color: var(--on-warn, #fff); }
 .rx-state.err, .rx-m.err { background: color-mix(in srgb, var(--bad, #b42318) 8%, var(--surface)); border-color: color-mix(in srgb, var(--bad, #b42318) 40%, transparent); }
-.rx-state.err .rx-ic, .rx-m.err .rx-ic { background: var(--bad, #b42318); color: #fff; }
+.rx-state.err .rx-ic, .rx-m.err .rx-ic { background: var(--bad, #b42318); color: var(--on-bad, #fff); }
 .rx-m.warn, .rx-m.err { border: 1px solid; text-align: left; font-size: 13px; }
 .rx-bar { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; margin-top: 14px; }
 .rx-bar i { display: block; height: 100%; background: var(--accent); }
@@ -197,7 +197,7 @@ body[data-focus="room"] .main { overflow: hidden !important; padding: 0 !importa
 .rx-ver.gen { border: 1px dashed var(--accent); background: none; cursor: default; }
 .rx-verbtn:hover { border-color: var(--accent); }
 .rx-verbtn[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); }
-.rx-verbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rx-verbtn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .rx-vercount { font: 600 10.5px var(--f-mono, ui-monospace, monospace); color: var(--text-3); padding: 1px 5px; border-radius: 999px; background: var(--surface-2); }
 /* how the version was made stays readable (the facts and the tools give way first) */
 .rx-line > .rx-vhead { flex: 1 1 300px; min-width: min(300px, 100%); border: 0; background: none; }
@@ -208,7 +208,7 @@ body[data-focus="room"] .main { overflow: hidden !important; padding: 0 !importa
 .rx-vermenu { position: absolute; top: calc(100% + 4px); left: 8px; z-index: 30; width: min(340px, calc(100% - 16px)); box-sizing: border-box; max-height: min(65vh, 560px); overflow: auto; display: flex; flex-direction: column; gap: 4px; padding: 10px; background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: var(--shadow-2, 0 8px 24px rgba(0,0,0,.16)); }
 .rx-verscrim { position: fixed; inset: 0; z-index: 29; }
 .rx-vermenu h6 { margin: 0 0 4px; font-size: 11px; letter-spacing: .06em; color: var(--text-3); text-transform: uppercase; }
-.rx-ver:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rx-ver:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .rx-ver { display: grid; gap: 2px; padding: 8px; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .rx-ver:hover { background: var(--surface-2); }
 .rx-ver.on { border-color: var(--accent); background: var(--accent-soft); }
@@ -218,7 +218,7 @@ body[data-focus="room"] .main { overflow: hidden !important; padding: 0 !importa
 .rx-verrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; align-items: start; }
 .rx-verdl { width: 32px; height: 32px; margin-top: 4px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2, var(--text)); font: inherit; font-size: 15px; line-height: 1; cursor: pointer; }
 .rx-verdl:hover { color: var(--text); border-color: var(--border-strong); }
-.rx-verdl:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rx-verdl:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .rx-verdl[aria-busy="true"], .rr-chip[aria-busy="true"] { opacity: .6; cursor: progress; }
 .rx-again { margin-top: 6px; }
 .rx-note { font-size: 12px; line-height: 1.5; margin: 10px 0 0; }
@@ -267,7 +267,7 @@ body[data-focus="room"] .main { overflow: hidden !important; padding: 0 !importa
 .rx-layer { position: fixed; z-index: 5; background: #fff; }
 .rx-layer[hidden] { display: none; }
 .rx-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
-.rx-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #0e1116; }
+.rx-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--term-bg, #110f0d); }
 /* full screen: the output's layer is the screen (Fullscreen API), or the whole window when fullscreen is refused (.full) */
 .rx-layer.full { inset: 0 !important; left: 0 !important; top: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important; clip-path: none !important; z-index: 80; }
 :root.rx-fullon, :root.rx-fullon body { overflow: hidden; }
@@ -281,7 +281,7 @@ body[data-focus="room"] .main { overflow: hidden !important; padding: 0 !importa
 .rx-fulltitle { font: 600 11.5px var(--f-mono, ui-monospace, monospace); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .rx-fullx { display: inline-flex; gap: 6px; align-items: center; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; white-space: nowrap; }
 .rx-fullx:hover { background: var(--surface-2); }
-.rx-fullx:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rx-fullx:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .rx-fullx kbd { font: 500 10.5px var(--f-mono, ui-monospace, monospace); color: var(--text-3); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
 /* the version view's line: what it was made from (the captain's instructions, the skill's default, a follow-up's question) */
 .rx-vhead { background: var(--surface); border-bottom: 1px solid var(--border); font-size: 12.5px; color: var(--text-2); min-width: 0; }
@@ -290,7 +290,7 @@ body[data-focus="room"] .main { overflow: hidden !important; padding: 0 !importa
 .rx-vhead > summary::before { content: "▸"; display: inline-block; width: 1em; color: var(--text-3); transition: transform .12s; }
 .rx-vhead[open] > summary::before { transform: rotate(90deg); }
 .rx-vhead > summary b { color: var(--text); font-weight: 600; }
-.rx-vhead > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rx-vhead > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .rx-vprompt { color: var(--text); }
 .rx-vbody { padding: 0 12px 10px; display: grid; gap: 8px; justify-items: start; }
 .rx-vfull { margin: 0; width: 100%; box-sizing: border-box; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.5 var(--f-sans, system-ui); color: var(--text); background: var(--surface-2); border-radius: 8px; padding: 8px 10px; }
@@ -299,7 +299,7 @@ body[data-focus="room"] .main { overflow: hidden !important; padding: 0 !importa
 .rx-prompt { display: grid; gap: 6px; margin: 4px 0 10px; }
 .rx-prompt label { font-size: 13px; }
 .rx-prompt textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; line-height: 1.5; border: 1px solid var(--border-strong); border-radius: 10px; padding: 8px 10px; resize: vertical; min-height: 84px; max-height: 40vh; background: var(--surface); color: var(--text); }
-.rx-prompt textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rx-prompt textarea:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .rx-promptfoot { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
 .rx-count { font: 500 11px var(--f-mono, ui-monospace, monospace); color: var(--text-3); white-space: nowrap; }
 .rx-count.over { color: var(--warn); }
@@ -409,7 +409,7 @@ body[data-focus="room"] .main { overflow: hidden !important; padding: 0 !importa
 /* a new answer while the captain reads further up the chat: a button to the end, kept in view at the list's foot */
 .rx-new { position: sticky; bottom: 8px; justify-self: center; z-index: 2; font: inherit; font-size: 12.5px; padding: 4px 12px; border-radius: 99px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); box-shadow: var(--shadow-2, 0 4px 12px rgba(0,0,0,.14)); cursor: pointer; }
 .rx-new:hover { background: var(--surface-2); }
-.rx-new:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rx-new:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 /* the newest message takes the focus from "New messages": a ring for the keyboard only */
 .rx-m[tabindex="-1"]:focus { outline: none; }
-.rx-m[tabindex="-1"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rx-m[tabindex="-1"]:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }

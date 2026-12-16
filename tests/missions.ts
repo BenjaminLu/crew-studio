@@ -1,6 +1,6 @@
 import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // The Mission store and the pure views the pages read.          bun tests/missions.ts
-import { existsSync, mkdtempSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MissionStore, materialsOfRoom, missionPending, missionSummary, prCounts, prEntry, prMissed, prStage, prWatchOf, recordedLive, unfiled, type CardRef, type Mission } from "../src/missions";
@@ -46,6 +46,9 @@ ok(S.list().map((m) => m.status).join() === "active,active,paused,done", "list s
 
 const other = join(dir, "keep.txt"); writeFileSync(other, "x");
 ok(S.remove("M-01") === true && S.get("M-01") === null, "remove deletes the mission");
+{ const tr = join(dir, "missions", ".trash"), kept = existsSync(tr) ? readdirSync(tr) : [];
+  ok(kept.length === 1 && /^M-01-.+\.json$/.test(kept[0]) && JSON.parse(readFileSync(join(tr, kept[0]), "utf8")).id === "M-01", "the deleted Mission is kept in missions/.trash, restorable by hand", JSON.stringify(kept));
+  ok(!S.list().some((m) => m.id === "M-01"), "and no list shows it"); }
 ok(existsSync(other) && existsSync(join(dir, "missions", "M-02.json")), "remove touches nothing else");
 ok(S.remove("M-01") === false, "removing twice is false");
 
@@ -161,6 +164,36 @@ t = await call("POST", "/api/missions/M-01/materials", { add: { kind: "link", ti
 ok(t.status === 200 && t.j.materials.length === 1, "https link ok");
 t = await call("POST", "/api/missions/M-01/materials", { remove: t.j.materials[0].id });
 ok(t.j.materials.length === 0, "remove material");
+// several at once (the Finder dialog): files and folders; all checked before any is added; a path already listed is skipped
+t = await call("POST", "/api/missions/M-01/materials", { addMany: [{ kind: "folder", ref: "/Users/you/specs", title: "specs" }, { kind: "file", ref: "/Users/you/notes.md", title: "notes.md" }] });
+ok(t.status === 200 && t.j.materials.length === 2 && t.j.materials[0].kind === "folder" && t.j.materials[1].title === "notes.md", "addMany adds a folder and a file", JSON.stringify(t.j.materials));
+t = await call("POST", "/api/missions/M-01/materials", { addMany: [{ kind: "file", ref: "/Users/you/notes.md", title: "notes.md" }, { kind: "file", ref: "/Users/you/plan.md", title: "plan.md" }] });
+ok(t.j.materials.length === 3 && t.j.materials.filter((x: any) => x.ref === "/Users/you/notes.md").length === 1, "a path already listed is skipped, the new one added");
+ok((await call("POST", "/api/missions/M-01/materials", { addMany: [{ kind: "file", ref: "/ok.md" }, { kind: "file", ref: "rel/x" }] })).status === 400, "one bad path refuses the whole batch (400)");
+ok((await call("GET", "/api/missions/M-01")).j.materials.length === 3 && !(await call("GET", "/api/missions/M-01")).j.materials.some((x: any) => x.ref === "/ok.md"), "and adds none of it");
+ok((await call("POST", "/api/missions/M-01/materials", { addMany: [] })).status === 400, "an empty addMany is 400");
+ok((await call("POST", "/api/missions/M-01/materials", { addMany: Array.from({ length: 101 }, (_, i) => ({ kind: "file", ref: `/x/${i}` })) })).status === 400, "more than 100 at once is 400");
+ok((await call("POST", "/api/missions/M-01/materials", { add: { kind: "folder", ref: "relative/dir" } })).status === 400, "a folder must be an absolute path too");
+for (const id of t.j.materials.map((x: any) => x.id)) await call("POST", "/api/missions/M-01/materials", { remove: id });
+// the Finder dialog itself: desktop with Studio's session only; the read tells the page whether to offer the button
+{ const calls: number[] = [];
+  const PK = createMissionRoutes({ dataDir: rdir, session: SESSION, runs: () => [], openCards: () => [], prRows: () => [], rooms: () => null, skills: () => [], artifactDoc: () => null,
+    picker: { supported: true, pickMany: async () => { calls.push(1); return { paths: [{ path: "/Users/you/specs", folder: true }] }; } } });
+  const go = async (method: string, path: string, o: { session?: boolean; kind?: string } = {}) => {
+    const headers: Record<string, string> = { "content-type": "application/json" }; if (o.session !== false) headers["x-crew-session"] = SESSION;
+    const req = new Request("http://127.0.0.1" + path, { method, headers, body: method === "POST" ? "{}" : undefined });
+    const res = await PK.handle(req, new URL(req.url), { kind: o.kind ?? "desktop" }, method !== "GET"); return { status: res?.status ?? 0, j: res ? await res.json() : null };
+  };
+  let a = await go("POST", "/api/missions/pick-paths");
+  ok(a.status === 200 && a.j.paths[0].folder === true && calls.length === 1, "pick-paths answers the chosen paths", JSON.stringify(a.j));
+  ok((await go("GET", "/api/missions/pick-paths")).status === 405, "a GET is refused (405)");
+  ok((await go("POST", "/api/missions/pick-paths", { session: false })).status === 401, "no session: 401");
+  a = await go("POST", "/api/missions/pick-paths", { kind: "phone" }); ok(a.status === 403 && a.j.code === "desktopOnly", "a phone: 403 desktopOnly");
+  ok(calls.length === 1, "no refused request opens a dialog");
+  ok((await go("GET", "/api/missions/M-01")).j.pathPicker === true, "a Mission read on the Mac offers the button");
+  ok((await call("GET", "/api/missions/M-01")).j.pathPicker === false, "without a picker (not macOS) it is not offered");
+  const NP = await R.handle(new Request("http://127.0.0.1/api/missions/pick-paths", { method: "POST", headers: { "x-crew-session": SESSION, "content-type": "application/json" }, body: "{}" }), new URL("http://127.0.0.1/api/missions/pick-paths"), { kind: "desktop" }, true);
+  ok(NP?.status === 501 && (await NP!.json()).code === "unsupported", "pick-paths without a picker is 501 unsupported"); }
 t = await call("POST", "/api/missions/M-01/asks", { add: { who: "alice", what: "Is the ledger ready?" } });
 ok(t.status === 200 && t.j.asks.length === 1, "add ask");
 t = await call("POST", "/api/missions/M-01/asks", { id: t.j.asks[0].id, status: "answered", answer: "yes" });

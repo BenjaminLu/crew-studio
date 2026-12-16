@@ -22,9 +22,9 @@ const logged = new Set<string>();
 const logOnce = (id: string, e: any) => { const key = `${id}: ${e?.message ?? e}`; if (logged.has(key)) return; logged.add(key); console.error(`Mission ${id} could not be read whole: ${e?.stack ?? e}`); };
 
 const HOME = homedir();
-/** what a material points at, as shown: a file from the home folder (~), a link without the credentials in it */
+/** what a material points at, as shown: a file or folder from the home folder (~), a link without the credentials in it */
 const place = (kind: string, v: unknown) => { const t = String(v ?? "");
-  return kind === "file" && HOME.length > 1 && (t === HOME || t.startsWith(HOME + "/")) ? `~${t.slice(HOME.length)}` : kind === "link" ? scrubUrlUserinfo(t) : t; };
+  return (kind === "file" || kind === "folder") && HOME.length > 1 && (t === HOME || t.startsWith(HOME + "/")) ? `~${t.slice(HOME.length)}` : kind === "link" ? scrubUrlUserinfo(t) : t; };
 const cut = (t: string, max = ANSWER_MAX) => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
 const runOf = (s: Sources, id: unknown) => s.engine.get(String(id)) ?? s.engine.get(String(id).toUpperCase());
 

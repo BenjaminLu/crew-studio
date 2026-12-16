@@ -13,17 +13,17 @@
 export const BATON_PIN = {
   /** its own id, beside any baton the captain imported (that one is the captain's skill: picked per room, confirmed) */
   id: "studio-baton", name: "baton (built in)",
-  sha256: "092c6eb38310ccf2384d9a84772daacd2bc95dbebd8dded215eb5e2bd1337dcb",
-  filesSha256: "cfb08291b4fcba2feabd21d6a10d5496e1b2f87ecfc111ef08f1f849fa5d3d50",
-  upstream: { repo: "https://github.com/BenjaminLu/baton", commit: "2d7f9b9c87f16a738008e7635f5d2f23a7546d3c" },
+  sha256: "450ee40f8fa0d9aaa894ceaa90c45151f7a6e0f76b91040450ad898264857e0e",
+  filesSha256: "6a056f1ac74a39d129a7102dc6f8a97227cc3e864ecf7ba49f100ddac6dcea9e",
+  upstream: { repo: "https://github.com/BenjaminLu/baton", commit: "b85ec1f231f48910294cda22d2f0322c08d443c2" },
   /** each script and the lockfile, by sha256: what the approval in advance covers (requirements.txt pins OpenCC's wheels) */
   scripts: {
     "requirements.txt": "27ff1a4089723d36f4a626cb61fbb7b759747ad6a0046773a9ad73f7c9a67bfa",
-    "scripts/export_pdf.py": "14edfe87fdbe16367da904f9f617f13976d6ec3f25e4e1ba215b11e181978a83",
+    "scripts/export_pdf.py": "3768bbd911062313ddabf528acf5da45d36ca185ab91dfe790ba8cefb608a1dd",
     "scripts/figures.py": "95c308384b3a97661cfc0c02faff7d91f9c96c244de00288a645a27e0a6edb96",
-    "scripts/render.py": "cb6fe69da67ca9833db0322a7893941de92575273f305c71213c779ec83e4b42",
-    "scripts/snapshot.py": "a385728d0609977c0e4d4bfc6159301eb7baf4c7cca7e54b189f4b04219d4800",
-    "scripts/verify.py": "c55d4c06b2968c1ef67dad00a215ee5a9fceed8333768cf5e3081c932ef27f05",
+    "scripts/render.py": "d2f81d029fa372f9df66cbda6ab16eeba6ca2e26fcd18f523b260ba18729cea0",
+    "scripts/snapshot.py": "dd83d026568caf6c36fee5cf28318caf14075aa7e8cfd32f10c304dd20befb55",
+    "scripts/verify.py": "6cd7097267401356c9cc6f92b16891638a682e0e72e0106d29ee1ceb492f3d1a",
   } as Record<string, string>,
 } as const;
 
@@ -37,6 +37,8 @@ export const isPinnedBaton = (p: { id: string; sha256: string; filesSha256: stri
  *  by an older built-in keeps naming its own commit in the room's version menu after an upgrade. */
 const BATON_UPSTREAM: Record<string, string> = {
   [`${BATON_PIN.sha256}:${BATON_PIN.filesSha256}`]: BATON_PIN.upstream.commit,
+  // 2d7f9b9: the runbook, one system map, full-text search (PR 184)
+  "092c6eb38310ccf2384d9a84772daacd2bc95dbebd8dded215eb5e2bd1337dcb:cfb08291b4fcba2feabd21d6a10d5496e1b2f87ecfc111ef08f1f849fa5d3d50": "2d7f9b9c87f16a738008e7635f5d2f23a7546d3c",
   // ba68615: proof state, default-deny links, the SVG sanitizer (PR 178)
   "ee3a9f5221a1c77e10e2f8d3954d7ce558fc50ca3edd403e5a087d5ab2afce4a:b9e6622e7a06ee1d9674f7d589c93f9e4d6054fec7bf43647df28e4e2c1ffe06": "ba68615428b9c366eb5339778683e67b9b6c31c7",
   // e74aeed: baton v2 (PR 175)
@@ -129,21 +131,33 @@ Boundary review (the last section, every room)
   Code you read that handles nothing is \`unhandled\`. \`"failures": []\` only when no mode applies, with the reason in \`ok\`.
 
 Diagrams
-- There is no diagram-design skill to invoke. Its guidance is in this skill's folder: diagram-design/SKILL.md and a subset
-  of its references (a file it names that is not there is left out; skip that part). Draw each figure as inline SVG by
-  those rules and baton's embedding contract (references/diagrams.md): colours as the packet's CSS variables,
-  data-node="<latin-id>" on every selectable shape, data-en / data-hant / data-hans on every <text>.
+- When references/components.md has the section "Drawn from data", architecture, a sequence, a database lifecycle and a table
+  map are drawn from data (examples/packet.json uses all four): you give the boxes, lines and steps and write no SVG. Draw
+  the ones the change touches. A copy of baton without that section is older and cannot draw them: use SVG figures there.
+- An edge's \`evidence\` names the file and lines you read in the materials. A step's \`ref\` is a head-commit permalink like a
+  failure row's (verify.py does not check that a step's link is pinned to the commit, nor a lifecycle step's link at all: you do). When the code is not in the
+  materials, the step has no \`ref\`: its \`evidence\`, like the edge's, names what you read instead (lines of diff.txt,
+  pull-request.md, a review), and its \`more\` says so too: the page shows \`more\` and not \`evidence\`. What nothing in the
+  materials shows is not drawn.
+- In a document room a step has no \`ref\`: its \`evidence\` quotes the document's sentence, and so does its \`more\`. An edge's \`evidence\` cites the document's heading.
+- Any other picture is an inline SVG figure. There is no diagram-design skill to invoke: its guidance is
+  in this skill's folder, diagram-design/SKILL.md and a subset of its references (a file it names that is not there is
+  left out; skip that part). Draw it by those rules and baton's embedding contract (references/diagrams.md): colours as
+  the packet's CSS variables, data-node="<latin-id>" on every selectable shape, data-en / data-hant / data-hans on every <text>.
 - Nothing on the page loads from a URL (no Google Fonts, no CDN, no image link): it is shown in a frame with no network.
   Links are GitHub permalinks you build the same way (the Head commit, lines found in head/): a failure row's \`ref\` and
-  the code links references/spec.md asks for; never another URL. The room's frame opens no window, so a link's label must
-  say what it points at.
+  the code links references/spec.md asks for; never another URL. A step's \`ref\` follows the same rule. The room's frame
+  opens no window, so a link's label must say what it points at.
 - The packet has one system map (\`systems\`, references/spec.md "systems"): the boundary map and every runbook draw it,
-  and every figure with \`edges\` says its \`view\` and \`state\` and draws the same systems by the same names.
+  and every figure with \`edges\` says its \`view\` and \`state\` and draws the same systems by the same names. An architecture or
+  sequence section drawn from data says its \`state\` only.
 
 Building and checking the page
-- Read references/spec.md for the packet's shape, references/components.md for the section components (chain, boundary,
-  runbook, compare, matrix, steps, stats, chart) and references/boundary-review.md for the last section; do not read render.py,
-  verify.py or the template to rediscover them.
+- One page, one conclusion, one picture. verify.py fails a page that shows too many words before a click: split it, or put
+  the detail where it opens on a click (references/components.md); never drop a failure mode, a finding or a proof to fit.
+- Read references/spec.md for the packet's shape, references/components.md for the section components (architecture, sequence,
+  lifecycle, tables, chain, boundary, runbook, compare, matrix, steps, stats, chart) and references/boundary-review.md for the last
+  section; do not read render.py, verify.py or the template to rediscover them.
 - A chart carries only data the materials hold (a number counted from the diff, checks.md or the record), its source
   named; never an invented or illustrative number.
 - Write the packet spec into your output folder as .baton/packet.json yourself (out_write, in parts for a big one: the

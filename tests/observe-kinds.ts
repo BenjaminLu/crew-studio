@@ -259,6 +259,8 @@ try {
     edit((j) => j.materials.push(null)); const o1 = await get(`mission:${odd}`);
     ok(/gone, or its file is damaged/.test(o1.data.materials[0].problem) && o1.data.materials[0].title === "Material m1" && /damaged/.test(o1.data.materials[2].problem), "a material whose room is gone, or that is damaged, says so", J(o1.data.materials));
     ok(o1.data.materials[1].ref === "~/notes/plan.md" && !J(o1).includes(homedir()), "a file on this Mac is named from the home folder", J(o1.data.materials[1]));
+    { const fo = mk("A folder", (m) => { m.materials = [mat("m1", null, { kind: "folder", ref: `${homedir()}/specs`, title: "specs" })]; }), o = await get(`mission:${fo}`);
+      ok(o.data.materials[0].ref === "~/specs" && !J(o).includes(homedir()), "so is a folder (the Finder dialog adds them)", J(o.data.materials[0])); S.remove(fo); }
     edit((j) => { j.tasks = [5]; j.done = [null]; }); const said: string[] = [], err = console.error; console.error = (...a: any[]) => { said.push(a.map(String).join(" ")); };
     const o2 = await get(`mission:${odd}`); await get(`mission:${odd}`); console.error = err; ok(said.length === 1 && said[0].includes(odd) && /Error/.test(said[0]), "why a Mission could not be read whole is in Studio's log, once", J(said));
     const l2: any = await O.call("studio_list", { kind: "mission" });

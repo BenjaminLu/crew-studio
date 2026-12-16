@@ -1,18 +1,27 @@
 # Continuous integration
 
-`CI` runs on pull requests and pushes to `main`. During initial rollout it also
-runs core and full suites on `chore/github-ci-*` pushes so the initial branch can
-be verified before the workflow reaches the default branch. Nothing in this workflow deploys Studio.
+`CI` runs on pull requests and pushes to `main`. Nothing in this workflow deploys Studio.
+
+**macOS runs only by hand.** GitHub bills macOS runner minutes at ten times Linux, so neither macOS job runs on a
+pull request, a push or a schedule (the captain, 2026-12-16: macOS is expensive, do not run it there). A pull request
+gets **Linux portable checks** only. Before a merge, run the core suite on the Mac and put its result in the pull
+request's Evidence:
+
+```sh
+node scripts/ci-tests.mjs --mode core
+```
+
+To run macOS on GitHub anyway: Actions → CI → Run workflow, with `macos` (core) or `full` (four shards) ticked.
 
 - **Linux portable checks** runs environment isolation, temporary Git protection,
   a Studio's lifetime (it stops once its starter is gone), CI runner regression checks,
   and the build on Ubuntu 24.04. It does not assert
   Linux round-sandbox support.
-- **macOS core** runs every command in the existing `test:core` script on macOS 15,
+- **macOS core** (manual dispatch with `macos`) runs every command in the existing `test:core` script on macOS 15,
   including real sandboxed acceptance and rendering. A missing prerequisite is a
   failure; the workflow installs Chromium and ffmpeg rather than a fake renderer.
 - **macOS full (1/4 through 4/4)** runs every command in `test`, expanding script
-  aliases, every day at 19:23 UTC and on manual dispatch with `full` enabled.
+  aliases, on manual dispatch with `full` enabled. There is no nightly run.
   There are no exclusions for known failures. A failing command does not prevent
   later commands from running, and a failing shard does not cancel its siblings.
 
@@ -59,8 +68,5 @@ or detached-process cleanup risks have been resolved. macOS process-group cleanu
 in this runner bounds ordinary fixtures; it is not a security boundary against
 hostile `setsid`/re-exec code.
 
-The schedule takes effect only after this workflow reaches the default branch.
-Use the stable `Linux portable checks` and `macOS core` checks for future branch
-protection once the first remote runs are verified; branch protection is not
-changed by this patch. Full-suite checks are intentionally separate because they
-are scheduled/manual and may report existing failures.
+Use `Linux portable checks` for branch protection; `macOS core` no longer reports on pull requests. Full-suite checks
+are manual and may report existing failures.

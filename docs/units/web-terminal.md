@@ -27,13 +27,43 @@ The sidebar has a **Terminals** item (its own icon, right after Firstmate, also 
 
 The state is on `<body>` and in `PAGE_FOCUS`, outside `#view`, so a `render()` changes nothing.
 
-With a terminal shown, the page is the terminal: one slim strip of tabs (each a title and one mark for its state, the
-panes' most pressing first: working a filled dot, a program that asks (its question or permission menu) a dot in a ring with the tab's name tinted, a shell or agent idle at its own prompt a plain grey dot, exited a hollow ring,
-done a check mark, so it reads without the colour; the words are its label and title, each pane's name, state and
-question in the tab's title; more tabs than fit fade out with a +N count) and a **⋯** menu, and
-the tab's panes fill the rest, width and height (at 1440 x 900 the terminal is the window's height less at most 48 px). No
-pane has a bar or a button, and there is no header, key hint line or banner: people who use a terminal drive it from the
-keyboard. Each pane's fit addon follows every resize, and its PTY gets the new size (`…/resize`).
+With a terminal shown, the page is laid out as Orca lays out its agents (the captain approved the look, 2026-12-16): the
+**session list** beside the **work area**, which is one slim strip of tabs, the tab's panes, each under a slim header, and a
+**status bar**. Each pane's fit addon follows every resize, and its PTY gets the new size (`…/resize`). At 1440 x 900 the
+terminal is the window's height less at most 104 px (the strip, its pane's header, the status bar) and the width beside the
+rail and the list.
+
+- **The session list** (264 px; `.wt-sl`) lists every terminal Studio holds, grouped by project. Studio's terminals are
+  Mission-based, not worktree-based as Orca's are (the captain, 2026-12-16): **the list will group by Mission once a
+  terminal carries its Mission**, a link that comes with that feature. Until then it groups by project only, with no
+  worktree level. A terminal's row is its mark, its agent's glyph, its label, and its tab's number while another tab shows
+  it (its age while this tab does; "not shown" while no tab does; its end once it ended), and under it, as small
+  metadata, its branch (`git.end`, else `git.start`; a detached head's short id; none outside git) and, when the Pull
+  requests page follows a pull request whose head is that branch in that project (`GET /api/prs`: its open rows and merged
+  ones, Studio's last read of GitHub; the page asks GitHub nothing), a chip with its number and that page's word for what
+  it waits for, linking to its row there. The focused row carries the ink bar; a row in no tab, or ended, has its
+  label in `--text-3` (never an opacity: it stays 4.5:1). Above the projects, **Waiting on you** lists the terminals that
+  ask (a question or a permission menu: the tabs' ring), each with its question. A row opens its terminal as Go to does
+  (its tab, or a new one) and gives it the keys; a modified click is the browser's. The head has Launch (+) and a Go to
+  button with its chord; the foot counts the sessions and how many ended. The strip's first button folds the list away
+  and back (in place, kept in `crew.term.list`); at 760 px and below there is no list (Go to finds a terminal).
+- **The strip** (38 px): the list's button, the tabs (each a title and one mark for its state, the panes' most pressing
+  first: working a solid slate dot that breathes (a still halo when the system asks for less motion), a program that asks
+  (its question or permission menu) an amber dot in a ring with the tab's name tinted, a shell or agent idle at its own
+  prompt a hollow grey ring, exited a brick ×, done a teal check mark, so it reads without the colour; the words are its label and title, each pane's name, state and question in the tab's title; more tabs
+  than fit fade out with a +N count; the selected tab carries the ink line), a new tab (+) and the **⋯** menu.
+- **A pane's header** (30 px): its mark, agent, label, project (and folder when it differs), branch, state (the question,
+  while it asks), "Zoomed" while zoomed, and the pane's actions: split right, split down, zoom (with two panes or more), ⋯
+  (the menu, for this pane) and close pane (its terminal keeps running). Never Stop or Remove: those stay the menu's last
+  items, so no single click ends an agent. The focused pane's header carries the ink focus line; the other panes'
+  headers are dimmed (in colour, not opacity), and their terminals never are, so every ANSI colour keeps 4.5:1. A narrow pane drops the branch, then the folder and the split and zoom buttons.
+- **The status bar** (28 px): how many terminals are working, waiting on you, idle and ended (the bar's one live region,
+  `aria-live` polite, changed in place), the reminder that keys go to
+  the terminal (on a Mac), and the key table's button with its chord.
+
+The list, the headers and the status bar are patched in place as the list changes (`patchChrome`), each only when it says
+something new, so a header's button is never swapped under a click and the list keeps its scroll and the row that has the
+keyboard.
 
 The ⋯ menu (⌘., Ctrl+Shift+. elsewhere; the chat head's Firstmate menu look) holds every action, each with the chord that
 works where the page is, the harmless first (opened, its first item has the focus, so ⌘. ↓ ↩ never stops an agent): new
@@ -49,8 +79,8 @@ Over the terminal the page adds one line only when it needs the captain: a refus
 next try), and on a pane a quiet notice while its output waits (too many views). **Launch…** opens the launcher (agent
 presets, a command, every terminal listed) above the panes with its command field focused; starting a terminal closes it;
 it starts open while nothing is running. A phone sees the
-same strip; a phone allowed to drive keeps every item, and a view-only device's menu leaves out what starts, stops or sends; at 760 px and below the sidebar stays the top bar (its theme
-and gear row is hidden on this page), the panes take the screen's width and the menu fits it. With no tab at all, the page
+same strip, headers and status bar; a phone allowed to drive keeps every item, and a view-only device's menu leaves out what starts, stops or sends (and its headers the splits); at 760 px and below the sidebar stays the top bar (its theme
+and gear row is hidden on this page), there is no session list, the panes take the screen's width and the menu fits it. With no tab at all, the page
 is the launcher and the list, as before.
 
 ## Tabs, panes and keys
@@ -139,8 +169,11 @@ text (the press itself is left alone; buttons and links keep theirs). The same t
 
 ## Colours
 
-The terminal is drawn on Studio's `--surface-2` with `--text`, in the light theme and the dark one (read when a pane is
-made). xterm.js's own palette (Tango) was made for a black background: on the dark surface bright black (hints,
+The terminal is drawn on Studio's `--term-surface` with `--text`: warm paper (#fbfaf6) in the light theme, warm black
+(#110f0d) in the dark one (docs/design/palette.md). They are read when a pane is made and again whenever the theme changes
+(the sidebar's switch, or the system's while Studio follows it): every open terminal takes the new side's colours at once,
+its scrollback kept (`retheme`). The 16 ANSI colours are warm, muted hues; the selection is a warm grey (a selection is no
+state, so it has no hue). xterm.js's own palette (Tango) was made for a black background: on the dark surface bright black (hints,
 autosuggestions) was 2.2:1, blue 2.8:1 and dim bright black 1.5:1; on the light one yellow, cyan and the whites were under
 2:1. `public/term-theme.js` gives each side its own 16 ANSI colours, every one at WCAG AA (4.5:1) on that surface (black is
 a readable grey on the dark side, white a dark grey on the light one, as their roles are swapped there); dim text (SGR 2)
