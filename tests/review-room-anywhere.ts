@@ -5,7 +5,7 @@ import { checkedTempDir, assertTempRepo } from "./lib/git-hygiene.mjs"; // repos
 // by its URL. A pull request is read only for a registered project connected to GitHub (the grant's repository), with GET
 // only; its head's commits are fetched into a bare repository Studio owns under its data folder (never the project's
 // checkout, nothing pushed); its reviewers' comments reach the skill's materials as fenced, neutralised text; Check for new
-// commits says when its head moved; approved, merged or closed it shows so, stays readable and takes no paid run. Every
+// commits says when its head moved; approved, merged or closed it shows so and stays readable; a merged one still takes paid pages, a closed one none. Every
 // paid run is an explainer run (baton's page) the captain confirms, on the subject's tutor seat; its ledger entry and round
 // record carry the subject. Stub providers, a scripted skill, the GitHub simulator, temporary data only.
 //        bun tests/review-room-anywhere.ts
@@ -268,18 +268,21 @@ const explainRec = (E: any, run: string) => E.trusted(run).entries.filter((x: an
   ok(v5.prState.state === "open" && v5.prState.approved === true && v5.prState.verdicts.some((x: any) => x.author === "rita" && x.state === "APPROVED" && x.current) && v5.open && !v5.offer?.error,
     "an approval at the current head shows on the room; the room still takes paid runs", JSON.stringify(v5.prState));
   const versionsBeforeMerge = X.view(pid).versions.length, P = sim.pulls.get(1); Object.assign(P, { state: "closed", merged: true, merged_at: "2026-10-28T13:00:00Z", closed_at: "2026-10-28T13:00:00Z" });
+  script.push(baton("The merged change, explained"));
   process.env.CREW_REVIEW_PR_FRESH_MS = "0"; const calls1 = sim.calls.length, lateRun = await refused(() => X.generate(pid, { skill: "studio-baton", confirm: X.offer(pid, "studio-baton", "generate").hash }, "captain")); delete process.env.CREW_REVIEW_PR_FRESH_MS;
   await until(() => !X.running(pid), 60000);
-  ok(lateRun?.code === "closed" && sim.calls.slice(calls1).some((c) => c.path === "/pulls/1") && (room.view(pid) as any).prState.state === "merged", "a paid page on a pull request read a while ago reads it again first: merged since, the page is refused", JSON.stringify([lateRun?.code, lateRun?.message, X.view(pid).runs.at(-1)?.status, X.view(pid).runs.at(-1)?.error, X.view(pid).runs.at(-1)?.rounds?.length]));
-  const v6: any = await room.check(pid), closedRun = await refused(() => X.generate(pid, { skill: "studio-baton", confirm: "x" }, "captain"));
-  ok(v6.prState.state === "merged" && v6.open === false && /merged on GitHub/.test(v6.closed.en) && v6.offer === null && closedRun?.code === "closed" && X.view(pid).versions.length === versionsBeforeMerge,
-    "merged on GitHub: the room shows it, takes no paid run and keeps its pages", JSON.stringify([v6.prState.state, v6.closed, closedRun?.code]));
+  ok(lateRun === null && sim.calls.slice(calls1).some((c) => c.path === "/pulls/1") && (room.view(pid) as any).prState.state === "merged" && X.view(pid).runs.at(-1)?.status === "done" && X.view(pid).versions.length === versionsBeforeMerge + 1,
+    "a paid page on a pull request read a while ago reads it again first: merged since, the page is still made", JSON.stringify([lateRun?.code, lateRun?.message, X.view(pid).runs.at(-1)?.status, X.view(pid).runs.at(-1)?.error, X.view(pid).versions.length - versionsBeforeMerge]));
+  const v6: any = await room.check(pid), unconfirmed = await refused(() => X.generate(pid, { skill: "studio-baton", confirm: "x" }, "captain"));
+  ok(v6.prState.state === "merged" && v6.open === false && v6.runs === true && /merged on GitHub/.test(v6.closed.en) && v6.offer && !v6.offer.error && unconfirmed?.code === "confirm_required",
+    "merged on GitHub: the room shows it, takes no turn, and still offers a paid page (confirmed first)", JSON.stringify([v6.prState.state, v6.runs, v6.offer?.error, unconfirmed?.code]));
+  const versionsAfterMerge = X.view(pid).versions.length;
   // the room ended: Studio saved it to the Library, and the snapshot reads with Studio's copy of the pull request's commits gone
   await room.settle(pid);
   { const { ArtifactStore } = await import("../src/artifacts"), { rmSync } = await import("node:fs"), lib = new ArtifactStore(H.data), aid = (room.view(pid) as any).library?.artifact;
     const vs = aid ? lib.versions(aid) : [], calls2 = sim.calls.length; rmSync(join(H.data, "review-room", "cache"), { recursive: true, force: true });
     const snap: any = aid ? room.librarySnapshot(aid) : null;
-    ok(vs.length >= 1 && /merged/.test(vs.at(-1)?.summary ?? "") && lib.get(aid)?.project === "proj" && snap?.kind === "review-room-pages" && snap.room === pid && snap.pages.length === versionsBeforeMerge && snap.integrity.length === 0 && sim.calls.length === calls2,
+    ok(vs.length >= 1 && /merged/.test(vs.at(-1)?.summary ?? "") && lib.get(aid)?.project === "proj" && snap?.kind === "review-room-pages" && snap.room === pid && snap.pages.length === versionsAfterMerge && snap.integrity.length === 0 && sim.calls.length === calls2,
       "a merged pull request's room is saved to the Library under its project, its pages whole; with Studio's cache removed it still opens, nothing read from GitHub", JSON.stringify({ aid, vs: vs.map((v: any) => v.summary), project: aid && lib.get(aid)?.project, kind: snap?.kind, pages: snap?.pages?.length })); }
 
   // ---- a fork's pull request no Studio Task made: readable, no paid run ----
@@ -296,6 +299,12 @@ const explainRec = (E: any, run: string) => E.trusted(run).entries.filter((x: an
     deps.teamReviewerPreview = () => ({ provider: "codex", model: "team-reviewer", effort: "high" }); deps.teamStaffing = () => { writes++; return null; };
     const teamOffer: any = (room.view(fork.id) as any).offer; Object.assign(deps, { teamReviewerPreview: before.preview, teamStaffing: before.staffing });
     ok(teamOffer?.provider === "codex" && teamOffer.model === "team-reviewer" && writes === 0, "with a team that covers the workflow, the offer reads the team's reviewer without writing any staffing", JSON.stringify([teamOffer, writes])); }
+  { // closed on GitHub without merging: readable, no paid page (a merged one still takes them, above)
+    Object.assign(sim.pulls.get(2)!, { state: "closed", merged: false, merged_at: null, closed_at: "2026-10-29T09:00:00Z" });
+    lists(2, {}); sim.transformNext("GET", (v: any) => ({ ...v, head: { ref: "patch-1", sha: C, repo: { full_name: "contrib/project" } } }), "/pulls/2");
+    const vc: any = await room.check(fork.id), closedRun = await refused(() => X.generate(fork.id, { skill: "studio-baton", confirm: "x" }, "captain"));
+    ok(vc.prState.state === "closed" && vc.open === false && vc.runs === false && vc.offer === null && /closed on GitHub/.test(vc.closed.en) && closedRun?.code === "closed",
+      "closed on GitHub without a merge: the room shows it, stays readable and takes no paid page", JSON.stringify([vc.prState.state, vc.runs, vc.offer, closedRun?.code])); }
   ok(localState() === localBefore && remoteRefs() === remoteNow && sim.calls.every((c) => c.method === "GET"),
     "through all of it: the project's checkout untouched, nothing pushed by Studio, every GitHub call a GET");
   for (const r of E.list()) if (!["succeeded", "failed", "cancelled"].includes(r.status)) await E.cancel(r.id, "cleanup");

@@ -84,7 +84,7 @@ export type Room = { schema: 1; run: string; card: string; node: string; head: s
   library?: { artifact: string; versions: { n: number; at: string; reason: string }[]; rev: number; ended?: boolean; sig?: string };
   /** the room finished (its merge card answered, its pull request merged or closed), recorded at that moment: only such a room is
    *  saved to the Library by Studio, once (tried: a failed save is not retried by itself; the captain's Save to Library still works) */
-  finished?: { at: string; reason: string; tried?: boolean; error?: string | null };
+  finished?: { at: string; reason: string; tried?: boolean; error?: string | null; /** how many pages the last save held */ pages?: number };
   /** bumped on every save */
   rev?: number;
   /** the tutor the captain picked for this room (over Studio's default, src … settings().tutor); absent: the default */
@@ -109,7 +109,7 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const SHA = /^[a-f0-9]{40}$/;
 /** the pull request reads a check makes at most (pages of 100 per list) and how big its cached objects may grow */
 const PR_PAGES = 3, PR_CACHE_BYTES = () => (Number(process.env.CREW_REVIEW_PR_CACHE_MB) > 0 ? Number(process.env.CREW_REVIEW_PR_CACHE_MB) : 1024) * 1024 ** 2, PR_FETCH_MS = 120_000, PR_RECHECK_MS = 60_000,
-  /** a paid run on a pull request read longer ago than this reads it again first (a merged or closed one then refuses the run) */
+  /** a paid run on a pull request read longer ago than this reads it again first (one closed without a merge then refuses the run) */
   PR_FRESH_MS = () => (process.env.CREW_REVIEW_PR_FRESH_MS !== undefined && Number(process.env.CREW_REVIEW_PR_FRESH_MS) >= 0 ? Number(process.env.CREW_REVIEW_PR_FRESH_MS) : 5 * 60_000);
 const refuse = (message: string, code: string, extra: Record<string, any> = {}) => Object.assign(new Error(message), { code, ...extra });
 /** the role a room's tutor runs as (its seats are the explainer's: review-room-explainer…, review-room-qa) */
@@ -145,7 +145,12 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   const reviewNode = (run: any) => run.def.nodes.find((n: any) => n.kind === "agent" && (n.mode === "review" || n.role === "reviewer"));
   const prDir = join(o.dataDir, "review-room", "pr"), cacheDir = (repository: string) => join(o.dataDir, "review-room", "cache", `${sha(repository.toLowerCase()).slice(0, 16)}.git`);
   // ---------- the room's key: its id, where it is kept, whose Task hosts its turns, and whether it still takes them ----------
-  type Key = { id: string; kind: Subject["kind"]; run: string | null; node: string | null; file: string; dir: string; stat: string; open: () => boolean; card?: SCard };
+  type Key = { id: string; kind: Subject["kind"]; run: string | null; node: string | null; file: string; dir: string; stat: string; open: () => boolean; card?: SCard;
+    /** whether the room takes paid runs (a generation, a follow-up): as open, except that a merged pull request's room still does */
+    runs?: () => boolean };
+  /** a pull request room takes paid runs while its pull request is open or after it merged (a page about merged work is still wanted) */
+  const prRuns = (k: Key) => () => { const p = load(k)?.pr; return p?.state === "open" || !!p?.merged; };
+  const takesRuns = (k: Key) => (k.runs ?? k.open)();
   const inRun = (run: string, id: string) => ({ file: join(engine.rdir(run), "review-room", `${id.replace(/[^\w-]/g, "")}.json`), dir: join(engine.rdir(run), "review-room", `${id.replace(/[^\w-]/g, "")}-images`) });
   /** a review-room-host Task: hosts a pull request's turns when no Task made it; its tutor is the project's crew reviewer */
   const HOST_WORKFLOW = "review-room-host", HOST_NODE = "review-room", isHostRun = (run: any) => run?.def?.kind === HOST_WORKFLOW;
@@ -185,7 +190,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
       dirHostInto(k, load(k)); return k; }
     const f = prFile(id); if (!existsSync(f)) throw refuse("Paste the pull request's URL to open its room / 請貼上 pull request 的網址來開啟審查室", "not_found");
     const k: Key = { id, kind: "pr", run: null, node: null, file: f, dir: join(prDir, `${id}-images`), stat: `pr:${id}`, open: () => load(k)?.pr?.state === "open" };
-    hostInto(k, load(k)); return k;
+    k.runs = prRuns(k); hostInto(k, load(k)); return k;
   };
   // one object per room in memory: a turn's tools and a background illustration change the same room, never two copies
   const cache = new Map<string, Room>();
@@ -505,6 +510,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
           ...comments.out.filter((c: any) => Number.isSafeInteger(c?.id)).map((c: any): Note => ({ id: `i${c.id}`, kind: "comment", author: login(c.user), body: untrusted(c.body ?? "", 4000), at: typeof c.created_at === "string" ? c.created_at : null, url: ghUrl(c.html_url, repository) })),
         ].sort((x, y) => String(x.at ?? "").localeCompare(String(y.at ?? "")));
         const k: Key = { id, kind: "pr", run: null, node: null, file: prFile(id), dir: join(prDir, `${id}-images`), stat: `pr:${id}`, open: () => load(k)?.pr?.state === "open" };
+        k.runs = prRuns(k);
         const prior = load(k), wasOpen = !!prior?.pr && prior.pr.state === "open" && !prior.pr.merged, host = hostInto(k, prior ?? { subject: { url: canonical } } as any); if (prior && prior.subject?.repository?.toLowerCase() !== repository.toLowerCase()) throw refuse("Another pull request's room has this id", "conflict");
         const wt = cacheDir(repository); let fetched: { head: string; base: string } | null = null, failed: string | null = null;
         try { fetched = await a!.fetchPull(n, pull.base.ref, wt, { signal: ac.signal, timeoutMs: PR_FETCH_MS, maxBytes: PR_CACHE_BYTES() }); }
@@ -720,8 +726,10 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   const finish = (api: any, k: Key, reason: string) => { try { let room = load(k); if (!room) { if (existsSync(k.file) || (!explainer.pages(k.id).length && !explainer.running(k.id))) return; room = fresh(k, subjectOf(k)); }
     if (room.finished) return; room.finished = { at: new Date().toISOString(), reason }; save(k, room); autoSave(api, k); } catch {} };
   // a page being made: the save waits for it to end (Studio saves what is there once nothing runs), never half a version
-  const autoSave = (api: any, k: Key) => { try { const room = load(k); if (!room?.finished || room.finished.tried || explainer.running(k.id) || !explainer.pages(k.id).length) return;
-    room.finished.tried = true; save(k, room);
+  // a page made after the room finished (a merged pull request still takes them) is saved too, as the Library's next version
+  const autoSave = (api: any, k: Key) => { try { const room = load(k), n = explainer.pages(k.id).length; if (!room?.finished || explainer.running(k.id) || !n) return;
+    if (room.finished.tried && (room.finished.pages ?? 0) >= n) return;
+    room.finished.tried = true; room.finished.pages = n; save(k, room);
     void queueSave(k.id, () => snapshot(api, k, room.finished!.reason, true)).catch((e: any) => { const r2 = load(k); if (r2?.finished) { r2.finished.error = String(e?.message ?? e).slice(0, 300); save(k, r2); } }); } catch {} };
   /** a room's old whiteboard, as counts (the page offers its record as a file): never its text */
   /** a room's old whiteboard, as counts and what it cost (its turns and its translations, as their records kept): never its text */
@@ -799,12 +807,12 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
       if (opened) { if (!stats()[k.stat]?.openedAt) stat(k, { openedAt: new Date().toISOString() }); markRead(k);
         // re-entering a pull request's room reads it again on GitHub (in the background, at most once a minute)
         const pr = k.kind === "pr" ? load(k) : null; if (pr?.subject?.url && Date.now() - Date.parse(pr.pr?.attemptedAt ?? pr.pr?.checkedAt ?? "0") > PR_RECHECK_MS) void readPr(pr.subject.url).catch(() => {}); }
-      const r = load(k), run = k.run ? engine.get(k.run) : null, open = k.open() && !!s, sub = r?.subject ?? (s ? subjectRecord(k, s, r) : { kind: k.kind, room: k.id });
+      const r = load(k), run = k.run ? engine.get(k.run) : null, open = k.open() && !!s, runs = takesRuns(k) && !!s, sub = r?.subject ?? (s ? subjectRecord(k, s, r) : { kind: k.kind, room: k.id });
       const title = k.kind === "branch" ? { en: `Branch ${run?.ctx.branch ?? k.id}`, "zh-TW": `分支 ${run?.ctx.branch ?? k.id}` } : k.kind === "dir" ? dirTitle(r) : k.kind === "doc" ? docTitle(r) : { en: `Pull request #${sub.number}: ${r?.pr?.title ?? ""}`, "zh-TW": `Pull request #${sub.number}：${r?.pr?.title ?? ""}` };
-      return { ...tutorView(k, s, r, open), card: { id: k.id, run: k.run, node: k.node, title, status: open ? "open" : "closed" }, subject: sub, task: run ? { id: run.id, title: run.title ?? run.id } : null,
+      return { ...tutorView(k, s, r, runs), card: { id: k.id, run: k.run, node: k.node, title, status: open ? "open" : "closed" }, subject: sub, task: run ? { id: run.id, title: run.title ?? run.id } : null,
         pr: k.kind === "pr" ? { id: String(sub.number ?? ""), url: sub.url ?? null } : run?.ctx.pr?.adapter === "github" ? { id: run.ctx.pr.id ?? null, url: run.ctx.pr.url ?? null } : null, prState: prState(r), stale: r?.pr?.stale ?? null, checking: refreshing.has(k.id),
         head: s?.head ?? r?.head ?? null, base: s?.base ?? r?.base ?? null, reviewed: k.kind === "branch" && s ? reviewed(s.run, s.head) : null, local: !!run?.ctx.taintedReady, moved: k.kind === "doc" ? null : movedOf(s, r), seen: r?.seen ?? null, heads: r?.heads ?? [],
-        open, closed: open ? null : closedText(k, r), running: explainer.running(k.id) ? -1 : null, offer: open ? offerOf(k) : null,
+        open, runs, closed: open ? null : closedText(k, r), running: explainer.running(k.id) ? -1 : null, offer: runs ? offerOf(k) : null,
         notes: [...(r?.pr?.notes ?? [])].reverse().slice(0, 200).map((x) => ({ ...x, bot: isBot(x) })),
         diffstat: k.kind === "dir" || k.kind === "doc" ? null : diffstatOf(s, r), summary: null, archived: !!r?.archived, oldBoard: oldBoard(r), library: libraryView(r),
         // a directory room: the directory, pinned at its commit (no pull request, diff, check for new commits or moved head)
@@ -857,7 +865,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
     /** this room's tutor, picked by the captain: any model of a provider Studio runs; null goes back to Studio's default. Its
      *  independence from the author is shown, never enforced. */
     setTutor(id: string, pick: unknown, by: string) { const k = keyOf(id); let s: S | null = null; try { s = subjectOf(k); } catch {}
-      if (!k.open()) throw refuse("This room takes no run now: its tutor stays as it was / 這間審查室現在不能執行：導師維持原樣", "closed");
+      if (!takesRuns(k)) throw refuse("This room takes no run now: its tutor stays as it was / 這間審查室現在不能執行：導師維持原樣", "closed");
       let room = load(k); if (!room) { if (!s) throw refuse("No such review room", "not_found"); room = fresh(k, s); }
       if (pick === null) delete room.tutor; else { const p = pickable(pick); room.tutor = { ...p, by: String(by ?? "captain").slice(0, 80), at: new Date().toISOString() }; }
       save(k, room); notify(k); return this.view(id); },
