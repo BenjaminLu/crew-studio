@@ -698,7 +698,7 @@ export function createPrWatch(d: PrWatchDeps) {
       const names = Env.tagNames(tag); return l.find((t) => names.includes(t.name))?.sha ?? null; };
     const missedContains = (repo: string, head: string, deployed: string) => { const k = `${repo}|${head}|${deployed}`.toLowerCase(); if (compareCache.has(k)) return contains(repo, head, deployed);
       return once(mCompare, k, async () => { if (!SHA.test(head) || !SHA.test(deployed)) return null; if (head.toLowerCase().startsWith(deployed.toLowerCase()) || deployed.toLowerCase().startsWith(head.toLowerCase())) return true;
-        try { const c = await mget(`${repoPath(repo)}/compare/${head}...${deployed}`); return c?.status === "ahead" || c?.status === "identical"; } catch (e) { if (hard(e) || e instanceof OverMissed) throw e; return null; } }); };
+        try { const c = await mget(comparePath(repo, head, deployed)); return c?.status === "ahead" || c?.status === "identical"; } catch (e) { if (hard(e) || e instanceof OverMissed) throw e; return null; } }); };
     const hard = (e: unknown) => e instanceof RateLimited || e instanceof OverBudget || (e as any)?.name === "AbortError";
     const treeCache = new Map<string, Promise<Set<string> | "big" | null>>(), srcCache = new Map<string, Promise<string | null>>(), commitList = new Map<string, Promise<string[] | null>>();
     const treeOf = (repo: string, sha: string) => once(treeCache, `${repo}|${sha}`.toLowerCase(), async (): Promise<Set<string> | "big" | null> => {

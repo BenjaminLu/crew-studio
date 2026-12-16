@@ -377,7 +377,8 @@ Code: `src/pr-watch-missed.ts` (the deterministic part and the judge), the refre
   writer (production) …`), its address the changed declaration it reaches, pinned to the merge commit.
 - **Reads**: at most 200 a refresh for all of it, its own budget beside the refresh's (`READ_BUDGET`), never spent from
   it, so this check never fails a refresh; past it a service reads "not analysed this refresh" (the deploy path's tag
-  list and compare reads are its own too, when the refresh has not made them). A file GitHub does not return (5xx,
+  list and compare reads are its own too, when the refresh has not made them; a compare reads its status page, as
+  the merged rows' does). A file GitHub does not return (5xx,
   network) is "not analysed this refresh" and that analysis is not kept, so the next refresh reads it again; a file over
   the 1 MB Studio reads is skipped like a missing one (a fixed answer, kept). The analysis
   of an entry at a merge commit, each config commit's lines and each verdict are kept in `<data>/pr-watch/missed.json`
