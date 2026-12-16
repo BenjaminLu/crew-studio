@@ -2,7 +2,8 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // A Mission from a document (docs/superpowers/specs/2026-12-16-mission-from-document-design.md): the drafting rules on
 // fixed samples, the source parsing, and the routes with an injected GitHub fetch and textutil runner (no network, no
 // real textutil).                                                                         bun tests/mission-intake.ts
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { draftFromText, htmlToText, mimeHtml, parseSource, IntakeError } from "../src/mission-intake";
@@ -183,7 +184,9 @@ writeFileSync(join(docs, "Ledger plan; rm -rf ~.docx"), "PK fake");
 runs = [];
 a = await read({ kind: "file", path: join(docs, "Ledger plan; rm -rf ~.docx") });
 ok(a.status === 200 && a.j.title === "Ledger plan" && a.j.goal === "Keep both ledgers for a week.", "a .docx through textutil", J(a.j));
-ok(runs.length === 1 && runs[0].cmd === "textutil" && J(runs[0].args) === J(["-convert", "txt", "-stdout", join(docs, "Ledger plan; rm -rf ~.docx")]), "textutil -convert txt -stdout <path>, the path one argument", J(runs));
+ok(runs.length === 1 && runs[0].cmd === "textutil" && J(runs[0].args.slice(0, 5)) === J(["-noload", "-nostore", "-convert", "txt", "-stdout"]) && runs[0].args.length === 6,
+  "textutil -noload -nostore -convert txt -stdout <path>: it loads nothing a document points at, the path one argument", J(runs));
+ok(String(runs[0]?.args[5] ?? "").endsWith(".docx") && runs[0]?.args.length === 6 && runs[0].args[5] !== join(docs, "Ledger plan; rm -rf ~.docx"), "textutil reads Studio's own copy of the bytes it checked, never the captain's path again", runs[0].args[5]);
 runAnswer = { code: 1, stdout: "", stderr: "textutil: error reading" };
 a = await read({ kind: "file", path: join(docs, "Ledger plan; rm -rf ~.docx") }); ok(a.status === 400 && a.j.code === "unreadable" && !/error reading/.test(J(a.j)), "textutil failing: 400, its output not passed on", J(a.j));
 writeFileSync(join(docs, "export.doc"), "MIME-Version: 1.0\r\nContent-Type: text/html\r\n\r\n<html><body><h1>Wiki export</h1><p>From the wiki.</p></body></html>");
@@ -239,4 +242,43 @@ for (const [body, what] of [
 ok(await missions() === 1, "and a refused create creates nothing");
 ok((await call("POST", "/api/missions", { title: "Next" })).j.id === "M-02", "no id was used up by a refused create (the next is M-02)");
 ok((await call("POST", "/api/missions", { title: "Plain", goal: "g", done: ["a"] })).status === 201, "the old body still creates");
+// ---------- hostile input: drafting stays fast, a file read never blocks ----------
+// each timing runs in its own process, so a slow regular expression fails here instead of hanging the suite
+const timed = (expr: string) => {
+  const code = `import { draftFromText } from ${J(join(import.meta.dir, "../src/mission-intake.ts"))}; const text = ${expr}; const t = performance.now(); draftFromText({ text, source: { kind: "text" } }); console.log(performance.now() - t);`;
+  const r = spawnSync("bun", ["-e", code], { encoding: "utf8", timeout: 15_000 });
+  // a run killed at the timeout prints nothing: Infinity, never 0
+  const last = (r.stdout ?? "").trim().split("\n").pop() ?? "", ms = /^\d+(\.\d+)?$/.test(last) ? Number(last) : Infinity; return ms;
+};
+for (const [expr, what] of [
+  [`"# a" + " ".repeat(65000) + "x"`, "a 65k heading line of spaces"],
+  [`"[".repeat(65000)`, "a 65k line of ["],
+  [`"![".repeat(32000)`, "a 65k line of !["],
+  [`"[a](" + "b".repeat(65000)`, "a link that never closes"],
+  [`"https://example.com/" + ".".repeat(65000) + "x"`, "a 65k link with a punctuation run"],
+  [`"see https://example.com/a" + ")".repeat(65000) + " end"`, "a link followed by 65k brackets"],
+  [`"**".repeat(32000) + "x"`, "a 65k line of **"],
+  [`"Acceptance criteria" + ".".repeat(65000) + "x"`, "a 65k section-name line of dots"],
+  [`"- ".repeat(32000) + "x"`, "a 65k line of - -"],
+  [`("# a" + " ".repeat(2000) + "x\\n").repeat(500)`, "500 heading lines of 2k spaces"],
+] as [string, string][]) { const ms = timed(expr); ok(ms < 200, `${what} drafts in under 200 ms`, `${ms} ms`); }
+for (const [html, what] of [['<a href="https://example.com/x">', "links"], ["<script>", "scripts"], ["<!--", "comments"], ["<li class='", "list items"], ["<input ", "inputs"], ["<a ", "anchors"], ["<", "brackets"]] as [string, string][]) {
+  const t = performance.now(); htmlToText(html.repeat(65000)); const ms = performance.now() - t; ok(ms < 200, `HTML with 65k unclosed ${what} converts in under 200 ms`, `${ms} ms`); }
+{ const t = performance.now(); draftFromText({ text: "<!--".repeat(65000), source: { kind: "text" } }); const ms = performance.now() - t; ok(ms < 200, "a 65k run of unclosed comments drafts in under 200 ms", `${ms} ms`); }
+ok(/^Site$/m.test(htmlToText("<head><title>x</title></head><header>Site</header><p>Body</p>")) && /Body/.test(htmlToText("<header>Site</header><p>Body</p>")), "<header> is not <head>: its text stays");
+
+// a FIFO answers at once (a read would wait for a writer forever); a symlink is read only when its target's type is allowed
+{ const fifo = join(docs, "pipe.md"); spawnSync("mkfifo", [fifo]);
+  const t = performance.now(), race = await Promise.race([read({ kind: "file", path: fifo }), new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
+  ok(race !== null && race.status === 400 && race.j.code === "notAFile" && performance.now() - t < 1000, "a FIFO named .md: 400 notAFile at once", J(race)); }
+symlinkSync("/etc/hosts", join(docs, "hosts.md"));
+a = await read({ kind: "file", path: join(docs, "hosts.md") });
+ok(a.status === 400 && a.j.code === "unsupportedType" && !/localhost/.test(J(a.j)), "a symlink x.md to /etc/hosts is refused: its target's type is not one Studio reads", J(a.j));
+writeFileSync(join(docs, "real-notes.md"), "# Linked notes\n");
+symlinkSync(join(docs, "real-notes.md"), join(docs, "alias.md"));
+a = await read({ kind: "file", path: join(docs, "alias.md") }); ok(a.status === 200 && a.j.title === "Linked notes", "a symlink to a Markdown file reads its target", J(a.j));
+symlinkSync(join(docs, "real-notes.md"), join(docs, "alias.txt.docx"));
+runs = [];
+a = await read({ kind: "file", path: join(docs, "alias.txt.docx") }); ok(a.status === 200 && runs.length === 0 && a.j.title === "Linked notes", "a symlink is read by its target's type (a .docx name over a .md file is read as Markdown)", J(a.j));
+ok(readFileSync(join(docs, "real-notes.md"), "utf8") === "# Linked notes\n", "reading changes nothing");
 end();

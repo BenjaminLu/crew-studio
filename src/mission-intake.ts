@@ -6,9 +6,9 @@
 //   readSource    the text of a source: GitHub through an injected fetch and Studio's token, a file (Markdown, text, HTML,
 //                 or .docx/.doc/.rtf/.odt through macOS textutil, an argument vector run by an injected runner), at most 2 MB
 //   draftFromText the pure drafting rules (spec §4); htmlToText keeps headings, list items, checkboxes and links
-import { readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, extname } from "node:path";
+import { closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, extname, join } from "node:path";
 import { spawnRun, type PickRun } from "./folder-picker";
 import { githubHeaders } from "./github";
 
@@ -106,31 +106,51 @@ async function readGithub(p: { owner: string; repo: string; number: number }, d:
   return { title: j.title as string, body, url: typeof j.html_url === "string" && /^https:\/\/github\.com\//.test(j.html_url) ? j.html_url as string : `https://github.com/${p.owner}/${p.repo}/issues/${p.number}`, pr: !!j.pull_request };
 }
 
+/** At most MAX_BYTES + 1 bytes of a regular file, from one descriptor: opened without blocking (a FIFO answers at once)
+ *  and without following a link at the last step, checked with fstat on that same descriptor, so nothing can be swapped
+ *  in between the check and the read. A symlink is followed only by realpath, and its target's extension decides. */
+function readBytes(full: string): { bytes: Buffer; ext: string } {
+  let real: string; try { real = realpathSync(full); } catch { throw new IntakeError(404, "notFound", "There is no file at that path.", "這個路徑沒有檔案。"); }
+  let fd: number;
+  try { fd = openSync(real, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW); }
+  catch (e: any) { throw e?.code === "ENOENT" ? new IntakeError(404, "notFound", "There is no file at that path.", "這個路徑沒有檔案。") : new IntakeError(400, "unreadable", "Studio could not read that file.", "Studio 讀不了這個檔案。"); }
+  try {
+    const st = fstatSync(fd);
+    if (st.isDirectory()) throw new IntakeError(400, "folder", "That is a folder. Choose one file.", "這是資料夾，請選一個檔案。");
+    if (!st.isFile()) throw new IntakeError(400, "notAFile", "That is not a regular file.", "這不是一般檔案。");
+    if (st.size > MAX_BYTES) throw tooBig();
+    const ext = extname(real).toLowerCase();
+    if (![...PLAIN, ...HTML, ...TEXTUTIL].includes(ext)) throw unsupportedType(ext);
+    const buf = Buffer.alloc(MAX_BYTES + 1); let n = 0;
+    for (;;) { let r = 0; try { r = readSync(fd, buf, n, buf.length - n, null); } catch { throw new IntakeError(400, "unreadable", "Studio could not read that file.", "Studio 讀不了這個檔案。"); } if (r <= 0) break; n += r; if (n >= buf.length) break; }
+    if (n > MAX_BYTES) throw tooBig();
+    return { bytes: buf.subarray(0, n), ext };
+  } finally { closeSync(fd); }
+}
+const unsupportedType = (ext: string) => ext === ".pdf"
+  ? new IntakeError(400, "unsupportedType", "Studio does not read PDF. Copy its text and paste it.", "Studio 不讀 PDF。請複製文字貼上。")
+  : new IntakeError(400, "unsupportedType", "Studio reads .md, .txt, .html, .docx, .doc, .rtf and .odt files. For anything else, paste the text.", "Studio 讀得了 .md、.txt、.html、.docx、.doc、.rtf、.odt 檔，其他格式請貼上文字。");
+
 async function readFile(path: string, d: ReadDeps): Promise<string> {
   const full = path.startsWith("~/") ? (d.home ?? homedir()) + path.slice(1) : path;
-  let st; try { st = statSync(full); } catch { throw new IntakeError(404, "notFound", "There is no file at that path.", "這個路徑沒有檔案。"); }
-  if (st.isDirectory()) throw new IntakeError(400, "folder", "That is a folder. Choose one file.", "這是資料夾，請選一個檔案。");
-  if (!st.isFile()) throw new IntakeError(400, "notAFile", "That is not a regular file.", "這不是一般檔案。");
-  if (st.size > MAX_BYTES) throw tooBig();
-  const ext = extname(full).toLowerCase();
-  const raw = () => { try { return readFileSync(full, "utf8"); } catch { throw new IntakeError(400, "unreadable", "Studio could not read that file.", "Studio 讀不了這個檔案。"); } };
+  const { bytes, ext } = readBytes(full), raw = () => bytes.toString("utf8");
   if (PLAIN.includes(ext)) return raw();
   if (HTML.includes(ext)) return htmlToText(raw());
-  if (TEXTUTIL.includes(ext)) {
-    // a Confluence "Export to Word" .doc is really HTML (MIME): textutil fails or reads it as noise, the HTML reading does not
-    const htmlish = () => { if (ext !== ".doc") return null; const t = raw(); return /<html[\s>]/i.test(t) ? htmlToText(mimeHtml(t)) : null; };
-    if ((d.platform ?? process.platform) !== "darwin") {
-      const h = htmlish(); if (h !== null) return h;
-      throw new IntakeError(501, "unsupported", `Reading ${ext} files works on macOS only. Copy the text and paste it.`, `只有 macOS 能讀 ${ext} 檔。請複製文字貼上。`);
-    }
-    const h = htmlish(); if (h !== null) return h;
-    const r = await (d.run ?? spawnRun)("textutil", ["-convert", "txt", "-stdout", full], { timeoutMs: 30_000, signal: d.signal, maxOut: MAX_BYTES + 1 });
+  // .docx .doc .rtf .odt
+  // a Confluence "Export to Word" .doc is really HTML (MIME): textutil "succeeds" on it and answers the MIME source
+  const htmlish = () => { if (ext !== ".doc") return null; const t = raw(); return /<html[\s>]/i.test(t) ? htmlToText(mimeHtml(t)) : null; };
+  const h = htmlish(); if (h !== null) return h;
+  if ((d.platform ?? process.platform) !== "darwin") throw new IntakeError(501, "unsupported", `Reading ${ext} files works on macOS only. Copy the text and paste it.`, `只有 macOS 能讀 ${ext} 檔。請複製文字貼上。`);
+  // textutil reads Studio's own copy of the bytes checked above; -noload -nostore: it fetches nothing the document
+  // points at (an <img> or <link> in an HTML file named .docx) and keeps nothing
+  const dir = mkdtempSync(join(tmpdir(), "crew-textutil-")), copy = join(dir, `document${ext}`);
+  try {
+    writeFileSync(copy, bytes, { mode: 0o600 });
+    const r = await (d.run ?? spawnRun)("textutil", ["-noload", "-nostore", "-convert", "txt", "-stdout", copy], { timeoutMs: 30_000, signal: d.signal, maxOut: MAX_BYTES + 1 });
     if (r.code !== 0 || r.timedOut) throw new IntakeError(400, "unreadable", "textutil could not read that file. Copy the text and paste it.", "textutil 讀不了這個檔案。請複製文字貼上。");
     if (r.stdout.length > MAX_BYTES) throw tooBig();
     return r.stdout;
-  }
-  if (ext === ".pdf") throw new IntakeError(400, "unsupportedType", "Studio does not read PDF. Copy its text and paste it.", "Studio 不讀 PDF。請複製文字貼上。");
-  throw new IntakeError(400, "unsupportedType", "Studio reads .md, .txt, .html, .docx, .doc, .rtf and .odt files. For anything else, paste the text.", "Studio 讀得了 .md、.txt、.html、.docx、.doc、.rtf、.odt 檔，其他格式請貼上文字。");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
 /** the HTML of a MIME (quoted-printable) document, as Confluence's Word export writes it; plain HTML unchanged */
@@ -150,26 +170,50 @@ const decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: 
   if (e[0] === "#") { const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); try { return String.fromCodePoint(n); } catch { return m; } }
   return ENT[e.toLowerCase()] ?? m;
 });
+/** `s` without each `open`…`close` span (case-insensitive); an unclosed one is kept. Found with indexOf, so a run of
+ *  unclosed openers costs one scan, not one per opener. `tag`: the opener is a tag name, so "<head" is not "<header". */
+export function dropSpans(s: string, open: string, close: string, tag = false): string {
+  const low = s.toLowerCase(), o = open.toLowerCase(), c = close.toLowerCase(), out: string[] = []; let i = 0, from = 0;
+  for (;;) {
+    const a = low.indexOf(o, from); if (a < 0) break;
+    if (tag && /[a-z0-9-]/.test(low[a + o.length] ?? "")) { from = a + o.length; continue; }
+    const b = low.indexOf(c, a + o.length); if (b < 0) break;
+    out.push(s.slice(i, a), " "); i = from = b + c.length;
+  }
+  out.push(s.slice(i)); return out.join("");
+}
+const BLOCK = new Set(["p", "div", "ul", "ol", "table", "thead", "tbody", "section", "article", "blockquote", "pre", "header", "footer", "main", "body", "html", "dl", "dd", "dt", "figure", "hr"]);
 /** HTML as Markdown-ish text: headings become "#", list items "- ", checkboxes (an <input type=checkbox>, or a Confluence
- *  task list item) "[ ]"/"[x]", http(s) links "[text](url)"; scripts, styles and the head are dropped, the rest is text. */
+ *  task list item) "[ ]"/"[x]", http(s) links "[text](url)"; scripts, styles and the head are dropped, the rest is text.
+ *  One pass over the tags with indexOf: no regular expression runs across the document, so no input makes it slow. */
 export function htmlToText(html: string): string {
-  let s = String(html ?? "")
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|head|title|noscript)\b[\s\S]*?<\/\1\s*>/gi, " ")
-    .replace(/\s+/g, " ");
-  s = s.replace(/<input\b([^>]*)>/gi, (m, a: string) => (/type\s*=\s*["']?checkbox/i.test(a) ? (/\bchecked\b/i.test(a) ? "[x] " : "[ ] ") : " "))
-    .replace(/<li\b([^>]*)>/gi, (m, a: string) => (/data-inline-task-id/i.test(a) ? (/class\s*=\s*["'][^"']*\bchecked\b/i.test(a) ? "\n- [x] " : "\n- [ ] ") : "\n- "))
-    .replace(/<h([1-6])\b[^>]*>/gi, (m, n: string) => `\n\n${"#".repeat(Number(n))} `)
-    .replace(/<\/h[1-6]\s*>/gi, "\n\n")
-    .replace(/<a\b[^>]*?\bhref\s*=\s*["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a\s*>/gi, (m, href: string, inner: string) => {
-      const t = decode(inner.replace(/<[^>]+>/g, "")).trim(), u = decode(href); return t && t !== u ? `[${t.replace(/[[\]]/g, "")}](${u})` : ` ${u} `; })
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/?(p|div|ul|ol|table|thead|tbody|section|article|blockquote|pre|header|footer|main|body|html|dl|dd|dt|figure)\b[^>]*>/gi, "\n\n")
-    .replace(/<\/?tr\b[^>]*>/gi, "\n").replace(/<\/t[dh]\s*>/gi, "  ").replace(/<hr\b[^>]*>/gi, "\n\n")
-    .replace(/<\/li\s*>/gi, "\n")
-    .replace(/<[^>]+>/g, "");
-  s = decode(s);
-  return s.split("\n").map((l) => l.replace(/[ \t ]+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  let s = dropSpans(String(html ?? ""), "<!--", "-->");
+  for (const t of ["script", "style", "head", "title", "noscript"]) s = dropSpans(s, `<${t}`, `</${t}>`, true);
+  s = s.replace(/\s+/g, " ");
+  const out: string[] = []; let i = 0, link: { href: string; at: number } | null = null;
+  const closeLink = () => { if (!link) return; const t = decode(out.splice(link.at).join("")).trim(), u = decode(link.href);
+    out.push(t && t !== u ? `[${t.replace(/[[\]]/g, "")}](${u})` : ` ${u} `); link = null; };
+  for (;;) {
+    const lt = s.indexOf("<", i); if (lt < 0) { out.push(s.slice(i)); break; }
+    const gt = s.indexOf(">", lt); if (gt < 0) { out.push(s.slice(i)); break; }
+    out.push(s.slice(i, lt)); i = gt + 1;
+    // only the start of a tag is read: its name and at most 4,000 characters of attributes
+    const tag = s.slice(lt + 1, Math.min(gt, lt + 4001)), m = /^(\/?)([a-zA-Z][a-zA-Z0-9]{0,15})/.exec(tag);
+    if (!m) { out.push(s.slice(lt, gt + 1)); continue; }
+    const end = m[1] === "/", name = m[2].toLowerCase(), attrs = tag.slice(m[0].length);
+    if (name === "a") { if (end) closeLink(); else { closeLink(); const h = /\bhref\s{0,5}=\s{0,5}["'](https?:\/\/[^"']{1,2100})["']/i.exec(attrs); if (h) link = { href: h[1], at: out.length }; } continue; }
+    if (name === "input") { if (/type\s{0,5}=\s{0,5}["']?checkbox/i.test(attrs)) out.push(/\bchecked\b/i.test(attrs) ? "[x] " : "[ ] "); else out.push(" "); continue; }
+    if (name === "li") { out.push(end ? "\n" : /data-inline-task-id/i.test(attrs) ? (/class\s{0,5}=\s{0,5}["'][^"']{0,500}\bchecked\b/i.test(attrs) ? "\n- [x] " : "\n- [ ] ") : "\n- "); continue; }
+    const hn = /^h([1-6])$/.exec(name);
+    if (hn) { out.push(end ? "\n\n" : `\n\n${"#".repeat(Number(hn[1]))} `); continue; }
+    if (name === "br") out.push("\n");
+    else if (BLOCK.has(name)) out.push("\n\n");
+    else if (name === "tr") out.push("\n");
+    else if (end && (name === "td" || name === "th")) out.push("  ");
+  }
+  closeLink();
+  s = decode(out.join(""));
+  return s.split("\n").map((l) => l.replace(/[ \t\u00a0]+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 // ---------- drafting ----------
@@ -178,26 +222,37 @@ const LOOSE = 7;
 type Line = { kind: "h" | "check" | "item" | "text" | "gap"; text: string; level?: number; checked?: boolean };
 const GOAL_HEADS = ["goal", "goals", "summary", "overview", "why", "background", "目标", "目標", "背景", "摘要", "概述", "为什么", "為什麼"];
 const DONE_HEADS = ["acceptance criteria", "definition of done", "done when", "success criteria", "验收条件", "驗收條件", "完成条件", "完成條件", "成功标准", "成功標準", "dod"];
-const norm = (s: string) => plain(s).toLowerCase().replace(/[:：。.!?！？]+$/, "").trim();
+const norm = (s: string) => trimSet(plain(s).toLowerCase(), ":：。.!?！？").trim();
 /** a heading names one of the keys: exactly, or the key then a space or a bracket ("Acceptance criteria (v1)") */
 const named = (heading: string, keys: string[]) => { const h = norm(heading); return keys.some((k) => h === k || (h.startsWith(k) && /^[\s(（\-—–:：]/.test(h.slice(k.length)))); };
 /** Markdown inline marks dropped: links keep their text, emphasis and code their content */
-export const plain = (s: string) => s.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\[([^\]]*)\]\((?:[^)]*)\)/g, "$1").replace(/(\*\*|__)(.+?)\1/g, "$2").replace(/`([^`]*)`/g, "$1").replace(/\s+/g, " ").trim();
+// every quantifier is bounded, so an unclosed "[" or "**" costs at most a few hundred steps, never the rest of the line
+export const plain = (s: string) => s.replace(/!\[[^\]\n]{0,500}\]\([^)\s]{0,2000}\)/g, "").replace(/\[([^\]\n]{0,500})\]\([^)\s]{0,2000}\)/g, "$1")
+  .replace(/(\*\*|__)([^\n]{1,500}?)\1/g, "$2").replace(/`([^`\n]{0,500})`/g, "$1").replace(/\s+/g, " ").trim();
+/** a string without the trailing characters in `set`, by a loop: a regular expression ending in "+$" is quadratic on a
+ *  long run of them that does not end the string */
+const trimSet = (s: string, set: string) => { let e = s.length; while (e > 0 && set.includes(s[e - 1])) e--; return s.slice(0, e); };
+/** lines longer than this are text only: no heading, list or link is looked for in them */
+const LONG_LINE = 8192;
 
 function lines(text: string): Line[] {
-  const src = String(text ?? "").replace(/\r\n?/g, "\n").replace(/<!--[\s\S]*?-->/g, "").replace(/^---\n[\s\S]*?\n---\n/, "");
+  const src = dropSpans(String(text ?? "").replace(/\r\n?/g, "\n"), "<!--", "-->").replace(/^---\n[\s\S]*?\n---\n/, "");
   const out: Line[] = []; let fence = false;
   for (const l of src.split("\n")) {
     if (/^\s*(```|~~~)/.test(l)) { fence = !fence; out.push({ kind: "gap", text: "" }); continue; }
     if (fence || !l.trim() || /^\s*([-*_])(\s*\1){2,}\s*$/.test(l) || /^\s*\|/.test(l)) { out.push({ kind: "gap", text: "" }); continue; }
     let m: RegExpExecArray | null;
-    if ((m = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(l))) { out.push({ kind: "h", level: m[1].length, text: m[2] }); continue; }
+    if (l.length > LONG_LINE) { out.push({ kind: "text", text: l }); continue; }
+    if ((m = /^ {0,3}(#{1,6})[ \t]+(.*)$/.exec(l))) {
+      // the closing #s and spaces are dropped by a loop: a lazy group before "\s*#*\s*$" is cubic on a run of spaces
+      let t = m[2].trimEnd(); const h = trimSet(t, "#"); if (h === "" || /\s$/.test(h)) t = h.trimEnd();
+      out.push({ kind: "h", level: m[1].length, text: t }); continue; }
     if ((m = /^\s*(?:[-*+•◦▪‣]|\d+[.)])\s+\[([ xX])\]\s+(.+)$/.exec(l))) { out.push({ kind: "check", text: m[2], checked: m[1] !== " " }); continue; }
     if ((m = /^\s*(?:[-*+•◦▪‣]|\d+[.)])\s+(.+)$/.exec(l))) { out.push({ kind: "item", text: m[1] }); continue; }
     // a line that is only a section name ("Acceptance criteria", "**Goal:**") is that section's heading: Word headings
     // come out of textutil as plain lines
-    const t = l.replace(/^\s*>\s?/, ""), n = norm(t);
-    if (n.length <= 40 && [...GOAL_HEADS, ...DONE_HEADS].includes(n)) { out.push({ kind: "h", level: LOOSE, text: t }); continue; }
+    const t = l.replace(/^\s*>\s?/, ""), n = t.length <= 200 ? norm(t) : "";
+    if (n.length <= 40 && n && [...GOAL_HEADS, ...DONE_HEADS].includes(n)) { out.push({ kind: "h", level: LOOSE, text: t }); continue; }
     out.push({ kind: "text", text: t });
   }
   return out;
@@ -215,7 +270,7 @@ function sentences(s: string, n: number) {
 }
 /** a paragraph that can be a goal: more than links, and not a lead-in to what follows ("Steps:", "如下：") */
 const prose = (p: string) => !/[:：]$/.test(p) && !!p.replace(/https?:\/\/\S+/g, "").replace(/[\s|:;,.\-–—]+/g, "");
-const trail = /[.,;:!?)\]}'"。，；：！？」』）】>]+$/;
+const TRAIL = ".,;:!?)]}'\"。，；：！？」』）】>";
 
 /** The draft Studio offers (spec §4): nothing that is not in the text; an empty field stays empty and a note says so. */
 export function draftFromText(a: { text: string; title?: string; source: DraftSource }): Draft {
@@ -263,15 +318,15 @@ export function draftFromText(a: { text: string; title?: string; source: DraftSo
   else if (src.kind === "url") materials.push({ kind: "link", ref: src.url, title: src.url.slice(0, MAT_TITLE_MAX) });
   const urls = new Set<string>(src.kind === "github" || src.kind === "url" ? [src.url] : []); let links = 0, moreLinks = 0;
   const link = (url: string, t: string) => {
-    url = url.replace(trail, ""); if (url.length > REF_MAX || urls.has(url)) return;
+    if (url.length > REF_MAX + 64) return; url = trimSet(url, TRAIL); if (url.length > REF_MAX || urls.has(url)) return;
     try { const u = new URL(url); if (u.protocol !== "http:" && u.protocol !== "https:") return; } catch { return; }
     urls.add(url); if (links >= MAX_LINKS) { moreLinks++; return; }
     links++; materials.push({ kind: "link", ref: url, title: (plain(t) || url).slice(0, MAT_TITLE_MAX) });
   };
   for (const l of L) {
-    if (l.kind === "gap") continue;
-    const rest = l.text.replace(/(!?)\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, (m, img: string, t: string, u: string) => { if (!img) link(u, t); return " "; });
-    for (const m of rest.matchAll(/https?:\/\/[^\s<>()[\]"'`]+/g)) link(m[0], m[0].replace(trail, ""));
+    if (l.kind === "gap" || l.text.length > LONG_LINE) continue;
+    const rest = l.text.replace(/(!?)\[([^\]\n]{0,500})\]\((https?:\/\/[^\s)]{1,2100})\)/g, (m, img: string, t: string, u: string) => { if (!img) link(u, t); return " "; });
+    for (const m of rest.matchAll(/https?:\/\/[^\s<>()[\]"'`]{1,2100}/g)) link(m[0], trimSet(m[0], TRAIL));
   }
 
   const prs = src.kind === "github" && src.pr ? [src.ref] : [];

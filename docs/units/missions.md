@@ -49,8 +49,12 @@ describes the work; reading and drafting change nothing, and the captain creates
     without them answer "GitHub not connected", so a test never reaches the network.
   - a file: `.md .markdown .txt` as they are; `.html .htm` through `htmlToText` (headings, list items, checkboxes, a
     Confluence task list's ticks and http(s) links kept; scripts, styles and the head dropped); `.docx .doc .rtf .odt`
-    through `textutil -convert txt -stdout <path>` (an argument vector through the folder picker's runner, no shell;
-    macOS only, else 501). A `.doc` that is really HTML (Confluence's Word export, MIME with quoted-printable) is read as
+    through `textutil -noload -nostore -convert txt -stdout <copy>` (an argument vector through the folder picker's
+    runner, no shell; macOS only, else 501). textutil reads Studio's own temporary copy of the bytes Studio checked, and
+    `-noload` keeps it from fetching what a document points at (an `<img>` or `<link>` in an HTML file named `.docx`).
+    A file is opened once, without blocking and without following a link at the last step, and checked with `fstat` on
+    that descriptor (a FIFO is refused at once, nothing can be swapped in between); a symlink is read only when its
+    target's extension is one Studio reads, and that extension decides how. A `.doc` that is really HTML (Confluence's Word export, MIME with quoted-printable) is read as
     HTML without textutil: textutil "succeeds" on it and answers the MIME source. A PDF or another type is refused with
     the reason. A folder is refused.
   - pasted text, read as Markdown; a link that is not GitHub is never fetched (Studio signs in nowhere).
@@ -63,7 +67,9 @@ describes the work; reading and drafting change nothing, and the captain creates
   once each, `[x]` ticked, 200 characters, at most 30. A plain line that is only one of these names (Word's headings
   after textutil, or `**Goal:**`) counts as that heading, and its section ends at the next paragraph. Materials are the
   source first (a PR is a `pr` material and is linked; an issue or link a `link`; a file a `file`; pasted text none),
-  then the text's http(s) links, once each, titled by their link text, at most 20. Fenced code is never read. Notes say
+  then the text's http(s) links, once each, titled by their link text, at most 20. Fenced code is never read. No regular expression runs unbounded over a line: headings drop their closing `#`s by a
+  loop, link and emphasis patterns are length-bounded, lines over 8 KB are text only, and `htmlToText` is one indexOf
+  pass over the tags, so no document can stall the server. Notes say
   what was not found (`noTitle`, `noGoal`, `noDone`), what was left out (`doneCapped`, `linksCapped`) and that a link
   was not read (`urlNotRead`), in English and 繁體中文. Nothing is invented: what the document lacks stays empty.
 
