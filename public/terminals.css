@@ -272,4 +272,4 @@ kbd.off{opacity:.4;text-decoration:line-through}
 .wt-takeover{white-space:nowrap;min-height:24px;padding:2px 8px;font-size:12px;gap:5px}
 .wt-sbrow .wt-sf{font-family:var(--f-mono)}
 .wt-sother{font-size:11px;color:var(--text-3);padding:6px 10px 2px 30px}
-@container (max-width:440px){.wt-rotag{display:none}.wt-takeover span{display:none}}
+@container (max-width:440px){.wt-tk-t{display:none}.wt-ph .wt-ps{display:none}}

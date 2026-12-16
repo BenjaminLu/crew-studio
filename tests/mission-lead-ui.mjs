@@ -213,6 +213,8 @@ try {
     const tag = `${width} ${theme}${ph ? " phone" : ""}`;
     ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll on the Mission page at ${tag}`);
     ok(!COST.test(await q.locator("[data-mission-page]").innerText()), `no cost words at ${tag}`, (await q.locator("[data-mission-page]").innerText()).match(COST)?.[0]);
+    if (width === 390 && !ph) { await q.locator('[data-dock-tab="S-R-7"]').click(); await q.waitForTimeout(300);
+      ok(await q.locator('[data-dock-pane="S-R-7"] .wt-rotag').isVisible() && await q.locator('[data-dock-pane="S-R-7"] [data-sb-takeover]').isVisible(), `at ${tag} the sandbox pane still says 沙盒 · 唯讀 and offers 接手`); }
     if (ph) ok(await q.locator("[data-mission-start-lead]").count() === 0 && await q.locator("[data-pr-hand]").count() === 0 && await q.locator("[data-sb-takeover]").count() === 0, "a phone gets no 開工, no 交給 workflow, no 接手");
     await shot(q, `mission-${width}-${theme}${ph ? "-phone" : ""}.png`);
     if (!ph) { await q.goto(`${base}/?window=studio#/terminals`); await q.waitForTimeout(900); await shot(q, `terminals-${width}-${theme}.png`); }
