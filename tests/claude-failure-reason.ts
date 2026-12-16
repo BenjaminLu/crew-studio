@@ -79,7 +79,11 @@ const CUT = { type: "result", subtype: "success", is_error: true, api_error_stat
   ok(back.some((e: any) => e.type === "toolEnd" && /No such tool available/.test(e.error ?? "")), "the CLI's refusal of it is kept as that call's error", JSON.stringify(back));
   for (let n = 2; n <= 5; n++) { const es = call(n); ok(!ended(es), `unknown tool call ${n} of 5 still goes on`, JSON.stringify(es)); answer(n); }
   const e = ended(call(6));
-  ok(e?.code === "cliError" && /mc_progress/.test(e.message) && seen.join() === "cliError", "the sixth stops the round, naming the tool", JSON.stringify({ e, seen })); }
+  ok(e?.code === "unknownTool" && /mc_progress/.test(e.message) && seen.length === 0, "the sixth in a row stops the round, naming the tool; readiness stays", JSON.stringify({ e, seen })); }
+{ const { p, seen } = fresh(); let n = 0, ends = 0;
+  const call = (name: string) => { ends += p.line({ type: "assistant", message: { model: MODEL, content: [{ type: "tool_use", id: `s${++n}`, name, input: {} }] } }).filter((e) => e.type === "turnEnd").length; };
+  for (let k = 0; k < 4; k++) { for (let i = 0; i < 3; i++) call("mcp__studio__mc_progress"); call("mcp__studio__read"); }
+  ok(ends === 0 && seen.length === 0, "slips spread over a long round, each corrected, never stop it", JSON.stringify({ ends, seen })); }
 { const { p, seen } = fresh(); const e = p.line({ type: "assistant", message: { model: MODEL, content: [{ type: "tool_use", id: "b", name: "Bash", input: {} }] } }).find((x) => x.type === "turnEnd") as any;
   ok(e?.code === "toolsNotLocked" && seen.join() === "toolsNotLocked", "a tool that is not Studio's still stops the round at its first call", JSON.stringify({ e, seen })); }
 { const saved = nativeClaude.invalidate; const calls: string[] = []; (nativeClaude as any).invalidate = (c: string) => { calls.push(c); };

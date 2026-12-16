@@ -87,7 +87,7 @@ function exitReason(code: number, stderr: string, resultSeen: boolean, secrets: 
 /** The stream parser (exported for its tests). */
 // secrets: the round's own values (its tool token) that a reason must never carry, beside what redactText knows
 export const claudeParser = (approved?: ApprovedClaudeConfig, tools: ToolSpec[] = [], secrets: string[] = []) => parser(approved, tools, secrets);
-/** Calls to a Studio tool the round does not have that one round may make before it is stopped. */
+/** Calls in a row to a Studio tool the round does not have, before the round is stopped. */
 const UNKNOWN_TOOL_CALLS = 5;
 function parser(approved?:ApprovedClaudeConfig,tools:ToolSpec[]=[],secrets:string[]=[]): LineParser {
   let sawDelta = false, text = "",init=false,failed=false,resultSeen=false,locked=false,unknown=0;
@@ -110,9 +110,12 @@ function parser(approved?:ApprovedClaudeConfig,tools:ToolSpec[]=[],secrets:strin
       if(approved&&m.type==='system'&&m.subtype==='init'){if(init||m.model!==approved.model)return refuse('modelMismatch',m);init=true;}
       if(approved&&(m.type==='assistant'&&(!init||m.message?.model!==approved.model)||m.type==='stream_event'&&m.event?.type==='message_start'&&(!init||m.event?.message?.model!==approved.model)))return refuse('modelMismatch',m);
       if(approved&&m.type==='result'&&(!init||!m.modelUsage||Object.keys(m.modelUsage).length!==1||!Object.hasOwn(m.modelUsage,approved.model)))return refuse('modelMismatch',m);
-      // a Studio tool this round was not given (a misspelt name): the CLI answers it "No such tool available" and runs nothing, and
-      // Studio's token refuses it too, so the model reads the error and goes on; a model that keeps doing it is stopped
-      if(approved&&m.type==='assistant')for(const c of m.message?.content??[])if(c.type==='tool_use'&&!tools.some(t=>c.name===`mcp__studio__${t.name}`)&&++unknown>UNKNOWN_TOOL_CALLS)return refuse('cliError',m,`assistant: ${unknown} calls to tools this round was not given, the last ${String(c.name)}`);
+      // a Studio tool this round was not given (a misspelt name): the CLI refuses the call and runs nothing, and Studio's token
+      // refuses it too, so the model reads the error and goes on. A model that does nothing else is stopped: its own slip, no
+      // refusal by the CLI or the login, so readiness stays. A call to a tool the round has starts the count again
+      if(approved&&m.type==='assistant')for(const c of m.message?.content??[])if(c.type==='tool_use'){
+        if(tools.some(t=>c.name===`mcp__studio__${t.name}`))unknown=0;
+        else if(++unknown>UNKNOWN_TOOL_CALLS){failed=true;const[en,zh]=[`The model called tools this round does not have ${unknown} times in a row, the last ${short(String(c.name)).slice(0,80)}; the round was stopped.`,`模型連續 ${unknown} 次呼叫這一輪沒有的工具，最後一次是 ${short(String(c.name)).slice(0,80)}；已停止這一輪。`];return[{type:'turnEnd',status:'error',code:'unknownTool',message:`${en} / ${zh}`}];}}
       const out: NEvent[] = [];
       if (m.type === "stream_event") {
         const ev = m.event;

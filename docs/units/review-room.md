@@ -389,7 +389,7 @@ Quality first: a skill's run is not one model round.
   stays) is no provider failure either: the next round is told its last call was lost and to write big files in parts
   (`out_write` with `append: true`); two such rounds in a row stop the run (`why: outputLimit`). A Claude round
   that calls a Studio tool it was not given (a misspelt name) goes on: the CLI answers that there is no such tool and runs
-  nothing, and readiness stays; the sixth such call in one round stops it. A Claude round runs with a
+  nothing. Six such calls in a row stop the round (`unknownTool`); readiness stays either way. A Claude round runs with a
   64000-token output cap (`CREW_CLAUDE_MAX_OUTPUT_TOKENS`, 4000 to 128000, handed to the CLI as `CLAUDE_CODE_MAX_OUTPUT_TOKENS`).
 - **Materials, read once, read-only**, into the run's workspace (`materials/`): the pull request's title and description,
   the diff base..head (3 MB at most), the diffstat, the commits with their messages, the head of every changed text file
