@@ -32,7 +32,7 @@
 .pw-proposed-pos{font-style:italic;color:var(--text-3)}
 .pw-pr,.pw-iss,.pw-next{display:grid;min-width:0}
 .pw-pr{position:relative}
-.pw-pr a,.pw-iss a{color:var(--accent-text);text-decoration:none;font-weight:500;overflow-wrap:anywhere}.pw-pr a:hover,.pw-iss a:hover{text-decoration:underline}
+.pw-pr a,.pw-iss a{color:var(--accent-text);text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:2px;font-weight:500;overflow-wrap:anywhere}.pw-pr a:hover,.pw-iss a:hover{text-decoration-color:currentColor}
 .pw-pr small,.pw-iss small,.pw-next small{font-size:12px;color:var(--text-3);overflow-wrap:anywhere}
 .pw-pid{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;min-width:0}
 .pw-unw{position:absolute;right:-6px;top:-4px;opacity:0}.pw-row:hover .pw-unw,.pw-unw:focus-visible{opacity:1}
@@ -103,7 +103,7 @@ button.badge.pw-depbtn{border-color:transparent;padding:1px 8px;display:inline-f
   .pw-add{flex-wrap:wrap}.pw-add input{flex-basis:100%}
 }
 .pw-toastlink{color:inherit;text-decoration:underline;font-weight:600}
-.pw-modal a{color:var(--accent-text);text-decoration:none}.pw-modal a:hover{text-decoration:underline}
+.pw-modal a{color:var(--accent-text);text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:2px}.pw-modal a:hover{text-decoration:underline}
 .pw-loaderr{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .pw-tabs .tb-tab[aria-pressed="true"]{border-color:var(--text);background:var(--surface);font-weight:600}
 .pw-envhint{grid-column:1/-1;margin:0}

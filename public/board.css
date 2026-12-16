@@ -1,7 +1,7 @@
 /* The Board (public/board.js): a task overview. The page carries its layout as a class from the main column's width:
    .tb-wide a table with the detail panel beside it, .tb-mid a compact list with the panel beside it, .tb-narrow cards
    with the panel opened under the selected card. Status colours: waiting for you amber, stuck red, running blue, done green. */
-.bd-page{--tb-you:var(--warn);--tb-stuck:var(--bad);--tb-run:var(--accent);--tb-done:var(--ok);--tb-all:var(--text-3);max-width:1400px;gap:14px}
+.bd-page{--tb-you:var(--warn);--tb-stuck:var(--bad);--tb-run:var(--run);--tb-done:var(--ok);--tb-all:var(--text-3);max-width:1400px;gap:14px}
 .bd-page .g-you,.bd-page .t-you{--tb-c:var(--tb-you)}.bd-page .g-stuck,.bd-page .t-stuck{--tb-c:var(--tb-stuck)}.bd-page .g-run,.bd-page .t-run{--tb-c:var(--tb-run)}.bd-page .g-done,.bd-page .t-done{--tb-c:var(--tb-done)}.bd-page .t-all{--tb-c:var(--tb-all)}
 .tb-dot{width:8px;height:8px;border-radius:4px;background:var(--tb-c);flex:none;display:inline-block}
 .tb-tabs{display:flex;gap:8px;flex-wrap:wrap}

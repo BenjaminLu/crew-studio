@@ -148,7 +148,7 @@ h2{font-size:15px;font-weight:600;margin:0}
 .run-t{font-weight:500;display:flex;gap:8px;align-items:center;min-width:0}
 .run-t span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .run-s{font-size:12px;color:var(--text-3);display:flex;gap:10px;flex-wrap:wrap;margin-top:2px}
-.run-s a{color:var(--accent-text);text-decoration:none}.run-s a:hover{text-decoration:underline}
+.run-s a{color:var(--accent-text);text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:2px}.run-s a:hover{text-decoration-color:currentColor}
 .pipe{display:flex;gap:3px;margin-bottom:6px}
 .pipe i{flex:1;height:6px;border-radius:2px;background:var(--surface-3)}
 .pipe i.done{background:var(--ok)}.pipe i.running{background:var(--run)}.pipe i.human{background:var(--human)}.pipe i.failed{background:var(--bad)}

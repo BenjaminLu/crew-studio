@@ -182,7 +182,7 @@ body:not(.chat-closed) .rt-cue { top: calc(120px + env(safe-area-inset-top, 0px)
 .rt-archived-toggle { display: inline-flex; min-height: 44px; padding: 0 10px 0 4px; border-radius: 8px; cursor: pointer; justify-self: start; }
 .rt-archived-toggle:hover { background: var(--surface-2); }
 .rt-archived-toggle input { width: 18px; height: 18px; }
-.rt-runview .phead p a { color: var(--accent-text); text-decoration: none; }  /* the project's link style (styles.css .run-s a) */
+.rt-runview .phead p a { color: var(--accent-text); text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:2px; }  /* the project's link style (styles.css .run-s a) */
 .rt-runview .phead p a:hover { text-decoration: underline; }
 .rt-danger { display: inline-flex; margin-left: 8px; padding-left: 12px; border-left: 1px solid var(--border); }
 .rt-confirm { display: grid; gap: 6px; font-size: 13px; color: var(--text-2); max-width: 420px; }

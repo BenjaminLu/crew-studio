@@ -9,7 +9,7 @@
 .pg-interview h2,.pg-interview>button{grid-column:1/-1}
 .pg-sample,.pg-proposal,.pg-promotion{padding:14px 0;border-top:1px solid var(--border);display:grid;gap:12px;min-width:0}
 .pg-sample>div,.pg-shadow-row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
-.pg-sample a,.pg-shadow-row a{color:var(--accent);text-decoration:none}
+.pg-sample a,.pg-shadow-row a{color:var(--accent);text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:2px}
 .pg-sample a:hover,.pg-shadow-row a:hover{text-decoration:underline}
 .pg-sample a:focus-visible,.pg-shadow-row a:focus-visible{outline:2px solid var(--brand);outline-offset:3px;border-radius:3px}
 .pg-table-scroll{overflow:auto;max-width:100%}
