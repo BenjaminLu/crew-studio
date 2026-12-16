@@ -79,7 +79,7 @@ import { createMissionRoutes } from "./mission-routes";
 import { artifactDocument } from "./mission-rooms";
 import { MissionStore, missionStart } from "./missions";
 import { createFolderPicker } from "./folder-picker";
-import { missionPort } from "./terminal-missions";
+import { missionPort, runInfoOf } from "./terminal-missions";
 import { createProjectOverview } from "./project-overview";
 import { createPrWatch, FOLLOW_WORKFLOW } from "./pr-watch";
 import { modelJudge } from "./pr-watch-missed";
@@ -689,7 +689,9 @@ const missionRoutes = createMissionRoutes({ dataDir: DATA, session: SESSION, pic
       ...(v.merged ?? []).map((r: any) => ({ id: r.id, open: false, merged: true, live: r.ship?.live === true || r.tab === "live", next: null, envs: r.envs ?? [], title: r.title, url: r.url, repo: r.repo, number: r.number, view: r }))]; } catch { return null; } } });
 // a terminal belongs to a Mission and runs in a folder that Mission knows (src/terminal-missions.ts): its folder materials and
 // the checkouts of its PRs' repositories; the launcher's Finder pick shares the one dialog slot
+// phase 2: the lead's brief (the Mission as its page reads it, nothing saved) and the Mission's workflow Tasks as sandbox panes
 terminals.o.missions = missionPort({ store: missionRoutes.store, home: homedir(), picker: folderPicker,
+  page: (id) => missionRoutes.read(id), run: (id) => runInfoOf(runtime.engine.get(id)),
   projects: () => new Projects(DATA).list().filter((p) => p.enabled !== false && typeof p.path === "string" && p.path).map((p) => ({ id: p.id, name: p.name || p.id, path: p.path as string, base: p.base, repo: p.github?.repository ?? null })) });
 /** The only reads that answer without Studio's session: the launch challenge (its proof needs the token anyway). */
 const PUBLIC_READS = new Set(["/api/instance", "/api/session"]);

@@ -20,7 +20,9 @@ export type Mission = { schema: 1; id: string; title: string; goal: string; stat
   prLive?: Record<string, string>;
   /** the highest material number given (m<N>): a removed material's id is never given again, so a room opened for it
    *  (a note's room goes by its id) never passes to a later material. Absent in older files: their ids are read instead */
-  materialSeq?: number };
+  materialSeq?: number;
+  /** a Task handed a pull request of this Mission ("Hand to a workflow" on a PR's row): Task id → owner/repo#N */
+  taskPr?: Record<string, string> };
 
 const STATUSES: MissionStatus[] = ["active", "paused", "done"];
 const ID = /^[A-Za-z0-9_-]+$/;
@@ -34,6 +36,8 @@ function clean(m: Mission): Mission {
   if (m.materialSeq !== undefined && !SEQ(m.materialSeq)) delete m.materialSeq;
   const l: any = m.prLive; if (l !== undefined && !(l && typeof l === "object" && !Array.isArray(l))) delete m.prLive;
   for (const [id, at] of Object.entries(m.prLive ?? {})) if (typeof at !== "string") delete m.prLive![id];
+  const tp: any = m.taskPr; if (tp !== undefined && !(tp && typeof tp === "object" && !Array.isArray(tp))) delete m.taskPr;
+  for (const [id, pr] of Object.entries(m.taskPr ?? {})) if (typeof pr !== "string" || pr.length > 200) delete m.taskPr![id];
   for (const x of m.materials) {
     const u: any = x?.understood;
     if (x?.room != null && !(typeof x.room === "string" && ROOM_ID.test(x.room))) delete x.room;
@@ -55,6 +59,8 @@ function validate(m: Mission): Mission {
   for (const r of [...m.tasks, ...m.prs, ...m.done.flatMap((d) => d.evidence?.kind === "pr-live" ? [d.evidence.pr] : [])])
     if (typeof r !== "string" || r.length > 200) throw new Error("a task or PR reference is longer than 200 characters");
   for (const d of m.done) d.text = cap(d.text, 200);
+  // a Task's pull request goes with the Task: one unlinked from the Mission leaves no entry behind
+  if (m.taskPr) { for (const id of Object.keys(m.taskPr)) if (!m.tasks.some((t) => t.toLowerCase() === id.toLowerCase())) delete m.taskPr[id]; if (!Object.keys(m.taskPr).length) delete m.taskPr; }
   for (const a of m.asks) { a.who = cap(a.who, 80); a.what = cap(a.what, 400); a.answer = a.answer == null ? null : cap(a.answer, 2000); }
   for (const x of m.materials) { x.title = cap(x.title, 200); x.ref = cap(x.ref, 2000); }
   if (m.roomDefault != null) {
@@ -143,9 +149,13 @@ export class MissionStore {
 export function missionStart(store: MissionStore) {
   return {
     usable: (id: string) => { const m = store.get(id); return !!m && m.status !== "done"; },
+    /** a pull request of the Mission (linked, or a PR material), as "Hand to a workflow" names it: its own spelling, else null */
+    prOf: (id: string, pr: string) => { const m = store.get(id); if (!m || typeof pr !== "string") return null;
+      return [...m.prs, ...m.materials.filter((x) => x?.kind === "pr").map((x) => x.ref)].find((x) => x.toLowerCase() === pr.toLowerCase()) ?? null; },
     // re-checked under the lock: a Mission finished since the start was checked takes no Task (it would read as Unfiled)
-    onStarted: (runId: string, missionId: string) => { store.update(missionId, (m) => { if (m.status === "done") throw new Error(`mission ${missionId} is done`);
-      if (!m.tasks.some((t) => t.toLowerCase() === runId.toLowerCase())) m.tasks.push(runId); }); },
+    onStarted: (runId: string, missionId: string, pr?: string | null) => { store.update(missionId, (m) => { if (m.status === "done") throw new Error(`mission ${missionId} is done`);
+      if (!m.tasks.some((t) => t.toLowerCase() === runId.toLowerCase())) m.tasks.push(runId);
+      if (pr) m.taskPr = { ...(m.taskPr ?? {}), [runId]: pr }; }); },
   };
 }
 

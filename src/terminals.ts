@@ -41,7 +41,8 @@ function spansSecret(a: string, b: string, cut: boolean): boolean {
 }
 import { readScreen, SCREEN_INPUT_MAX } from "./terminal-screen";
 import { rowBreaks } from "./terminal-rows";
-import { realOf, type MissionInfo, type MissionPort } from "./terminal-missions";
+import { realOf, type MissionInfo, type MissionPort, type Sandbox } from "./terminal-missions";
+import { LEAD_MODEL, LEAD_MODEL_DEFAULT, modelLabel } from "./mission-lead";
 import { FolderPickerError } from "./folder-picker";
 /** A line as text only: no C0 or C1 control (a tab stays) and no bidi control, which could show it in another order. */
 const plainText = (l: string) => l.replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
@@ -64,7 +65,9 @@ export type ReviewRequest = { terminal: string; project: string; commit: string;
 /** A terminal's Mission (an id) and the folder it runs in (cwd): a Mission's folder or repository checkout, or, for a terminal
  *  started before terminals had Missions, its project's folder. `project` is the registered project at that folder (Send for
  *  review needs one), else a stand-in named after the folder (id ""). */
-export type TermView = { id: string; mission: string | null; cwd: string; project: TermProject; preset: string | null; kind: AgentKind; label: string; command: string; by: string;
+export type TermView = { id: string; mission: string | null;
+  /** "lead": the Mission's lead agent (at most one running per Mission; POST /api/terminals/lead), else null */
+  role: "lead" | null; cwd: string; project: TermProject; preset: string | null; kind: AgentKind; label: string; command: string; by: string;
   startedAt: string; endedAt: string | null; exitCode: number | null; signal: string | null; state: TermState; reason: StateReason; ask: string | null;
   cols: number; rows: number; running: boolean; git: { start: TermGit | null; end: TermGit | null }; review: { run: string; at: string } | null; transcriptTruncated: boolean;
   /** listed from its record after Studio restarted (it ended before, or Studio stopped it); `stopped`: Studio stopped it */
@@ -229,10 +232,17 @@ type Term = TermView & { proc: any; ring: Ring; tail: string; rawTail: string; l
   decoder: TextDecoder; redactor: SecretWindow; tFile: string | null; tBytes: number; timer: any; spec: CreateSpec | null; killTimer?: any; userStopped?: boolean; dismissedAtShutdown?: boolean; seen: Set<string>; linkSeen: boolean;
   line: string; lineAt: { state: TermState; reason: StateReason } | null; inputs: string[];
   /** the transcript's file name in the record: kept for a terminal listed after a restart (it writes no more to it) */
-  transcriptName: string | null; reviewing?: boolean };
+  transcriptName: string | null; reviewing?: boolean;
+  /** what Studio itself set on this launch (a lead's role, its brief as an argument): Restart starts it the same way */
+  own: OwnLaunch | null };
+/** A launch Studio makes itself (never taken from a request body): the lead's role, its arguments (the model and the brief,
+ *  made by the server) and the command line shown for it. */
+type OwnLaunch = { role: "lead"; args: string[]; shown: string };
 /** A launch: `mission` and `cwd` (a folder that Mission knows); `from` (a terminal: its Mission and folder, for a new tab or a
  *  split); or the older `project` (its folder, no Mission), still taken from an older page or a script. */
-export type CreateSpec = { mission?: string; cwd?: string; from?: string; project?: string; preset?: string | null; command?: string | null; args?: string[]; cols?: number; rows?: number };
+export type CreateSpec = { mission?: string; cwd?: string; from?: string; project?: string; preset?: string | null; command?: string | null; args?: string[]; cols?: number; rows?: number;
+  /** "Take over in Terminal" on a sandbox pane: with `mission`, a Task of that Mission; it runs in that Task's worktree */
+  round?: string };
 export class TermError extends Error { constructor(readonly status: number, message: string, readonly code: string) { super(message); } }
 
 export type TerminalsOpts = {
@@ -306,8 +316,8 @@ export class Terminals {
     return [...found, { id: "shell", label: "Shell", bin: this.shell(), kind: "shell" as AgentKind, path: this.shell() }];
   }
   view(t: Term, _desktop = true): TermView {
-    const { id, mission, cwd, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, state, reason, ask, cols, rows, running, transcriptTruncated, git, review, restored, stopped } = t;
-    return { id, mission, cwd, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, state, reason, ask, cols, rows, running, transcriptTruncated, git, review, restored, stopped };
+    const { id, mission, role, cwd, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, state, reason, ask, cols, rows, running, transcriptTruncated, git, review, restored, stopped } = t;
+    return { id, mission, role, cwd, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, state, reason, ask, cols, rows, running, transcriptTruncated, git, review, restored, stopped };
   }
   list(desktop = true): TermView[] { return [...this.terms.values()].sort((a, b) => a.startedAt.localeCompare(b.startedAt)).map((t) => this.view(t, desktop)); }
   get(id: string) { return this.terms.get(id) ?? null; }
@@ -374,6 +384,15 @@ export class Terminals {
       const src = typeof spec.from === "string" ? this.terms.get(spec.from) : null; if (!src) throw new TermError(404, "from: no such terminal", "from");
       return { project: src.project, cwd: src.cwd, mission: src.mission };
     }
+    if (spec.round !== undefined) {
+      // "Take over in Terminal": the Task worktree of a workflow Task of this Mission (the server finds it; the page names
+      // only the Task)
+      const m = this.usableMission(spec.mission);
+      if (typeof spec.round !== "string" || !/^R-\d{1,9}$/.test(spec.round)) throw new TermError(400, "round: a Task id (R-12)", "round");
+      const wt = this.o.missions?.worktree?.(m.id, spec.round) ?? null;
+      if (!wt) throw new TermError(409, `${spec.round} has no worktree to take over here: it is not a Task of ${m.id}, or its workflow keeps no Task worktree (yet)`, "noWorktree");
+      return { project: this.projectAt(wt), cwd: wt, mission: m.id };
+    }
     if (spec.mission !== undefined || spec.cwd !== undefined) {
       const m = this.usableMission(spec.mission), c = spec.cwd;
       if (typeof c !== "string" || !c.trim() || c.length > 4096 || c.includes("\0")) throw new TermError(400, "cwd: the folder to run in", "cwd");
@@ -389,6 +408,7 @@ export class Terminals {
   /** File a terminal under a Mission (an active or paused one), or take it out (null): Unfiled. Its record keeps it. */
   setMission(id: string, mission: unknown): TermView {
     const t = this.need(id);
+    if (t.role === "lead") throw new TermError(409, "a Mission's lead agent stays with its Mission", "lead");
     t.mission = mission === null ? null : this.usableMission(mission).id;
     if (t.spec) t.spec = again(t.spec, t, t.spec.cols ?? t.cols, t.spec.rows ?? t.rows);
     this.saveMeta(t); this.changed(); return this.view(t, true);
@@ -407,20 +427,45 @@ export class Terminals {
   }
   private changed() { try { this.o.changed?.(this.list(false)); } catch {} }
 
-  async create(spec: CreateSpec, by = "desktop"): Promise<TermView> {
+  /** The Mission's lead agent: 開工 on its page. At most one runs per Mission: one running already is answered (existing),
+   *  never a second. Claude Code (the preset on PATH) with the model asked for (the page's Settings choice, Opus by default) and
+   *  the brief the server makes from the Mission (src/mission-lead.ts), in the first folder the Mission knows. No
+   *  confirmation: the captain's click is the start. */
+  async lead(mission: unknown, model: unknown, size: { cols?: number; rows?: number } = {}, by = "desktop"): Promise<{ terminal: TermView; existing: boolean; model: string; label: string }> {
+    const m = this.usableMission(mission);
+    const mdl = model === undefined || model === null || model === "" ? LEAD_MODEL_DEFAULT : model;
+    if (typeof mdl !== "string" || !LEAD_MODEL.test(mdl)) throw new TermError(400, "model: a model name (opus, sonnet, claude-opus-5-5)", "model");
+    const live = [...this.terms.values()].find((t) => t.running && t.role === "lead" && t.mission === m.id);
+    if (live) return { terminal: this.view(live, true), existing: true, model: mdl, label: modelLabel(mdl) };
+    if (this.leading.has(m.id)) throw new TermError(409, "the lead agent is starting", "starting");
+    const folder = m.folders[0]; if (!folder) throw new TermError(409, `${m.id} knows no folder yet: add one to its materials (or choose one in Finder), or link a pull request of a registered repository`, "noFolder");
+    if (!this.presets().some((p) => p.id === "claude")) throw new TermError(404, "Claude Code (claude) is not on this Mac's PATH", "preset");
+    const brief = this.o.missions?.brief?.(m.id); if (!brief) throw new TermError(501, "the Mission's brief cannot be made here", "brief");
+    this.leading.add(m.id);
+    try {
+      const terminal = await this.create({ mission: m.id, cwd: folder.path, preset: "claude", cols: size.cols, rows: size.rows }, by,
+        { role: "lead", args: ["--model", mdl, brief], shown: `claude --model ${mdl} "<the brief of ${m.id}>"` });
+      return { terminal, existing: false, model: mdl, label: modelLabel(mdl) };
+    } finally { this.leading.delete(m.id); }
+  }
+  private leading = new Set<string>();
+  /** The Missions' workflow Tasks as read-only panes (a phone gets no worktree path). */
+  sandboxes(desktop = true): Sandbox[] { let l: Sandbox[] = []; try { l = this.o.missions?.sandboxes?.() ?? []; } catch {} return desktop ? l : l.map((x) => ({ ...x, worktree: null })); }
+
+  async create(spec: CreateSpec, by = "desktop", own: OwnLaunch | null = null): Promise<TermView> {
     if ([...this.terms.values()].filter((t) => t.running).length >= this.max) throw new TermError(429, `at most ${this.max} terminals run at once: stop one first`, "tooMany");
     const { project, cwd, mission } = this.place(spec ?? ({} as CreateSpec));
     try { if (!statSync(cwd).isDirectory()) throw 0; } catch { throw new TermError(409, `the folder is missing: ${cwd}`, "folder"); }
     const cols = Math.max(20, Math.min(500, Math.floor(Number(spec.cols) || 100))), rows = Math.max(5, Math.min(200, Math.floor(Number(spec.rows) || 30)));
     let argv: string[], kind: AgentKind, label: string, preset: string | null = null;
-    const args = spec.args ?? [];
-    if (!Array.isArray(args) || args.length > 32 || args.some((a) => typeof a !== "string" || a.length > 1000 || a.includes("\0"))) throw new TermError(400, "args: at most 32 strings", "args");
+    const args = own ? own.args : spec.args ?? [];
+    if (!own && (!Array.isArray(args) || args.length > 32 || args.some((a) => typeof a !== "string" || a.length > 1000 || a.includes("\0")))) throw new TermError(400, "args: at most 32 strings", "args");
     if (spec.preset) {
       const p = this.presets().find((x) => x.id === spec.preset); if (!p) throw new TermError(404, `${spec.preset} is not installed on this Mac's PATH`, "preset");
       // the Claude preset starts as `claude` does: Studio never adds --remote-control (an older page may still send
       // remoteControl in its request, which is ignored)
       // cursor-agent updates itself unless told not to (src/providers/no-self-update.ts); Claude is told through its env below
-      preset = p.id; kind = p.kind; label = p.label; argv = p.id === "shell" ? [p.path, "-l", ...args] : p.kind === "cursor" ? [p.path, ...CURSOR_NO_SELF_UPDATE, ...args] : [p.path, ...args];
+      preset = p.id; kind = p.kind; label = own?.role === "lead" ? "Lead agent" : p.label; argv = p.id === "shell" ? [p.path, "-l", ...args] : p.kind === "cursor" ? [p.path, ...CURSOR_NO_SELF_UPDATE, ...args] : [p.path, ...args];
     } else {
       const c = typeof spec.command === "string" ? spec.command.trim() : "";
       if (!c || c.length > 2000 || c.includes("\0")) throw new TermError(400, "give a preset or a command (at most 2000 characters)", "command");
@@ -429,9 +474,9 @@ export class Terminals {
     }
     if ([...this.terms.values()].filter((t) => t.running).length >= this.max) throw new TermError(429, `at most ${this.max} terminals run at once: stop one first`, "tooMany");
     const id = `T-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
-    const command = spec.preset ? [preset === "shell" ? this.shell() : PRESETS.find((p) => p.id === preset)!.bin, ...argv.slice(1)].join(" ") : String(spec.command).trim();
+    const command = own ? own.shown : spec.preset ? [preset === "shell" ? this.shell() : PRESETS.find((p) => p.id === preset)!.bin, ...argv.slice(1)].join(" ") : String(spec.command).trim();
     const shown = new LinkRedactor().whole(command);
-    const t: Term = { id, mission, cwd, project, preset, kind, label, command: shown, by, startedAt: new Date().toISOString(), endedAt: null, exitCode: null, signal: null,
+    const t: Term = { id, mission, role: own?.role ?? null, own, cwd, project, preset, kind, label, command: shown, by, startedAt: new Date().toISOString(), endedAt: null, exitCode: null, signal: null,
       state: "working", reason: "starting", ask: null, cols, rows, running: true, transcriptTruncated: false, restored: false, stopped: null, git: { start: gitFacts(cwd, project.base), end: null }, review: null, line: "", lineAt: null, inputs: [],
       proc: null, ring: new Ring(this.cap), tail: "", rawTail: "", lastChunk: "", lastOutAt: Date.now(), sawOutput: false, subs: new Set(),
       decoder: new TextDecoder(), redactor: new SecretWindow(false), tFile: this.keepTranscripts ? join(this.dir, `${id}.log`) : null, tBytes: 0, timer: null, spec: again(spec, { mission, cwd, project }, cols, rows), seen: new Set(), linkSeen: false, transcriptName: null };
@@ -443,7 +488,7 @@ export class Terminals {
         terminal: { cols, rows, data: (_term: any, d: Uint8Array) => this.onData(t, d) } } as any);
     } catch (e: any) { if (t.tFile) rmSync(t.tFile, { force: true }); throw new TermError(500, `could not start ${label}: ${e?.message ?? e}`, "spawn"); }
     this.terms.set(id, t); this.saveMeta(t);
-    this.o.log?.("terminal.start", `terminal ${id} started ${label} in ${cwd}${mission ? ` for ${mission}` : ""}`, { id, mission, cwd, project: project.id || null, preset, command: shown, by, unsandboxed: true });
+    this.o.log?.("terminal.start", `terminal ${id} started ${label} in ${cwd}${mission ? ` for ${mission}` : ""}`, { id, mission, ...(own ? { role: own.role } : {}), cwd, project: project.id || null, preset, command: shown, by, unsandboxed: true });
     t.proc.exited.then((code: number) => setTimeout(() => this.onExit(t, code), 60));
     this.trimEnded(); this.changed();
     return this.view(t, true);
@@ -533,8 +578,8 @@ export class Terminals {
     this.changed();
   }
   private saveMeta(t: Term, extra: Record<string, unknown> = {}) {
-    const { id, mission, cwd, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, cols, rows, transcriptTruncated, git, review } = t;
-    try { writeFileSync(join(this.dir, `${id}.json`), JSON.stringify({ id, mission, cwd, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, cols, rows, git, review,
+    const { id, mission, role, cwd, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, cols, rows, transcriptTruncated, git, review } = t;
+    try { writeFileSync(join(this.dir, `${id}.json`), JSON.stringify({ id, mission, ...(role ? { role } : {}), cwd, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, cols, rows, git, review,
       transcript: t.tFile ? `${id}.log` : t.transcriptName, transcriptBytes: t.tBytes, transcriptTruncated,
       sandboxed: false, evidence: false, ...(t.stopped ? { reason: t.stopped } : {}), ...(t.dismissedAtShutdown ? { dismissed: true } : {}), ...extra }, null, 1), { mode: 0o600 }); } catch {}
   }
@@ -568,7 +613,7 @@ export class Terminals {
       // a record written while Studio still turned Remote Control on carries remoteControl: it is ignored
       // a record from before terminals had Missions: no Mission (Unfiled), its project's folder
       const mission = typeof m.mission === "string" && MISSION_ID.test(m.mission) ? m.mission : null, cwd = typeof m.cwd === "string" && m.cwd.startsWith("/") ? m.cwd : project.path;
-      const t: Term = { id: m.id, mission, cwd, project, preset: m.preset ?? null, kind: m.kind ?? "custom", label: String(m.label ?? "terminal"), command: String(m.command ?? ""), by: String(m.by ?? "desktop"),
+      const t: Term = { id: m.id, mission, role: m.role === "lead" ? "lead" : null, own: null, cwd, project, preset: m.preset ?? null, kind: m.kind ?? "custom", label: String(m.label ?? "terminal"), command: String(m.command ?? ""), by: String(m.by ?? "desktop"),
         startedAt: String(m.startedAt ?? m.endedAt), endedAt: m.endedAt, exitCode: typeof m.exitCode === "number" ? m.exitCode : null, signal: m.signal ?? null,
         state: m.exitCode === 0 && !stopped ? "done" : "exited", reason: "exit", ask: null, cols: Number(m.cols) || 100, rows: Number(m.rows) || 30, running: false,
         transcriptTruncated: !!m.transcriptTruncated, git: { start: facts(m.git?.start), end: facts(m.git?.end) }, review: m.review ?? null, restored: true, stopped, line: "", lineAt: null, inputs,
@@ -647,7 +692,7 @@ export class Terminals {
     sig("SIGHUP"); t.killTimer = setTimeout(() => { if (t.running) sig("SIGKILL"); }, 2000);
     return this.view(t, true);
   }
-  async restart(id: string, by = "desktop") { const t = this.need(id); if (!t.spec) throw new TermError(409, "this terminal is from before Studio restarted: start a new one", "restored"); if (t.running) { this.kill(id); await Promise.race([t.proc.exited, Bun.sleep(2500)]); } this.terms.delete(id); return this.create(t.spec, by); }
+  async restart(id: string, by = "desktop") { const t = this.need(id); if (!t.spec) throw new TermError(409, "this terminal is from before Studio restarted: start a new one", "restored"); if (t.running) { this.kill(id); await Promise.race([t.proc.exited, Bun.sleep(2500)]); } this.terms.delete(id); return this.create(t.spec, by, t.own); }
   /** Off the list, and off it after a restart too (its record says so); the record and the transcript stay. */
   dismiss(id: string) { const t = this.need(id); if (t.running) throw new TermError(409, "stop it first", "running"); this.saveMeta(t, { dismissed: true }); this.terms.delete(id); this.changed(); }
   /** Studio is stopping: every terminal's process group goes, at once (sync, so it also runs from an exit handler). */
@@ -739,10 +784,16 @@ export async function terminalRoutes(svc: Terminals, req: Request, url: URL, who
       // the Missions: their names for the list's groups; on the Mac also the folders each knows (the launcher) and whether
       // Finder can pick another
       const missions = svc.missions().map((m) => (desktop ? m : { id: m.id, title: m.title, emoji: m.emoji, status: m.status }));
-      return json({ terminals: svc.list(desktop), missions, canWrite: desktop && cookie, idleMs: svc.idleMs, boot: svc.boot, restartEnded: [...svc.restartEnded],
+      return json({ terminals: svc.list(desktop), sandboxes: svc.sandboxes(desktop), missions, canWrite: desktop && cookie, idleMs: svc.idleMs, boot: svc.boot, restartEnded: [...svc.restartEnded],
         ...(desktop ? { presets: svc.presets().map(({ id, label, kind, path }) => ({ id, label, kind, path })), projects: svc.projects(), pathPicker: !!svc.o.missions?.picker?.supported } : {}) });
     }
     if (p === "/api/terminals" && writing && req.method === "POST") { const b = await req.json().catch(() => null); return json({ terminal: await svc.create(b ?? {}, "desktop") }); }
+    // 開工 on a Mission page: its lead agent, or the one already running (no confirmation; the page says what started)
+    if (p === "/api/terminals/lead") {
+      if (!writing || req.method !== "POST") return json({ error: "POST" }, 405);
+      const b: any = await req.json().catch(() => null);
+      return json(await svc.lead(b?.mission, b?.model, { cols: b?.cols, rows: b?.rows }, "desktop"));
+    }
     // the page opens Studio again as an app window, where the browser keeps no key for itself (the new-tab, close and
     // new-window chords reach the terminal): the desktop page's own request only (the guard above), the same launch as
     // crew-studio launch

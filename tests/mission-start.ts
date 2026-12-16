@@ -33,7 +33,7 @@ agents.run = async (o: any) => { rounds.push({ ref: o.ref, title: o.title, provi
 // a CLI provider as Studio's providers are (not the stub, which is sandboxFree): it never runs here
 const cli = (id?: string, model?: string) => ({ id: id || "claude", model: model || "sonnet-5.5", sandboxNeeds: () => ({ reads: [], tmpEnv: [], hosts: [], home: () => ({}), login: () => ({ ok: true, env: {} }) }), start: () => { throw new Error("not run"); } });
 const rt: any = createRuntime({ dataDir: dir, agents, provider: cli, defaultProvider: () => ({ provider: "stub", model: null }), log: new StudioLog(join(dir, "events")), send() {}, fmRoot: join(dir, "fm"), readiness: false,
-  missions: { usable: hooks.usable, onStarted: (run: string, m: string) => { if (deleteBeforeLink) store.remove(m); if (finishBeforeLink) store.update(m, (x) => { x.status = "done"; }); hooks.onStarted(run, m); } } } as any);
+  missions: { usable: hooks.usable, prOf: hooks.prOf, onStarted: (run: string, m: string, pr?: string | null) => { if (deleteBeforeLink) store.remove(m); if (finishBeforeLink) store.update(m, (x) => { x.status = "done"; }); hooks.onStarted(run, m, pr); } } } as any);
 // the deliver mode (src/domain/deliver.ts) needs Studio's stores; a stand-in with the engine's default round folder will do here
 rt.engine.modes.deliver ??= { tools: () => [], system: () => "test", prompt: () => "test", after: () => "ok" };
 const post = async (body: any, who = "desktop") => { const r = await rt.handle(new Request("http://x/api/wruns", { method: "POST", body: JSON.stringify(body) }), new URL("http://x/api/wruns"), { kind: who }, true); return { status: r.status, j: await r.json() }; };
@@ -130,5 +130,25 @@ try {
   ok(!!a1?.sandbox && Array.isArray(a1.sandbox.writes) && a1.sandboxFree === false, "the Mission's agent round is handed a round sandbox, on a CLI provider (not the sandbox-free stub)", JSON.stringify(a1).slice(0, 300));
   ok(JSON.stringify(shape(a1, withM.j.id)) === JSON.stringify(shape(a2, without.j.id)), "and it is the very sandbox the same start without a Mission is handed", `${JSON.stringify(shape(a1, withM.j.id))} vs ${JSON.stringify(shape(a2, without.j.id))}`);
   for (const id of [withM.j.id, without.j.id]) try { rt.engine.cancel(id, "test", "done"); } catch {}
+
+  // ---- Hand to a workflow (a PR row's 交給 workflow): the same start, filed under the Mission and that PR ----
+  store.update(staffedMission.id, (m) => { m.prs.push("acme/infra#77"); });
+  const hand = async (body: any) => { const q = await post({ workflow: own.id, text: "Cut over acme/infra#77", ...body });
+    return q.status === 409 && q.j.code === "staffing_confirmation_required" ? post({ workflow: own.id, text: "Cut over acme/infra#77", ...body, staffingConfirm: q.j.staffing.hash, claudeVerification: q.j.staffing.claudeVerification }) : q; };
+  { const before4 = ids();
+    const notOurs = await hand({ mission: staffedMission.id, missionPr: "acme/other#1" }), alone = await hand({ missionPr: "acme/infra#77" }), odd = await hand({ mission: staffedMission.id, missionPr: 7 });
+    ok(notOurs.status === 409 && notOurs.j.code === "mission_pr_unavailable" && notOurs.j.failure?.code === "invalid-input.params", "a PR that is not the Mission's is refused (409 mission_pr_unavailable, typed)", JSON.stringify(notOurs.j).slice(0, 200));
+    ok(alone.status === 400 && alone.j.code === "mission_pr_unavailable" && odd.status === 409, "missionPr without mission, or not a reference, is refused", JSON.stringify([alone.j, odd.j]).slice(0, 300));
+    ok(JSON.stringify(ids()) === JSON.stringify(before4), "and no refused hand-over allocated a Task"); }
+  const handed = await hand({ mission: staffedMission.id, missionPr: "ACME/Infra#77" });
+  ok(handed.status === 200 && handed.j.missionLinked === true && handed.j.missionPr === "acme/infra#77" && store.get(staffedMission.id)!.taskPr?.[handed.j.id] === "acme/infra#77",
+    "交給 workflow starts the Task on the Mission and files it under that PR (the Mission's spelling)", JSON.stringify({ j: JSON.stringify(handed.j).slice(0, 200), taskPr: store.get(staffedMission.id)!.taskPr }));
+  ok(!Object.keys(rt.engine.get(handed.j.id)?.params ?? {}).some((k) => /mission|pr$/i.test(k)), "missionPr never becomes a workflow param", JSON.stringify(rt.engine.get(handed.j.id)?.params));
+  await until(() => rounds.some((r) => r.ref === handed.j.id));
+  const a3 = roundOf(handed.j.id);
+  ok(!!a3?.sandbox && a3.sandboxFree === false && JSON.stringify(shape(a3, handed.j.id)) === JSON.stringify(shape(a2, without.j.id)), "its round is handed the very sandbox a start without a Mission is (#198's assertion)", JSON.stringify(shape(a3, handed.j.id)));
+  try { rt.engine.cancel(handed.j.id, "test", "done"); } catch {}
+  store.update(staffedMission.id, (m) => { m.tasks = m.tasks.filter((t) => t !== handed.j.id); });
+  ok(!store.get(staffedMission.id)!.taskPr?.[handed.j.id], "a Task taken off the Mission takes its PR entry with it");
 } catch (e: any) { ok(false, "mission-start threw", e?.stack ?? String(e)); }
 end();
