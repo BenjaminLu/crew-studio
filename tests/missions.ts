@@ -1,6 +1,6 @@
 import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // The Mission store and the pure views the pages read.          bun tests/missions.ts
-import { existsSync, mkdtempSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MissionStore, missionPending, missionSummary, prCounts, prEntry, prMissed, prStage, prWatchOf, unfiled, type CardRef, type Mission } from "../src/missions";
@@ -46,6 +46,9 @@ ok(S.list().map((m) => m.status).join() === "active,active,paused,done", "list s
 
 const other = join(dir, "keep.txt"); writeFileSync(other, "x");
 ok(S.remove("M-01") === true && S.get("M-01") === null, "remove deletes the mission");
+{ const tr = join(dir, "missions", ".trash"), kept = existsSync(tr) ? readdirSync(tr) : [];
+  ok(kept.length === 1 && /^M-01-.+\.json$/.test(kept[0]) && JSON.parse(readFileSync(join(tr, kept[0]), "utf8")).id === "M-01", "the deleted Mission is kept in missions/.trash, restorable by hand", JSON.stringify(kept));
+  ok(!S.list().some((m) => m.id === "M-01"), "and no list shows it"); }
 ok(existsSync(other) && existsSync(join(dir, "missions", "M-02.json")), "remove touches nothing else");
 ok(S.remove("M-01") === false, "removing twice is false");
 

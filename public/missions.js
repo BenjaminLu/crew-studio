@@ -10,7 +10,7 @@
 // open, at most once a second. Loaded after projects.js, before backbone.js.
 (() => {
 const MS = { list: null, listErr: null, pages: new Map(), unfiled: null, unfiledErr: null, at: 0, timer: null, busy: false, again: false,
-  draft: "", focusNew: false, newErr: null, open: new Map(), seen: new Set(), errs: new Map(), me: null, finishing: new Set(), picking: null };
+  draft: "", focusNew: false, newErr: null, open: new Map(), seen: new Set(), errs: new Map(), me: null, finishing: new Set(), picking: null, deleting: null };
 const STAGES = ["review", "fix", "merge", "rolling", "live"];
 const STAGE_WORD = { review: ["In review", "審查中"], fix: ["Needs a fix", "待修正"], merge: ["Ready to merge", "可合併"], rolling: ["Rolling out", "部署中"],
   live: ["Live", "已上線"], closed: ["Closed", "已關閉"], unknown: ["Stage unknown", "階段未知"] };
@@ -211,9 +211,29 @@ function hero(m, id) {
     h("input", { type: "text", maxlength: 200, autocomplete: "off", "data-done-add": "1", placeholder: T("+ Done when…", "+ 完成條件…"), "aria-label": T("Add a done item", "加一個完成條件") }));
   const d = m.done.length ? `${m.done.filter((x) => x.checked).length}/${m.done.length}` : null;
   return h("header", { class: `ms-hero ${hue(m.id)}` },
-    h("div", { class: "ms-hero-row" }, markOf(m, "xl"), h("div", { class: "ms-hero-t" }, title, goal), status), r ? roNote() : null,
+    h("div", { class: "ms-hero-row" }, markOf(m, "xl"), h("div", { class: "ms-hero-t" }, title, goal), status,
+      r ? null : h("button", { type: "button", class: "btn ghost icon ms-del", "data-mission-delete": "1", title: T("Delete this Mission", "刪除這個任務目標"), "aria-label": T("Delete this Mission", "刪除這個任務目標"),
+        onclick: () => { MS.deleting = id; release(); own(); refocus("[data-delete-cancel]"); } }, icon("trash", "ic sm"))), r ? roNote() : null,
     h("div", { class: "ms-conds", "aria-label": T("Done when", "完成條件") }, h("span", { class: "ms-conds-h" }, T("Done when", "完成條件"), d ? h("b", {}, ` ${d}`) : null), chips, add),
-    finishWarn(m, id), errBox(id, "head"), errBox(id, "done"));
+    finishWarn(m, id), deleteAsk(m, id), errBox(id, "head"), errBox(id, "done"));
+}
+/** deleting asks once, on the page (never a browser dialog): its Tasks and PRs are not touched and go back to Unfiled */
+function deleteAsk(m, id) {
+  if (MS.deleting !== id) return null;
+  const nt = m.tasks.length, np = m.prs.length;
+  const kept = nt || np ? T(`Its ${[nt ? `${nt} Task${nt > 1 ? "s" : ""}` : "", np ? `${np} PR${np > 1 ? "s" : ""}` : ""].filter(Boolean).join(" and ")} stay as they are and go back to Unfiled.`, `它的${[nt ? `${nt} 個任務` : "", np ? `${np} 個 PR` : ""].filter(Boolean).join("和")}不會被刪除，會回到「未歸檔」。`) : null;
+  return h("div", { class: "ms-finish ms-delete", role: "alert", "data-delete-ask": "1" },
+    h("div", { class: "ms-finish-t" }, icon("trash", "ic sm"), h("b", {}, T(`Delete “${m.title}”?`, `刪除「${m.title}」？`))),
+    h("div", {}, [kept, T("Its done items, materials and asks are deleted with it.", "完成條件、資料和問題會一起刪除。")].filter(Boolean).join(" ")),
+    h("div", { class: "ms-finish-a" },
+      h("button", { type: "button", class: "btn danger", "data-delete-confirm": "1", onclick: async () => {
+        release();
+        try { await postJ(`/api/missions/${enc(id)}/delete`, {}); }
+        catch (e) { MS.errs.set(`${id}:head`, e.message); MS.deleting = null; own(); return; }
+        MS.deleting = null; MS.pages.delete(id); MS.at = Date.now(); await loadList();
+        toast(T("Mission deleted", "已刪除任務目標")); location.hash = "#/missions"; own();
+      } }, T("Delete", "刪除")),
+      h("button", { type: "button", class: "btn ghost", "data-delete-cancel": "1", onclick: () => { MS.deleting = null; own(); } }, T("Cancel", "取消"))));
 }
 /** the Mission's PRs not in production yet (unknown counts: Studio cannot say it is live) */
 const openPrs = (id) => (MS.pages.get(id)?.data?.prs || []).filter((p) => p.stage !== "live" && p.stage !== "closed");
