@@ -1,6 +1,6 @@
 // Missions: a goal the captain is driving, with the runs, PRs, materials and asks that serve it.
 // One JSON file per mission at <dir>/missions/<id>.json; the pure views below are what the pages read.
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { allocate, withLock } from "./ids";
 import { asksCaptain } from "./pr-watch-missed";
@@ -94,11 +94,13 @@ export class MissionStore {
     });
   }
 
+  /** deleting moves the file to <dir>/missions/.trash/<id>-<time>.json: gone from every page, still on disk to restore by hand */
   remove(id: string): boolean {
     if (!ID.test(id)) return false;
     return withLock(this.dir, `mission-${id}`, () => {
       if (!this.get(id)) return false;
-      rmSync(this.file(id), { force: true });
+      const trash = join(this.root, ".trash"); mkdirSync(trash, { recursive: true });
+      renameSync(this.file(id), join(trash, `${id}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`));
       return true;
     });
   }

@@ -203,10 +203,32 @@ try {
     await o.ctx.close();
     await fetch(`${base}/api/missions/M-01/asks`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ remove: aid }) }); }
 
+  // ---- deleting a Mission: asked on the page, Cancel keeps it; Delete removes it, its Task goes back to Unfiled ----
+  { const mk = await fetch(`${base}/api/missions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ title: 'Throwaway goal' }) }).then((r) => r.json());
+    const did = mk.id;
+    await fetch(`${base}/api/missions/${did}/link`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ kind: 'task', ref: T2, on: true }) });
+    const o = await open(1440, 'light');
+    await o.p.goto(`${base}/#/mission/${did}`); await pageReady(o.p, did);
+    await o.p.click('[data-mission-delete]'); await o.p.waitForSelector('[data-delete-ask]');
+    const ask = await o.p.locator('[data-delete-ask]').innerText();
+    ok(/Delete “Throwaway goal”\?/.test(ask) && /1 Task stay as they are and go back to Unfiled/.test(ask), 'Delete asks on the page, naming the Mission and that its Task goes back to Unfiled', ask);
+    ok(await o.p.waitForFunction(() => document.activeElement?.hasAttribute('data-delete-cancel'), null, { timeout: 2000 }).then(() => true, () => false), 'the focus lands on Cancel, so Enter does not delete');
+    await o.p.click('[data-delete-cancel]'); await o.p.waitForSelector('[data-delete-ask]', { state: 'detached' });
+    ok((await fetch(`${base}/api/missions/${did}`, { headers: { 'x-crew-session': 'test-session' } })).status === 200, 'Cancel keeps the Mission');
+    await o.p.click('[data-mission-delete]'); await o.p.click('[data-delete-confirm]');
+    await o.p.waitForFunction(() => location.hash === '#/missions', null, { timeout: 5000 }).catch(() => {});
+    ok(await o.p.evaluate(() => location.hash) === '#/missions', 'Delete goes back to the Missions overview');
+    ok((await fetch(`${base}/api/missions/${did}`, { headers: { 'x-crew-session': 'test-session' } })).status === 404, 'the Mission is gone (404)');
+    await o.p.waitForFunction((x) => !document.querySelector(`[data-mission-nav="${x}"]`), did, { timeout: 5000 }).catch(() => {});
+    ok(await o.p.locator(`[data-mission-nav="${did}"]`).count() === 0 && !(await o.p.locator('[data-missions]').innerText()).includes('Throwaway goal'), 'and it leaves the sidebar and the overview');
+    const un = await fetch(`${base}/api/missions/unfiled`, { headers: { 'x-crew-session': 'test-session' } }).then((r) => r.json());
+    ok(un.tasks.some((t) => t.id === T2), 'its Task is Unfiled again');
+    await o.ctx.close(); }
+
   // ---- a paired phone reads Missions; no write control is drawn (every write is the Mac's: 403 desktopOnly) ----
   { const o = await open(390, 'light'); await o.ctx.route(/\/api\/remote\/me$/, (r) => r.fulfill({ json: { kind: 'phone', device: { name: 'test phone' }, allowDrive: false } }));
     await o.p.goto(`${base}/#/mission/M-01`); await pageReady(o.p, 'M-01'); await o.p.waitForSelector('[data-mission-readonly]');
-    const writes = await o.p.evaluate(() => ['[data-done-add]', '[data-done-remove]', '[data-link-ref]', '[data-material-ref]', '[data-ask-who]', '[data-ask-remove]', '[data-ask-confirm]', '.ms-x', '[data-mission-add]']
+    const writes = await o.p.evaluate(() => ['[data-done-add]', '[data-done-remove]', '[data-link-ref]', '[data-material-ref]', '[data-ask-who]', '[data-ask-remove]', '[data-ask-confirm]', '.ms-x', '[data-mission-add]', '[data-mission-delete]']
       .filter((sel) => document.querySelector(sel)));
     const locked = await o.p.evaluate(() => [...document.querySelectorAll('[data-done-chip], [data-mission-status], [data-ask-status]')].every((e) => e.disabled) && document.querySelector('[data-mission-title]').readOnly && document.querySelector('[data-mission-goal]').readOnly);
     ok(!writes.length && locked && await o.p.locator('[data-done-chip]').count() === 2, 'phone: the Mission page reads, with no write control (chips, status and fields locked)', JSON.stringify({ writes, locked }));
