@@ -449,12 +449,16 @@ function bar(r, st) {
     // under the menu, a clear layer over the page (and the output's frame, which keeps its own clicks): a click there closes it
     X.verMenu === id ? [h("div", { class: "rx-verscrim", "data-explain-verscrim": "", onpointerdown: (e) => { e.preventDefault(); closeVerMenu(); } }), verMenu(r, st)] : null);
 }
-/** the line's own tools: Generate again, full screen, a tab of its own; Stop is on the progress while a run works */
+/** the model a run will use, as a small button beside the action that starts it (public/review-room.js modelButton): picking
+ *  there sets the room's tutor and starts nothing; the captain still presses the action */
+const modelBtn = (r, at) => window.crewTutorModel?.(r, at) ?? null;
+/** the line's own tools: Generate again (its model beside it), full screen, a tab of its own; Stop is on the progress while a run works */
 function lineTools(r, st, v) {
   const id = r.card.id, run = liveRun(st), sid = st.selected?.id, page = v.kind === "html" || v.kind === "markdown" || v.kind === "text", media = v.kind === "video" || v.kind === "image";
   return h("span", { class: "rx-linetools", "data-x-linetools": "" },
     sid && !run && takesRuns(r) && !readOnly() ? h("button", { type: "button", class: "rr-chip", "data-explain-regen": "", title: T("A new version of this page, with the skill's instructions (confirmed)", "用 skill 的指示產生這頁的新版本（要確認）"),
       onclick: () => openConfirm(r, sid, "generate", "[data-explain-regen]", v.skill.id === sid && typeof v.prompt === "string" ? v.prompt : undefined) }, "↻ ", T("Generate again", "重新產生")) : null,
+    sid && !run && takesRuns(r) && !readOnly() ? modelBtn(r, "regen") : null,
     h("button", { type: "button", class: "rr-chip", "data-explain-full": "", title: T("Full screen (F)", "全螢幕（F）"), "aria-label": T("Full screen", "全螢幕"), "aria-keyshortcuts": "F", onclick: () => enterFull(id, v) }, "⛶ ", h("span", { class: "rx-tl" }, T("Full screen", "全螢幕"))),
     page ? h("button", { type: "button", class: "rr-chip", "data-explain-newtab": "", title: T("Opens this version alone in a new tab, isolated as here", "在新分頁單獨開這一版，一樣隔離"), "aria-label": T("Open in a new tab", "在新分頁開啟"), onclick: () => openTab(id, v) }, "↗ ", h("span", { class: "rx-tl" }, T("New tab", "新分頁"))) : null,
     // the file downloads on this Mac only (a paired phone reads)
@@ -529,14 +533,14 @@ function stage(r, st) {
   if (!v && fa && !fa.run) return h("div", { class: "rx-empty", "data-x-stage": "", "data-explain-empty": "" },
     h("div", { class: "rx-state err", role: "alert", "data-explain-ended": "start" }, h("span", { class: "rx-ic", "aria-hidden": "true" }, "✕"),
       h("div", {}, h("b", {}, T(`${skillName(st, sid)} did not start`, `${skillName(st, sid)} 沒有開始`)), h("p", {}, fa.text), fa.detail ? h("small", { class: "faint" }, fa.detail) : null)),
-    retryBtn() ?? (takesRuns(r) && !readOnly() ? h("button", { type: "button", class: "btn primary", "data-explain-again": "", onclick: () => openConfirm(r, sid, "generate", "[data-explain-again]") }, T("Generate", "產生")) : null));
+    retryBtn() ?? (takesRuns(r) && !readOnly() ? h("div", { class: "rx-genrow" }, h("button", { type: "button", class: "btn primary", "data-explain-again": "", onclick: () => openConfirm(r, sid, "generate", "[data-explain-again]") }, T("Generate", "產生")), modelBtn(r, "gen")) : null));
   if (!v) { const bad = lastGen && lastGen.status !== "done" && lastGen.status !== "running", w = bad ? whyOf(lastGen) : null;
     return h("div", { class: "rx-empty", "data-x-stage": "", "data-explain-empty": "" },
       bad ? h("div", { class: `rx-state ${lastGen.status === "stopped" ? "warn" : "err"}`, role: "alert", "data-explain-ended": lastGen.why || lastGen.status },
         h("span", { class: "rx-ic", "aria-hidden": "true" }, lastGen.status === "stopped" ? "⚠" : "✕"),
         h("div", {}, h("b", {}, lastGen.status === "stopped" ? T(`${sk(lastGen.skill)} stopped`, `${sk(lastGen.skill)} 已停止`) : T(`${sk(lastGen.skill)} did not finish`, `${sk(lastGen.skill)} 沒有完成`)), h("p", {}, w.text), w.detail ? h("small", { class: "faint" }, w.detail) : null))
         : h("p", {}, T(`Nothing made with ${skillName(st, sid)} yet in this room.`, `這間審查室還沒有用 ${skillName(st, sid)} 產生過。`)),
-      (bad && fa?.run === lastGen ? retryBtn() : null) ?? (takesRuns(r) && !readOnly() ? h("button", { type: "button", class: "btn primary", "data-explain-again": "", onclick: () => openConfirm(r, sid, "generate", "[data-explain-again]") }, bad ? T("Try again", "再試一次") : T("Generate", "產生")) : null)); }
+      (bad && fa?.run === lastGen ? retryBtn() : null) ?? (takesRuns(r) && !readOnly() ? h("div", { class: "rx-genrow" }, h("button", { type: "button", class: "btn primary", "data-explain-again": "", onclick: () => openConfirm(r, sid, "generate", "[data-explain-again]") }, bad ? T("Try again", "再試一次") : T("Generate", "產生")), modelBtn(r, "gen")) : null)); }
   const gen = run && run.kind === "generate" ? run : null;
   return h("div", { class: `rx-stagein${gen ? " gen" : ""}`, "data-x-stage": "" },
     // a new version being made (a new head): the one shown stays, the progress is one strip above it, with Stop
@@ -695,7 +699,9 @@ function attachButton(id) {
 function askRow(r, st) {
   const id = r.card.id, m = askMode(r, st), o = r.offer;
   const why = m === "answering" ? T("Wait for the answer to this question", "等這個問題回答完") : m === "busy" ? T("Wait for the page to be made", "等頁面產生完") : m === "none" ? T("Generate an output first", "先產生一份產出") : "";
-  return h("div", { class: "rx-row", "data-x-askrow": "" }, h("span", { class: "grow faint" }, why), h("span", { class: "faint", "data-explain-answerer": "" }, T("answered by the room's tutor", "由審查室的導師回答"), o?.provider ? ` · ${o.provider} · ${o.model ?? T("default model", "預設模型")}` : ""),
+  return h("div", { class: "rx-row", "data-x-askrow": "" }, h("span", { class: "grow faint" }, why), h("span", { class: "faint", "data-explain-answerer": "" }, T("answered by the room's tutor", "由審查室的導師回答"), o?.provider || o?.error ? " · " : "",
+      // the model it answers on, as a button beside Ask (its dropdown sets the room's tutor; nothing is asked by it)
+      modelBtn(r, "ask") ?? (o?.provider ? `${o.provider} · ${o.model ?? T("default model", "預設模型")}` : "")),
     h("button", { type: "button", class: "rr-chip lead", "data-explain-send": "", disabled: (m === "ask" || m === "queue") && !X.posting.has(`${id}/ask`) ? null : true, title: why, onclick: () => send(id) }, m === "queue" ? T("Ask when ready", "好了再問") : T("Ask", "問")));
 }
 function scope(r, st) {

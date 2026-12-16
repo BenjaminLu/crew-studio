@@ -227,7 +227,9 @@ try {
         const def0 = (() => { try { room.setSettings({ tutor: { provider: "claude", model: "x".repeat(121) } } as any); return "accepted"; } catch (x: any) { return x.code; } })();
         ok(bad.every((c) => c === "bad_request") && def0 === "bad_request" && JSON.parse(readFileSync(join(e.rdir(run.id), "review-room", `${card.id}.json`), "utf8")).tutor.model === "claude-hand-9", "a malformed pick (empty provider, oversize or blank model, a model id that starts with '-', unknown provider) is refused, the room's pick unchanged", JSON.stringify([bad, def0])); }
       // the room's pick: the author's own model, picked anyway (information, not a refusal); the page runs on it, the receipt names it
+      const runsBefore = X.view(card.id).runs.length, jobsBefore = h.agents.jobs.size;
       const vs: any = r0.setTutor(card.id, { provider: "codex", model: "worker-model" }, "captain");
+      ok(X.view(card.id).runs.length === runsBefore && h.agents.jobs.size === jobsBefore && !X.running(card.id), "picking the room's tutor (the model dropdown beside Generate, Generate again and Ask posts this) starts no run and no job", JSON.stringify({ runs: X.view(card.id).runs.length, runsBefore }));
       ok(vs.offer.provider === "codex" && vs.offer.model === "worker-model" && vs.offer.independence.level === "same" && /Same model as the author/.test(vs.offer.independence.en) && /Picked by the captain for this room/.test(vs.offer.independence.en) && vs.offer.picked === "room" && vs.tutorChoice.source === "room" && vs.offer.warning === null,
         "the room's own pick is its tutor, whatever its independence: the label says how independent it is and who picked it", JSON.stringify(vs.offer));
       { const { t, rec } = await turn();

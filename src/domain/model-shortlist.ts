@@ -10,6 +10,9 @@ export const MAIN_PER_PROVIDER = 4;
  *  instead of its first few listed ones (Claude lists Opus, Sonnet and Haiku beside special-purpose families the captain does not
  *  pick as a tutor). A machine that lists none of them falls back to the first few, like any provider. */
 export const MAIN_FAMILIES: Record<string, string[]> = { claude: ["opus", "sonnet", "haiku"] };
+/** special-purpose families a vendor lists beside its general models (Codex's codex-auto-review reviews changes on its own):
+ *  never on the short list, still pickable under "Other model…" */
+export const SPECIAL_PURPOSE = /(?:^|-)auto-review$/;
 
 const SUFFIX = /-(?:fast|thinking|none|minimal|low|medium|high|xhigh|extra-high|max)$/;
 /** an id without its effort, speed and thinking suffixes: claude-opus-5-thinking-high-fast → claude-opus-5 */
@@ -39,9 +42,9 @@ export function mainModels(list: Listed[]): string[] {
     const pickId = (base: string) => { const v = ids.filter((m) => variantBase(m.model) === base).map((m) => m.model);
       return v.find((m) => m === base) ?? v.find((m) => m === `${base}-medium`) ?? v.find((m) => m === `${base}-high`) ?? v.find((m) => !/-fast$/.test(m)) ?? v[0]; };
     const def = ids.find((m) => m.isDefault), defFam = def ? familyOf(variantBase(def.model)).family : null;
-    const order = [...fams.entries()].sort((a, b) => a[1].first - b[1].first).map(([k]) => k).filter((k) => k !== "auto");
+    const order = [...fams.entries()].sort((a, b) => a[1].first - b[1].first).map(([k]) => k).filter((k) => k !== "auto" && !SPECIAL_PURPOSE.test(k));
     const namedHit = (MAIN_FAMILIES[provider] ?? []).map((w) => order.find((k) => k.split("-").includes(w))).filter((k): k is string => !!k);
-    const keep: string[] = [...(fams.has("auto") ? ["auto"] : []), ...(defFam && defFam !== "auto" ? [defFam] : [])];
+    const keep: string[] = [...(fams.has("auto") ? ["auto"] : []), ...(defFam && defFam !== "auto" && !SPECIAL_PURPOSE.test(defFam) ? [defFam] : [])];
     for (const k of namedHit.length ? namedHit : order) { if (keep.length >= MAIN_PER_PROVIDER) break; if (!keep.includes(k)) keep.push(k); }
     for (const k of keep) { const id = pickId(fams.get(k)!.base); if (id) out.push(`${provider}|${id}`); }
   }

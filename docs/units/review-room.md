@@ -616,18 +616,26 @@ The tutor answers the room's questions and runs its pages: every paid run of a r
 room's tutor (`tutorFor`). It is the **tutor seat**: not Firstmate, not the worker, not the reviewer, but the reviewer role's
 member or a stand-in for it (`TUTOR_ROLE = "reviewer"`), read-only.
 
-**The captain's pick.** The tutor is not hard-wired to a vendor: the header's tutor button (`[data-tutor-open]`, 「導師：claude ·
-claude-opus-5-5 ▾」, kept in the header on a phone too) opens a picker, and Studio's default on the room list
-(`[data-tutor-default-open]`, 「自動 ▾」) opens the same picker in place. The picker is short: Studio's default (or Automatic),
-then per provider only its main models, then "Other model…" last. The main models (`main` on each of `view().tutors`;
+**The captain's pick.** The tutor is not hard-wired to a vendor. One compact dropdown picks it, from four places: the header's
+tutor button (`[data-tutor-open]`, 「導師：claude · claude-opus-5-5 ▾」, kept in the header on a phone too); a small model button
+right beside each action that starts a run (`[data-tutor-model]`: Generate in an empty room, Generate again on the output's
+line, and Ask in the chat, as open-slide and Specfit put the model beside send), naming the model that run will use; and
+Studio's default on the room list (`[data-tutor-default-open]`, 「自動 ▾」). The header button and the model buttons always
+name the same model (the offer's). The dropdown floats under its button, or over it when there is more room there (the
+chat's Ask), and the page under it never moves. Its rows are tight lines: Studio's default (or Automatic) first, then per
+provider (a small-capitals label) only its main models, a check on the current pick (`aria-pressed`), each model's
+independence from the author a short muted suffix (「同作者」, 「同一家」, 「另一家」), and "Other model…" last; one click picks and
+closes it; ↑/↓, Home/End and Enter work, typed letters jump to a model whose id starts with them, Escape and a click outside
+close it, and the focus goes back to the button it hangs from. Picking beside an action sets the room's tutor (the same
+`POST /api/review-room/<room>/tutor`) and starts nothing: the captain still presses Generate, Generate again or Ask. The main models (`main` on each of `view().tutors`;
 `src/domain/model-shortlist.ts`) are derived from the ids this machine lists: a model's effort, speed and thinking variants
 (`claude-opus-5-5-high-fast`) collapse into one entry, the newest version of each family wins (`gpt-6-luna` over
 `gpt-5.6-luna`), and a provider shows at most four (`MAIN_PER_PROVIDER`): `auto` when the vendor lists it, the vendor's default
 family, then its first families in its own order. The one curated part is Claude's families (Opus, Sonnet, Haiku), kept in
-`MAIN_FAMILIES`: a provider that has them shows them after its default instead of its first families. The current pick
-is always shown, in its provider's group, and is the one pressed (`aria-pressed`). "Other model…" opens every model id this
-machine lists, searchable (every word of the search matches the provider and id), and below it the form that takes any model
-by hand: a provider Studio runs (`tutorProviders`: the ones staffing runs, codex, claude and cursor, and any this machine
+`MAIN_FAMILIES`: a provider that has them shows them after its default instead of its first families. A special-purpose
+family (`SPECIAL_PURPOSE`: Codex's `codex-auto-review`) is never on the short list, only under "Other model…". The current pick
+is always shown, in its provider's group. "Other model…" turns the same dropdown into a search over every model id this
+machine lists (every word of the search matches the provider and id) and, below it, the form that takes any model by hand: a provider Studio runs (`tutorProviders`: the ones staffing runs, codex, claude and cursor, and any this machine
 lists) and a free model id (at most 120 characters, no spaces, not starting with `-`), stored like any pick and listed after
 the machine's models as entered by hand. Each model says how independent it is from the change's author, shown as
 information and never enforced (the author's own model can be picked; the label says so). Every model can be picked: one
@@ -636,7 +644,7 @@ only grew old (they are kept half a minute; `stale`) are no hold: every run read
 claude): Studio verifies the model again before it runs." / 「上次驗證已過期」), and models not verified on this machine yet
 are said the same way, never on each model. The room's pick (`POST
 /api/review-room/<room>/tutor {pick: {provider, model} | null}`, desktop captain, refused on a room that takes no run; null goes
-back to the default) wins over Studio's default (`POST /api/review-room/settings {tutor}`, the room list's select; null is
+back to the default) wins over Studio's default (`POST /api/review-room/settings {tutor}`, the room list's dropdown; null is
 Automatic, below); only a malformed pick is refused (`bad_request`). A picked tutor that cannot run is never refused up front
 nor swapped for another: the offer names it, its label and `warning` say it is held, not verified or not reported by its vendor
 on this machine, and its run fails with the reason (Studio's verification for a listed model; for one entered by hand, the
