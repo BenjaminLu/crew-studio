@@ -1,6 +1,6 @@
 // The web terminal's colours (docs/units/web-terminal.md, "Colours"): every ANSI colour a program writes text in, and its
-// dim (faint, SGR 2) form, reads at WCAG AA (4.5:1 or more) against the terminal's background, in Studio's light theme and
-// its dark one. xterm.js's own palette (Tango) was made for a black background: on Studio's dark surface its black,
+// dim (faint, SGR 2) form, reads at WCAG AA (4.5:1 or more) against the terminal's background (--term-surface: warm paper
+// in Studio's light theme, warm black in its dark one). xterm.js's own palette (Tango) was made for a black background: on Studio's dark surface its black,
 // bright black (the colour of hints and autosuggestions), blue and magenta fell to 1.3–3.5:1, and on the light one its
 // yellow, cyan and whites under 2:1; dim text is drawn at half opacity, which halves the contrast again.
 // Pure: no DOM (tests/terminal-theme.ts runs it under Bun). Loaded before terminals.js.
@@ -8,13 +8,15 @@
 const NAMES = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
   "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite"];
 // black and white swap roles with the background: on a dark surface black is a grey you can read, on a light one white is
-const DARK = ["#8b93a5", "#ff7b72", "#3fb950", "#d29922", "#58a6ff", "#d2a8ff", "#39c5cf", "#c9d1d9",
-  "#a3abbd", "#ffa198", "#56d364", "#e3b341", "#79c0ff", "#e2c5ff", "#56d4dd", "#f0f6fc"];
-const LIGHT = ["#24292f", "#b3261e", "#116329", "#7a4d00", "#0550ae", "#8250df", "#0b6670", "#4b535d",
-  "#57606a", "#a40e26", "#1a7f37", "#6b4500", "#0a58c2", "#6639ba", "#0a5c63", "#353c44"];
+// warm, muted hues on the warm surfaces (the approved terminal look), each still 4.5:1 or more on its side
+const DARK = ["#90887c", "#ef8270", "#9cc67f", "#e3b25c", "#8db4d6", "#d49cc5", "#7cc4ba", "#e5dfd5",
+  "#a39b8f", "#f5a08f", "#b4d69c", "#efc77e", "#a9c8e3", "#e2b6d6", "#9ad3ca", "#f6f1e8"];
+const LIGHT = ["#2a2622", "#b4352a", "#3b7a33", "#8a5c00", "#2e648c", "#8b467a", "#26706a", "#5a554c",
+  "#6b6559", "#a02a20", "#2f6a29", "#7a5100", "#245a80", "#7a3a6a", "#1f625c", "#3d3934"];
 const AA = 4.5, SEEN = 3; // text; what must be seen but is not text (the selection, the cursor: WCAG's non-text contrast)
 // the selection, focused and not, and the text on it: 3:1 or more against the surface, the text at AA on both
-const SELECT = { dark: { background: "#5b7fc7", inactive: "#7a8fb8", text: "#0b0d12" }, light: { background: "#4a6fc0", inactive: "#52699c", text: "#ffffff" } };
+// (warm greys: a selection is no state, so it carries no hue)
+const SELECT = { dark: { background: "#b8ad9b", inactive: "#8f8576", text: "#110f0d" }, light: { background: "#5f574c", inactive: "#756b5f", text: "#ffffff" } };
 const rgb = (hex) => { const h = String(hex).trim().replace(/^#/, ""); const f = h.length === 3 ? [...h].map((c) => c + c).join("") : h.slice(0, 6);
   return /^[0-9a-f]{6}$/i.test(f) ? [0, 2, 4].map((i) => parseInt(f.slice(i, i + 2), 16)) : null; };
 const hex = (c) => "#" + c.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
@@ -31,13 +33,13 @@ const dimOn = (c, bg) => (contrast(c, bg) >= AA ? dimOf(c, bg) : c);
 /** Dark when the background is darker than mid grey. */
 const isDark = (bg) => lum(rgb(bg) || [0, 0, 0]) < 0.18;
 /**
- * The xterm theme for a background and a foreground (Studio's --surface-2 and --text): the 16 ANSI colours for that side,
+ * The xterm theme for a background and a foreground (Studio's --term-surface and --text): the 16 ANSI colours for that side,
  * the foreground raised to AA when a theme's own falls short, and each colour's dim form (dim, for terminals.js's CSS).
  */
 function themeFor(bg, fg, cursor) {
   const b = rgb(bg) ? hex(rgb(bg)) : "#111111", dark = isDark(b), pal = dark ? DARK : LIGHT;
-  let f = rgb(fg) ? hex(rgb(fg)) : dark ? "#e8ebf1" : "#171a21";
-  if (contrast(f, b) < AA) f = dark ? "#e8ebf1" : "#171a21";
+  let f = rgb(fg) ? hex(rgb(fg)) : dark ? "#ede8df" : "#1c1a17";
+  if (contrast(f, b) < AA) f = dark ? "#ede8df" : "#1c1a17";
   // the cursor is the accent where it shows (3:1), else the foreground; the character under it is the background's colour
   const cur = rgb(cursor) && contrast(hex(rgb(cursor)), b) >= SEEN ? hex(rgb(cursor)) : f, sel = SELECT[dark ? "dark" : "light"];
   const theme = { background: b, foreground: f, cursor: cur, cursorAccent: b,

@@ -156,8 +156,8 @@ function pane(t) {
   xterm().then(() => {
     // colours that read (public/term-theme.js): the 16 ANSI colours and their dim forms at 4.5:1 on this background, and
     // xterm keeps any other colour a program asks for (256-colour, truecolor) at 4.5:1 too
-    const TT = window.crewTermTheme, { theme, dim } = TT.themeFor(css("--surface-2", "#111111"), css("--text", "#dddddd"), css("--accent", "#6699ff"));
-    p.host.append(h("style", {}, TT.dimCss(`[data-term-host="${CSS.escape(t.id)}"]`, dim)));
+    const TT = window.crewTermTheme, { theme, dim } = TT.themeFor(css("--term-surface", css("--surface-2", "#111111")), css("--text", "#dddddd"), css("--accent", "#6699ff"));
+    p.dimEl = h("style", {}, TT.dimCss(`[data-term-host="${CSS.escape(t.id)}"]`, dim)); p.host.append(p.dimEl);
     const term = new window.Terminal({ cursorBlink: TM.canWrite, disableStdin: !TM.canWrite, scrollback: 5000, fontSize: 13, allowProposedApi: true, // term.unicode (Unicode 11 widths) is a proposed API
       fontFamily: TERM_FONT, theme, minimumContrastRatio: TT.AA });
     const fit = new window.FitAddon.FitAddon(); term.loadAddon(fit); term.open(p.host); p.term = term; p.fit = fit; unicode11(term); wheelRows(p.host, term);
@@ -175,6 +175,14 @@ function pane(t) {
   }).catch((e) => { p.err = String(e.message || e); p.host.replaceChildren(h("p", { class: "faint" }, T(`The terminal view could not load: ${p.err}`, `終端機畫面無法載入：${p.err}`))); });
   return p;
 }
+// the theme changed (the sidebar's switch, or the system's while it follows the system): every terminal takes the new
+// side's colours at once (warm paper or warm black, docs/units/web-terminal.md "Colours"), its scrollback kept
+function retheme() {
+  const TT = window.crewTermTheme; if (!TT) return;
+  const { theme, dim } = TT.themeFor(css("--term-surface", css("--surface-2", "#111111")), css("--text", "#dddddd"), css("--accent", "#6699ff"));
+  for (const [id, p] of TM.panes) { if (!p.term) continue; try { p.term.options.theme = theme; if (p.dimEl) p.dimEl.textContent = TT.dimCss(`[data-term-host="${CSS.escape(id)}"]`, dim); } catch {} }
+}
+try { new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); matchMedia("(prefers-color-scheme: dark)").addEventListener("change", retheme); } catch {}
 // ---------- output: every pane's terminal on one stream (GET /api/terminals/mux) ----------
 // A browser keeps at most six connections to Studio; one stream per pane would leave none for typing once five panes are
 // open. The page holds one stream for all the terminals in its tabs, opened again when that set changes (each terminal
