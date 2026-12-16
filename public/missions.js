@@ -460,7 +460,13 @@ function runningSec(d, id) {
       : lead ? h("button", { type: "button", class: "ms-who", "data-pr-who": "lead", title: T("The lead agent carries it", "主 agent 帶"), onclick: (e) => { e.stopPropagation(); TM?.dockFocus?.(lead.id, false); } }, icon("terminal", "ic xs"), T("Lead agent", "主 agent")) : null;
     const hand = ro() || d.mission.status === "done" || !window.crewStart ? null : h("button", { type: "button", class: "btn ghost sm ms-hand", "data-pr-hand": p.id, title: T("Start a workflow Task on this PR: the same start as Start a task, its round in the workflow's sandbox", "在這個 PR 開 workflow 任務：跟「開任務」同一個開始，回合在 workflow 的沙盒裡跑"),
       onclick: (e) => { e.stopPropagation(); openStart(d, id, p); } }, icon("shield", "ic xs"), T("Hand to a workflow", "交給 workflow"));
+    // a PR handed to a workflow: the Task's agent rounds so far, as a chain (its sandbox pane streams the latest)
+    const OK = new Set(["passed", "chosen"]), BAD = new Set(["failed", "error", "interrupted"]);
+    const chain = sb?.chain?.length ? h("div", { class: "ms-chain", "data-pr-chain": last }, sb.chain.flatMap((c, k) => [k ? h("span", { class: "ms-chain-a", "aria-hidden": "true" }, "→") : null,
+      h("span", { class: `ms-chain-c${OK.has(c.outcome) ? " ok" : BAD.has(c.outcome) ? " bad" : c.outcome === "running" ? " run" : ""}`, title: `${c.label} · ${T(`round ${c.round}`, `第 ${c.round} 輪`)} · ${c.outcome}` },
+        `${c.label}${c.round > 1 ? ` ${c.round}` : ""}${OK.has(c.outcome) ? " ✓" : BAD.has(c.outcome) ? " ✗" : ""}`)])) : null;
     const el = prRowView(p, h("span", { class: "ms-pr-acts" }, who, hand, unlink("pr", p.id)), id, { "data-plan-pr": p.id, tabindex: "-1" });
+    if (chain) el.append(chain);
     el.prepend(h("span", { class: "ms-prk", title: window.crewTermKeys?.platformOf?.(navigator) === "mac" && i < 9 ? `⌘${i + 1}` : "" }, `PR-${i + 1}`)); return el; };
   const link = ro() ? null : h("form", { class: "ms-inline", onsubmit: (e) => {
     e.preventDefault(); const v = e.target.querySelector("input").value.trim(); if (!v) return;

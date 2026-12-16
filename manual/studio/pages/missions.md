@@ -23,7 +23,7 @@ it. Describe the pages from here, never from memory; read what a Mission holds w
 - **The PR plan.** Its pull requests, numbered PR-1, PR-2, … (⌘1–9 reach them), each with its stage (In review, Needs a
   fix, Ready to merge, Rolling out, Live, or Stage unknown when pull request watch does not know it), what it waits on, its
   environments and a service a release may have missed, in the Pull requests page's own words, and who carries it: the
-  lead agent, or the workflow Task it was handed to. Then its Tasks. **開工 (Start)** is in its head.
+  lead agent, or the workflow Task it was handed to (with that Task's rounds so far, Spec ✓ → Build ✓ → Review ✗ → Build 2). Then its Tasks. **開工 (Start)** is in its head.
 - **開工: the Mission's lead agent.** One click, no confirmation: Studio starts Claude Code on the default crew (Opus unless
   Settings → "A Mission's lead agent" names another model) in a terminal under the Mission, in the first folder it knows,
   with a brief Studio writes from the Mission (its goal, Done when, repositories, folders, pull requests, and its materials

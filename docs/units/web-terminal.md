@@ -191,7 +191,8 @@ round sandbox; nothing about the sandbox changes. Studio only shows it:
 
 - `GET /api/terminals` lists `sandboxes`: each of a Mission's Tasks that ran an agent round (`src/terminal-missions.ts`
   `runInfoOf`, from the engine): `{id: "S-<run>", run, mission, pr, title, status, live, node, nodeLabel, round, rounds,
-  worktree, branch}`; a phone gets no worktree path. A sandbox is no terminal: nothing runs in a PTY for it.
+  worktree, branch, chain}` (`chain`: its last eight agent rounds, which the PR plan draws as Spec ✓ → Build ✓ → Review ✗ →
+  Build 2 on the PR's row); a phone gets no worktree path. A sandbox is no terminal: nothing runs in a PTY for it.
 - Its pane is the real xterm, **read only**: created without input, its input element removed, and a press on it takes the
   keys from any terminal that had them, so nothing typed while looking at a round reaches another agent. It is fed the
   round's transcript as the Task's round page reads it (`GET /api/node-runs/<run>/<node>/<round>/transcript?after=N`,

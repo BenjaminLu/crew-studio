@@ -351,3 +351,8 @@ button.ms-meta-lead:focus-visible{outline:2px solid var(--brand);outline-offset:
 .ms-plan-acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
 .ms-dpane .wt-pn{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ms-dpane.ro .wt-pb,.ms-dpane.ro .wt-pw{display:none}
+.ms-chain{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:3px 4px;align-items:center;margin-left:26px;font:11px var(--f-mono);color:var(--text-3);min-width:0}
+.ms-chain-c{border:1px solid var(--border);border-radius:4px;padding:0 5px;line-height:18px;color:var(--text-2);white-space:nowrap}
+.ms-chain-c.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 35%,var(--border))}
+.ms-chain-c.bad{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 35%,var(--border))}
+.ms-chain-c.run{color:var(--text);font-weight:600;border-color:var(--run)}

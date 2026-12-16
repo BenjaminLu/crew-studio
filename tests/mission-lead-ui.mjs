@@ -70,7 +70,8 @@ const BUN = process.versions.bun ? process.execPath : execFileSync("which", ["bu
 const TOKEN = "mission-lead-ui-session";
 const env = { ...process.env }; for (const k of ["GITHUB_TOKEN", "GH_TOKEN", "CREW_GITHUB_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "CREW_BROWSER", "CREW_APP_WINDOW"]) delete env[k];
 // the round the sandbox pane shows: what GET /api/node-runs/R-7/build/2/transcript answers (a fixture: no workflow runs here)
-const SB = { id: "S-R-7", run: "R-7", mission: "M-01", pr: "acme/app#1408", title: "App checkout v2", status: "running", live: true, node: "build", nodeLabel: "Build", round: 2, rounds: 4, worktree: wt, branch: "crew/R-7-checkout-v2", startedAt: "2026-12-16T01:00:00.000Z", endedAt: null };
+const SB = { id: "S-R-7", run: "R-7", mission: "M-01", pr: "acme/app#1408", title: "App checkout v2", status: "running", live: true, node: "build", nodeLabel: "Build", round: 2, rounds: 4, worktree: wt, branch: "crew/R-7-checkout-v2", startedAt: "2026-12-16T01:00:00.000Z", endedAt: null,
+  chain: [{ label: "Spec", round: 1, outcome: "passed" }, { label: "Build", round: 1, outcome: "passed" }, { label: "Review", round: 1, outcome: "failed" }, { label: "Build", round: 2, outcome: "running" }] };
 const ROUND = [{ kind: "text", t: null, text: "照 review 改：flag TTL 縮短、加切回演練" }, { kind: "tool", t: null, name: "Bash", args: { command: "bun test src/checkout" } },
   { kind: "toolResult", t: null, body: "✓ 42 pass\n0 fail", isError: false }, { kind: "text", t: null, text: "\u001b[2Jbuild round 2 done" }];
 try {
@@ -104,6 +105,8 @@ try {
   const plan = await p.locator("[data-plan-pr]").evaluateAll((es) => es.map((e) => ({ id: e.dataset.planPr, k: e.querySelector(".ms-prk")?.textContent, hand: !!e.querySelector("[data-pr-hand]"), who: e.querySelector("[data-pr-who]")?.textContent || "" })));
   ok(plan.length === 2 && plan[0].k === "PR-1" && plan[1].k === "PR-2" && plan.every((x) => x.hand), "the PR plan numbers each PR and offers 交給 workflow on each", JSON.stringify(plan));
   ok(/workflow R-7/.test(plan[1].who), "a PR handed to a workflow Task says so (workflow R-7)", JSON.stringify(plan[1]));
+  const chain = await p.locator('[data-pr-chain="R-7"] .ms-chain-c').allInnerTexts();
+  ok(chain.join(" → ") === "Spec ✓ → Build ✓ → Review ✗ → Build 2", "and shows its Task's rounds so far as a chain", JSON.stringify(chain));
   ok(await p.locator('[data-dock-pane="S-R-7"]').count() === 1 && await p.locator("[data-mission-start-lead]").count() >= 1, "before 開工 the dock shows the workflow Task's pane, and 開工 is offered");
   await shot(p, "mission-before-1440-light.png");
 

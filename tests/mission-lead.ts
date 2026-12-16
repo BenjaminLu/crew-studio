@@ -143,6 +143,7 @@ try {
   const sb = lst.j.sandboxes?.find((x: any) => x.run === run);
   ok(!!sb && sb.id === `S-${run}` && sb.mission === m1.id && sb.pr === "acme/ledger#212" && sb.node === "build" && sb.nodeLabel === "Build" && sb.round === 1 && sb.worktree === wt && sb.branch === "crew/R-1-cutover",
     "GET /api/terminals lists the Task as a sandbox: run, node, round, its PR, its worktree", JSON.stringify(lst.j.sandboxes));
+  ok(Array.isArray(sb?.chain) && sb.chain.at(-1)?.label === "Build" && sb.chain.at(-1)?.round === 1, "with its agent rounds so far, for the PR plan's chain", JSON.stringify(sb?.chain));
   ok(!lst.j.terminals.some((t: any) => t.id === sb?.id), "a sandbox is no terminal: nothing runs in a PTY for it");
   const lp = await call(req("GET", "/api/terminals"), phone);
   ok(lp.j.sandboxes?.find((x: any) => x.run === run)?.worktree === null, "a phone gets the sandbox without the worktree's path");
