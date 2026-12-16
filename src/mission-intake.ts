@@ -6,7 +6,7 @@
 //   readSource    the text of a source: GitHub through an injected fetch and Studio's token, a file (Markdown, text, HTML,
 //                 or .docx/.doc/.rtf/.odt through macOS textutil, an argument vector run by an injected runner), at most 2 MB
 //   draftFromText the pure drafting rules (spec §4); htmlToText keeps headings, list items, checkboxes and links
-import { closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { spawnRun, type PickRun } from "./folder-picker";
@@ -111,6 +111,13 @@ async function readGithub(p: { owner: string; repo: string; number: number }, d:
  *  in between the check and the read. A symlink is followed only by realpath, and its target's extension decides. */
 function readBytes(full: string): { bytes: Buffer; ext: string } {
   let real: string; try { real = realpathSync(full); } catch { throw new IntakeError(404, "notFound", "There is no file at that path.", "這個路徑沒有檔案。"); }
+  // the target's type first: a link to a device or anything Studio does not read is never opened
+  const ext = extname(real).toLowerCase();
+  if (![...PLAIN, ...HTML, ...TEXTUTIL].includes(ext)) {
+    // a folder is said so (stat reads the entry, it opens nothing)
+    let dir = false; try { dir = statSync(real).isDirectory(); } catch {}
+    throw dir ? new IntakeError(400, "folder", "That is a folder. Choose one file.", "這是資料夾，請選一個檔案。") : unsupportedType(ext);
+  }
   let fd: number;
   try { fd = openSync(real, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW); }
   catch (e: any) { throw e?.code === "ENOENT" ? new IntakeError(404, "notFound", "There is no file at that path.", "這個路徑沒有檔案。") : new IntakeError(400, "unreadable", "Studio could not read that file.", "Studio 讀不了這個檔案。"); }
@@ -119,8 +126,6 @@ function readBytes(full: string): { bytes: Buffer; ext: string } {
     if (st.isDirectory()) throw new IntakeError(400, "folder", "That is a folder. Choose one file.", "這是資料夾，請選一個檔案。");
     if (!st.isFile()) throw new IntakeError(400, "notAFile", "That is not a regular file.", "這不是一般檔案。");
     if (st.size > MAX_BYTES) throw tooBig();
-    const ext = extname(real).toLowerCase();
-    if (![...PLAIN, ...HTML, ...TEXTUTIL].includes(ext)) throw unsupportedType(ext);
     const buf = Buffer.alloc(MAX_BYTES + 1); let n = 0;
     for (;;) { let r = 0; try { r = readSync(fd, buf, n, buf.length - n, null); } catch { throw new IntakeError(400, "unreadable", "Studio could not read that file.", "Studio 讀不了這個檔案。"); } if (r <= 0) break; n += r; if (n >= buf.length) break; }
     if (n > MAX_BYTES) throw tooBig();
@@ -171,14 +176,25 @@ const decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: 
   return ENT[e.toLowerCase()] ?? m;
 });
 /** `s` without each `open`…`close` span (case-insensitive); an unclosed one is kept. Found with indexOf, so a run of
- *  unclosed openers costs one scan, not one per opener. `tag`: the opener is a tag name, so "<head" is not "<header". */
+ *  unclosed openers costs one scan, not one per opener. `tag`: open and close are tag names ("<head", "</head"), so
+ *  "<head" is not "<header", and the end tag runs to its ">" ("</script >", "</script\n>"). */
 export function dropSpans(s: string, open: string, close: string, tag = false): string {
   const low = s.toLowerCase(), o = open.toLowerCase(), c = close.toLowerCase(), out: string[] = []; let i = 0, from = 0;
+  const named = (at: number) => !/[a-z0-9-]/.test(low[at] ?? "");
+  /** where the close at or after `at` ends, or -1 */
+  const closeEnd = (at: number) => {
+    for (let b = low.indexOf(c, at); b >= 0; b = low.indexOf(c, b + c.length)) {
+      if (!tag) return b + c.length;
+      if (!named(b + c.length)) continue;
+      const gt = low.indexOf(">", b + c.length); return gt < 0 ? -1 : gt + 1;
+    }
+    return -1;
+  };
   for (;;) {
     const a = low.indexOf(o, from); if (a < 0) break;
-    if (tag && /[a-z0-9-]/.test(low[a + o.length] ?? "")) { from = a + o.length; continue; }
-    const b = low.indexOf(c, a + o.length); if (b < 0) break;
-    out.push(s.slice(i, a), " "); i = from = b + c.length;
+    if (tag && !named(a + o.length)) { from = a + o.length; continue; }
+    const e = closeEnd(a + o.length); if (e < 0) break;
+    out.push(s.slice(i, a), " "); i = from = e;
   }
   out.push(s.slice(i)); return out.join("");
 }
@@ -188,11 +204,12 @@ const BLOCK = new Set(["p", "div", "ul", "ol", "table", "thead", "tbody", "secti
  *  One pass over the tags with indexOf: no regular expression runs across the document, so no input makes it slow. */
 export function htmlToText(html: string): string {
   let s = dropSpans(String(html ?? ""), "<!--", "-->");
-  for (const t of ["script", "style", "head", "title", "noscript"]) s = dropSpans(s, `<${t}`, `</${t}>`, true);
+  for (const t of ["script", "style", "head", "title", "noscript"]) s = dropSpans(s, `<${t}`, `</${t}`, true);
   s = s.replace(/\s+/g, " ");
   const out: string[] = []; let i = 0, link: { href: string; at: number } | null = null;
+  // a link's text broken over lines (a <br> inside it) keeps its text and the bare URL: "[..](..)" never spans lines
   const closeLink = () => { if (!link) return; const t = decode(out.splice(link.at).join("")).trim(), u = decode(link.href);
-    out.push(t && t !== u ? `[${t.replace(/[[\]]/g, "")}](${u})` : ` ${u} `); link = null; };
+    out.push(!t || t === u ? ` ${u} ` : t.includes("\n") ? `${t} ${u} ` : `[${t.replace(/[[\]]/g, "")}](${u})`); link = null; };
   for (;;) {
     const lt = s.indexOf("<", i); if (lt < 0) { out.push(s.slice(i)); break; }
     const gt = s.indexOf(">", lt); if (gt < 0) { out.push(s.slice(i)); break; }
@@ -201,6 +218,8 @@ export function htmlToText(html: string): string {
     const tag = s.slice(lt + 1, Math.min(gt, lt + 4001)), m = /^(\/?)([a-zA-Z][a-zA-Z0-9]{0,15})/.exec(tag);
     if (!m) { out.push(s.slice(lt, gt + 1)); continue; }
     const end = m[1] === "/", name = m[2].toLowerCase(), attrs = tag.slice(m[0].length);
+    // an unclosed <a> ends at the next block, list item, heading or table cell, never swallowing the rest
+    if (BLOCK.has(name) || name === "li" || name === "tr" || name === "td" || name === "th" || /^h[1-6]$/.test(name)) closeLink();
     if (name === "a") { if (end) closeLink(); else { closeLink(); const h = /\bhref\s{0,5}=\s{0,5}["'](https?:\/\/[^"']{1,2100})["']/i.exec(attrs); if (h) link = { href: h[1], at: out.length }; } continue; }
     if (name === "input") { if (/type\s{0,5}=\s{0,5}["']?checkbox/i.test(attrs)) out.push(/\bchecked\b/i.test(attrs) ? "[x] " : "[ ] "); else out.push(" "); continue; }
     if (name === "li") { out.push(end ? "\n" : /data-inline-task-id/i.test(attrs) ? (/class\s{0,5}=\s{0,5}["'][^"']{0,500}\bchecked\b/i.test(attrs) ? "\n- [x] " : "\n- [ ] ") : "\n- "); continue; }

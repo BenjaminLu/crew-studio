@@ -261,16 +261,34 @@ for (const [expr, what] of [
   [`"Acceptance criteria" + ".".repeat(65000) + "x"`, "a 65k section-name line of dots"],
   [`"- ".repeat(32000) + "x"`, "a 65k line of - -"],
   [`("# a" + " ".repeat(2000) + "x\\n").repeat(500)`, "500 heading lines of 2k spaces"],
+  // under LONG_LINE (8 KB), where the bounded patterns themselves run
+  [`("[".repeat(8000) + "\\n").repeat(8)`, "8 lines of 8k ["],
+  [`("![".repeat(4000) + "\\n").repeat(8)`, "8 lines of 4k !["],
+  [`("https://example.com/a" + ".".repeat(7000) + "x\\n").repeat(8)`, "8 links each with a 7k punctuation run"],
+  [`("Acceptance criteria" + ".".repeat(7000) + "x\\n").repeat(8)`, "8 section-name lines of 7k dots"],
 ] as [string, string][]) { const ms = timed(expr); ok(ms < 200, `${what} drafts in under 200 ms`, `${ms} ms`); }
 for (const [html, what] of [['<a href="https://example.com/x">', "links"], ["<script>", "scripts"], ["<!--", "comments"], ["<li class='", "list items"], ["<input ", "inputs"], ["<a ", "anchors"], ["<", "brackets"]] as [string, string][]) {
   const t = performance.now(); htmlToText(html.repeat(65000)); const ms = performance.now() - t; ok(ms < 200, `HTML with 65k unclosed ${what} converts in under 200 ms`, `${ms} ms`); }
 { const t = performance.now(); draftFromText({ text: "<!--".repeat(65000), source: { kind: "text" } }); const ms = performance.now() - t; ok(ms < 200, "a 65k run of unclosed comments drafts in under 200 ms", `${ms} ms`); }
+// an unclosed link ends at the next block, list item or heading; link text broken over lines keeps its text and a bare URL
+{ const t = htmlToText('<p>See <a href="https://example.com/r">runbook</p><h2>Done when</h2><ul><li>One</li><li>Two</li></ul>');
+  const d = draftFromText({ text: t, source: { kind: "text" } });
+  ok(J(d.done.map((x) => x.text)) === J(["One", "Two"]) && /\[runbook\]\(https:\/\/example\.com\/r\)/.test(t), "an unclosed <a> ends at the next block: the list after it is untouched", J([t, d.done]));
+  const u = htmlToText('<a href="https://example.com/r">one<br>two</a>');
+  ok(!/\]\(/.test(u) && /one/.test(u) && /two/.test(u) && /https:\/\/example\.com\/r/.test(u), "link text over two lines: the text and the bare URL, no [..](..)", u);
+  ok(htmlToText('<td><a href="https://example.com/c">cell</td><td>next</td>').includes("[cell](https://example.com/c)") && !/next\]/.test(htmlToText('<td><a href="https://example.com/c">cell</td><td>next</td>')), "an unclosed link in a table cell ends with the cell"); }
+// a script or style closed with a space or a newline before ">" is still dropped; </scripts> does not close it
+for (const close of ["</script >", "</script\n>", "</SCRIPT\t>", "</script foo>"]) { const t = htmlToText(`<p>Before</p><script>var secret = 1;${close}<p>After</p>`); ok(!/secret/.test(t) && /Before/.test(t) && /After/.test(t), `a script closed by ${J(close)} is dropped`, t); }
+ok(htmlToText("<style>x{}</styles><p>Kept</p>").includes("x{}"), "</styles> does not close a <style> (an unclosed one is kept)");
 ok(/^Site$/m.test(htmlToText("<head><title>x</title></head><header>Site</header><p>Body</p>")) && /Body/.test(htmlToText("<header>Site</header><p>Body</p>")), "<header> is not <head>: its text stays");
 
 // a FIFO answers at once (a read would wait for a writer forever); a symlink is read only when its target's type is allowed
 { const fifo = join(docs, "pipe.md"); spawnSync("mkfifo", [fifo]);
   const t = performance.now(), race = await Promise.race([read({ kind: "file", path: fifo }), new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
   ok(race !== null && race.status === 400 && race.j.code === "notAFile" && performance.now() - t < 1000, "a FIFO named .md: 400 notAFile at once", J(race)); }
+// the extension is checked on the link's target before anything is opened: a link to a device is never opened
+symlinkSync("/dev/zero", join(docs, "zero.md"));
+a = await read({ kind: "file", path: join(docs, "zero.md") }); ok(a.status === 400 && a.j.code === "unsupportedType", "a symlink x.md to /dev/zero is refused by its target's type, before any open", J(a.j));
 symlinkSync("/etc/hosts", join(docs, "hosts.md"));
 a = await read({ kind: "file", path: join(docs, "hosts.md") });
 ok(a.status === 400 && a.j.code === "unsupportedType" && !/localhost/.test(J(a.j)), "a symlink x.md to /etc/hosts is refused: its target's type is not one Studio reads", J(a.j));
