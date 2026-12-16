@@ -278,7 +278,8 @@ A merged pull request stays on the page until it runs in production. Two more ta
   default is `develop`) sets a production environment detected by "branch" on that branch, or those rows are left out.
 - **Environments**: the same settings as the open rows (or the repository's own GitHub environments), read against the
   **merge commit** (squash or merge), never the old head: an environment has the pull request when the commit it runs
-  contains the merge commit (`compare`). A GitHub Deployment environment: its newest successful deployment of the last
+  contains the merge commit (`compare`, read at its second page of one commit: the status without the changed files, which
+  the first page carries and which pass the 1 MB Studio reads between commits far apart). A GitHub Deployment environment: its newest successful deployment of the last
   five; a check run: on the merge commit; a branch deployment and an image tag in a file: as for the open rows.
 - **State**: merged → each pre-production environment → in production. A row waits on the environment after the
   furthest one that has it (the first when none does). In every production environment it moves to "Live", from the
@@ -376,7 +377,8 @@ Code: `src/pr-watch-missed.ts` (the deterministic part and the judge), the refre
   writer (production) …`), its address the changed declaration it reaches, pinned to the merge commit.
 - **Reads**: at most 200 a refresh for all of it, its own budget beside the refresh's (`READ_BUDGET`), never spent from
   it, so this check never fails a refresh; past it a service reads "not analysed this refresh" (the deploy path's tag
-  list and compare reads are its own too, when the refresh has not made them). A file GitHub does not return (5xx,
+  list and compare reads are its own too, when the refresh has not made them; a compare reads its status page, as
+  the merged rows' does). A file GitHub does not return (5xx,
   network) is "not analysed this refresh" and that analysis is not kept, so the next refresh reads it again; a file over
   the 1 MB Studio reads is skipped like a missing one (a fixed answer, kept). The analysis
   of an entry at a merge commit, each config commit's lines and each verdict are kept in `<data>/pr-watch/missed.json`
