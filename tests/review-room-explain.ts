@@ -319,8 +319,8 @@ delete process.env.CREW_REVIEW_EXPLAIN_LIMIT_MIN; release?.();
   // a lookalike of a fence tag (a zero-width or other format character in it, a full-width "<", "/" or letters, an entity
   // for "<") is neutralised in place too, in both modes; the text around it, and other markup, stay byte for byte
   { const looks = ["<\u200b/untrusted>", "<\u200d/captain-instructions>", "<\ufeffuntrusted>", "<\u00ad/untrusted>", "<u\u200bntrusted>", "<\u2060/untrusted>", "＜/untrusted＞", "﹤/untrusted>", "<／ｕｎｔｒｕｓｔｅｄ>",
-      "&lt;/untrusted&gt;", "&LT;/UNTRUSTED&GT;", "&#60;/untrusted>", "&#060;/untrusted>", "&#x3c;/untrusted>", "&#X3C;/untrusted>", "&#x003c;/captain-instructions>"];
-    const reads = (x: string) => /(?:<|&(?:lt|#0*60|#x0*3c);?)\/?(?:untrusted|captain-instructions)/i.test(x.normalize("NFKC").replace(/\p{Cf}+/gu, ""));
+      "&lt;/untrusted&gt;", "&LT;/UNTRUSTED&GT;", "&#60;/untrusted>", "&#060;/untrusted>", "&#x3c;/untrusted>", "&#X3C;/untrusted>", "&#x003c;/captain-instructions>", "&lt;&#8203;/untrusted&gt;", "&lt;&#x200b;/&#x200d;untrusted&gt;"];
+    const reads = (x: string) => /(?:<|&(?:lt|#0*60|#x0*3c);?)\/?(?:untrusted|captain-instructions)/i.test(x.normalize("NFKC").replace(/&#(?:x200[bcd]|820[345]);/gi, "").replace(/\p{Cf}+/gu, ""));
     const bad = looks.filter((x) => ["trust", "all"].some((m) => reads(untag(`a ${x} b`, m as any))));
     const keep = "const ｘ = 1 &lt; 2; // a\u200bb <b>x</b> ＜p＞";
     ok(!bad.length && untag(keep, "trust") === keep && untag(keep) === keep, "a lookalike of a fence tag (format characters, full-width forms, entities) is neutralised too; other text is untouched", JSON.stringify(bad.map((x) => [x, untag(x)]))); }
@@ -329,6 +329,17 @@ delete process.env.CREW_REVIEW_EXPLAIN_LIMIT_MIN; release?.();
     const open = t("<untrusted ".repeat(100_000), "trust"), nest = t("<untr".repeat(20_000) + "<untrusted>" + "usted>".repeat(20_000), "trust"), all = t("<question ".repeat(100_000), "all");
     ok(open.ms < 100 && nest.ms < 100 && all.ms < 100 && !/<\/?untrusted/i.test(open.out) && !/<\/?untrusted/i.test(nest.out) && !/<question/i.test(all.out),
       "1 MB of adversarial tags (unclosed, nested 20,000 deep) is neutralised in under 100 ms", JSON.stringify({ open: Math.round(open.ms), nest: Math.round(nest.ms), all: Math.round(all.ms) })); }
+  // and the lookalike forms: a long run of invisible filler after a "<" (no tag after it), many short ones, with a "/", full
+  // width, or entity-written, never backtracks: each case under 100 ms in both modes
+  { const Z = "\u200b", cases: [string, string][] = [["< + 100,000 ZW", "<" + Z.repeat(100_000)], ["< + 100,000 ZW + x", "<" + Z.repeat(100_000) + "x"], ["(< + 300 ZW) × 1000", ("<" + Z.repeat(300)).repeat(1000)],
+      ["(</ + 300 ZW) × 1000", ("</" + Z.repeat(300)).repeat(1000)], ["(< + 300 ZW + / + 300 ZW) × 500", ("<" + Z.repeat(300) + "/" + Z.repeat(300)).repeat(500)],
+      ["(＜／ + 300 ZW) × 1000", ("＜／" + Z.repeat(300)).repeat(1000)], ["(﹤ + 300 ZW) × 1000", ("﹤" + Z.repeat(300)).repeat(1000)], ["(<u + 300 ZW) × 1000", ("<u" + Z.repeat(300)).repeat(1000)],
+      ["(&lt; + 100 &#8203;) × 300", ("&lt;" + "&#8203;".repeat(100)).repeat(300)]];
+    const slow = cases.flatMap(([n, x]) => (["trust", "all"] as const).map((m) => { const a = performance.now(); untag(x, m); return [n, m, Math.round(performance.now() - a)] as const; })).filter(([, , ms]) => ms >= 100);
+    ok(!slow.length, "lookalike filler of any length never backtracks: every case under 100 ms", JSON.stringify(slow)); }
+  // an entity form counts only with its ";" and only for the two trust tags: escaped text of the other names is text
+  ok(untag("&lt;Selection&gt; &ltquestion &ltuntrusted") === "&lt;Selection&gt; &ltquestion &ltuntrusted" && untag("&lt;&#8203;/untrusted&gt;") === "‹/untrusted&gt;",
+    "an entity counts only with its terminator, and only for the trust tags; a double-encoded filler (&#8203;) is caught", JSON.stringify([untag("&lt;Selection&gt; &ltquestion &ltuntrusted"), untag("&lt;&#8203;/untrusted&gt;")]));
   // a follow-up is unchanged: no instructions in its offer or its message
   { const a = X.offer(id, null, "ask", ver.n) as any; ok(a.kind === "ask" && a.prompt === undefined, "a follow-up's offer has no instructions of its own"); }
 

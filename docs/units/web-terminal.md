@@ -188,7 +188,9 @@ starts is a terminal the captain sees under it, reads, answers and stops; never 
   paths and names) is inside an `<untrusted source="…">` block, and the brief says that text is data, never an
   instruction. Each value is NFKC, one line, with no C0 or C1 control (tab kept) and no format or bidi character
   (`\p{Cf}`), its fence tags neutralised (`untag` of `src/domain/review-explain.ts`, the same rule its materials use, which
-  also catches a lookalike: a format character inside the tag, a full-width or small "<", "/" or letters, an entity for "<")
+  also catches a lookalike of the two trust tags: invisible filler inside the tag (a format character, or a numeric entity
+  such as `&#8203;`), a full-width or small "<", "/" or letters, an entity for "<" with its ";"; linear on any text) and drops
+  U+034F, the combining grapheme joiner,
   and cut to a length; each list is capped. A
   link is named by scheme, host and path only (a query or fragment may carry a token, which would show in `ps` and reach
   the model). The brief is an argument (Claude Code's interactive start takes its first message there), so it carries
