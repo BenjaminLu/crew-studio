@@ -10,10 +10,10 @@
   --text:#1c1a17; --text-2:#5a554c; --text-3:#68625a;
   --accent:#1c1a17; --accent-hover:#3a3631; --accent-soft:#e8e3d8; --accent-text:#1c1a17; --on-accent:#faf8f3;
   --ink:#1c1a17; --on-ink:#faf8f3; --brand:#1c1a17; --brand-soft:#e3ded3;
-  --run:#4f5b66; --run-soft:#e3e6e8; --live:#2f655e; --live-soft:#dce8e5; --idle:#9a9386;
+  --run:#4f5b66; --run-soft:#e3e6e8; --live:#2f655e; --live-soft:#dce8e5; --idle:#857e71;
   --on-bad:#ffffff; --on-ok:#ffffff; --on-warn:#ffffff; --on-human:#ffffff; /* text on a solid status fill (AA in both themes) */
   --ok:#2f655e; --ok-soft:#dce8e5; --warn:#945600; --warn-soft:#f5e6cc; --bad:#a3382a; --bad-soft:#f3ddd7; --human:#945600; --human-soft:#f5e6cc;
-  --t-spec:#3c4f5a; --t-diff:#3f5f34; --t-html:#7a5515; --t-video:#82394a; --t-doc:#68625a; --t-audio:#5b5a20;
+  --t-spec:#3d3933; --t-diff:#3d3933; --t-html:#3d3933; --t-video:#3d3933; --t-doc:#3d3933; --t-audio:#3d3933; /* file kinds: identities, neutral */
   --diff-add:#e5efdb; --diff-add-t:#2f5a26; --diff-del:#f7e1db; --diff-del-t:#8b2a1d; --diff-hunk:#5a554c;
   --term-bg:#110f0d; --term-fg:#e5dfd5; --term-dim:#8f877b; --term-ok:#9cc67f; --term-bad:#ef8270; --term-cmd:#8db4d6;
   --term-surface:#fbfaf6; /* the web terminal's own background (public/term-theme.js): warm paper here, warm black in dark */
@@ -29,10 +29,10 @@
   --text:#ede8df; --text-2:#b8b0a3; --text-3:#9a9286;
   --accent:#ede8df; --accent-hover:#d6d0c5; --accent-soft:#332e28; --accent-text:#ede8df; --on-accent:#171513;
   --ink:#ede8df; --on-ink:#171513; --brand:#ede8df; --brand-soft:#433c35;
-  --run:#a9b4be; --run-soft:#252a2e; --live:#86c2b8; --live-soft:#18302c; --idle:#7a7268;
+  --run:#a9b4be; --run-soft:#252a2e; --live:#86c2b8; --live-soft:#18302c; --idle:#857d72;
   --on-bad:#1a0b08; --on-ok:#0b1a17; --on-warn:#1a1100; --on-human:#1a1100;
   --ok:#86c2b8; --ok-soft:#18302c; --warn:#e3a54f; --warn-soft:#372814; --bad:#ec8a78; --bad-soft:#3a1c17; --human:#e3a54f; --human-soft:#372814;
-  --t-spec:#b5c6cf; --t-diff:#b4d0a4; --t-html:#e8c88e; --t-video:#eeb0bd; --t-doc:#9a9286; --t-audio:#d2d08f;
+  --t-spec:#d6d0c6; --t-diff:#d6d0c6; --t-html:#d6d0c6; --t-video:#d6d0c6; --t-doc:#d6d0c6; --t-audio:#d6d0c6;
   --diff-add:#1c2b19; --diff-add-t:#b4d0a4; --diff-del:#341a16; --diff-del-t:#f0ad93; --diff-hunk:#b8b0a3;
   --term-surface:#110f0d;
   --a1:#2d2924; --a1t:#d6d0c6; --a2:#2d2924; --a2t:#d6d0c6; --a3:#2d2924; --a3t:#d6d0c6; --a4:#2d2924; --a4t:#d6d0c6; --a5:#2d2924; --a5t:#d6d0c6; --a6:#2d2924; --a6t:#d6d0c6;
@@ -44,10 +44,10 @@
   --text:#ede8df; --text-2:#b8b0a3; --text-3:#9a9286;
   --accent:#ede8df; --accent-hover:#d6d0c5; --accent-soft:#332e28; --accent-text:#ede8df; --on-accent:#171513;
   --ink:#ede8df; --on-ink:#171513; --brand:#ede8df; --brand-soft:#433c35;
-  --run:#a9b4be; --run-soft:#252a2e; --live:#86c2b8; --live-soft:#18302c; --idle:#7a7268;
+  --run:#a9b4be; --run-soft:#252a2e; --live:#86c2b8; --live-soft:#18302c; --idle:#857d72;
   --on-bad:#1a0b08; --on-ok:#0b1a17; --on-warn:#1a1100; --on-human:#1a1100;
   --ok:#86c2b8; --ok-soft:#18302c; --warn:#e3a54f; --warn-soft:#372814; --bad:#ec8a78; --bad-soft:#3a1c17; --human:#e3a54f; --human-soft:#372814;
-  --t-spec:#b5c6cf; --t-diff:#b4d0a4; --t-html:#e8c88e; --t-video:#eeb0bd; --t-doc:#9a9286; --t-audio:#d2d08f;
+  --t-spec:#d6d0c6; --t-diff:#d6d0c6; --t-html:#d6d0c6; --t-video:#d6d0c6; --t-doc:#d6d0c6; --t-audio:#d6d0c6;
   --diff-add:#1c2b19; --diff-add-t:#b4d0a4; --diff-del:#341a16; --diff-del-t:#f0ad93; --diff-hunk:#b8b0a3;
   --term-surface:#110f0d;
   --a1:#2d2924; --a1t:#d6d0c6; --a2:#2d2924; --a2t:#d6d0c6; --a3:#2d2924; --a3t:#d6d0c6; --a4:#2d2924; --a4t:#d6d0c6; --a5:#2d2924; --a5t:#d6d0c6; --a6:#2d2924; --a6t:#d6d0c6;
@@ -115,7 +115,8 @@ h2{font-size:15px;font-weight:600;margin:0}
 .btn:disabled{opacity:.5;cursor:default}
 .badge{display:inline-flex;align-items:center;gap:5px;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:500;border:1px solid var(--border);color:var(--text-2);background:var(--surface);white-space:nowrap}
 .badge.ok{background:var(--ok-soft);color:var(--ok);border-color:transparent}
-.badge.run{background:var(--run-soft);color:var(--run);border-color:transparent}
+.badge.run{background:var(--run-soft);color:var(--text);font-weight:600;border-color:transparent}
+.badge.run .d{background:var(--run)}
 .badge.human{background:var(--human-soft);color:var(--human);border-color:transparent}
 .badge.bad{background:var(--bad-soft);color:var(--bad);border-color:transparent}
 .badge.warn{background:var(--warn-soft);color:var(--warn);border-color:transparent}
@@ -126,6 +127,10 @@ h2{font-size:15px;font-weight:600;margin:0}
 .ava.lg{width:36px;height:36px;border-radius:9px;font-size:13px}
 .ava .sd{position:absolute;right:-3px;bottom:-3px;width:10px;height:10px;border-radius:50%;border:2px solid var(--surface)}
 .pulse{animation:pulse 1.6s infinite}
+/* running: a solid slate dot that breathes (opacity); asked for less motion, a still halo around it instead */
+@keyframes runpulse{0%,100%{opacity:1}50%{opacity:.45}}
+.badge.run .d,.sdot.run,.tk-dot.run{animation:runpulse 1.8s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.badge.run .d,.sdot.run,.tk-dot.run,.wt-dot.working,.st .d.pulse{animation:none!important;box-shadow:0 0 0 2.5px color-mix(in srgb,var(--run) 32%,transparent)}}
 @keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,currentColor 55%,transparent)}70%{box-shadow:0 0 0 6px transparent}100%{box-shadow:0 0 0 0 transparent}}
 .skel{background:linear-gradient(90deg,var(--surface-2),var(--surface-3),var(--surface-2));background-size:200% 100%;animation:sk 1.2s infinite;border-radius:6px}
 @keyframes sk{to{background-position:-200% 0}}
@@ -191,7 +196,7 @@ h2{font-size:15px;font-weight:600;margin:0}
 .field{display:grid;gap:6px}
 .field label,.field .lbl{font-size:12px;color:var(--text-2);font-weight:500}
 .input,.field input,.field select,.field textarea{background:var(--surface);border:1px solid var(--border-strong);border-radius:6px;padding:6px 10px;min-height:34px;width:100%;font-size:13px}
-.field input:focus,.field select:focus,.field textarea:focus,.input:focus{outline:2px solid var(--brand-soft);border-color:var(--brand)}
+.field input:focus,.field select:focus,.field textarea:focus,.input:focus{outline:2px solid var(--brand);outline-offset:1px;border-color:var(--brand)}
 .field textarea{min-height:84px;resize:vertical;font-family:var(--f-mono);font-size:12px;line-height:1.5}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{border:1px solid var(--border-strong);border-radius:99px;padding:3px 10px;font-size:12px;background:var(--surface);color:var(--text-2);min-height:28px;display:inline-flex;align-items:center;gap:6px}
@@ -274,7 +279,7 @@ pre.json{margin:0;background:var(--surface-2);border:1px solid var(--border);bor
 .tile-name{font-weight:600}
 .tile-task{font-size:12px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .st{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500}
-.st .d{width:7px;height:7px;border-radius:50%;background:currentColor;color:inherit}
+.st .d{width:7px;height:7px;border-radius:50%;background:var(--st-dot,currentColor);color:var(--st-dot,inherit)}
 .tile-stats{display:flex;gap:12px;font-size:12px;color:var(--text-3);flex-wrap:wrap;font-variant-numeric:tabular-nums}
 .screen{position:relative;height:156px;border-radius:8px;overflow:hidden;border:1px solid var(--border)}
 .screen.big{height:320px}
@@ -351,7 +356,7 @@ body.chat-closed .chat{display:none}
 .chat-sug{display:flex;gap:6px;flex-wrap:wrap;padding:0 16px 10px}
 .chat-form{display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--border);align-items:flex-end}
 .chat-form textarea{flex:1;min-width:0;background:var(--surface);border:1px solid var(--border-strong);border-radius:8px;padding:9px 12px;min-height:42px;max-height:160px;resize:none;font-size:15px;line-height:1.45}
-.chat-form textarea:focus{outline:2px solid var(--brand-soft);border-color:var(--brand)}
+.chat-form textarea:focus{outline:2px solid var(--brand);outline-offset:1px;border-color:var(--brand)}
 .fab{position:fixed;right:20px;bottom:20px;z-index:60;display:none;align-items:center;gap:8px;background:var(--text);color:var(--bg);border:0;border-radius:99px;padding:10px 16px 10px 12px;font-weight:500;box-shadow:var(--shadow-2);min-height:44px}
 body.chat-closed .fab{display:inline-flex}
 
@@ -631,7 +636,7 @@ body.chat-closed .main{padding-bottom:120px}
 .fm-menu>summary::-webkit-details-marker{display:none}
 .fm-menu .fm-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .fm-menu .tk-dot{width:8px;height:8px;border-radius:50%;background:var(--border);flex:none}
-.fm-menu .tk-dot.run{background:var(--run)}
+.fm-menu .tk-dot.run{background:var(--run);animation:runpulse 1.8s ease-in-out infinite}
 .fm-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:40;min-width:220px;display:grid;padding:6px;background:var(--surface,var(--bg));border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14)}
 .fm-item{display:flex;align-items:center;gap:8px;padding:8px 10px;border:0;background:none;border-radius:6px;font:inherit;font-size:13.5px;color:var(--text);text-align:left;cursor:pointer;text-decoration:none}
 .fm-item:hover:not([disabled]){background:var(--surface-2)}

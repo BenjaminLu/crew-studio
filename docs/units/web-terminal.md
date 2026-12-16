@@ -48,9 +48,9 @@ rail and the list.
   button with its chord; the foot counts the sessions and how many ended. The strip's first button folds the list away
   and back (in place, kept in `crew.term.list`); at 760 px and below there is no list (Go to finds a terminal).
 - **The strip** (38 px): the list's button, the tabs (each a title and one mark for its state, the panes' most pressing
-  first: working a filled dot, a program that asks (its question or permission menu) a dot in a ring with the tab's name
-  tinted, a shell or agent idle at its own prompt a plain grey dot, exited a hollow ring, done a check mark, so it reads
-  without the colour; the words are its label and title, each pane's name, state and question in the tab's title; more tabs
+  first: working a solid slate dot that breathes (a still halo when the system asks for less motion), a program that asks
+  (its question or permission menu) an amber dot in a ring with the tab's name tinted, a shell or agent idle at its own
+  prompt a hollow grey ring, exited a brick ×, done a teal check mark, so it reads without the colour; the words are its label and title, each pane's name, state and question in the tab's title; more tabs
   than fit fade out with a +N count; the selected tab carries the ink line), a new tab (+) and the **⋯** menu.
 - **A pane's header** (30 px): its mark, agent, label, project (and folder when it differs), branch, state (the question,
   while it asks), "Zoomed" while zoomed, and the pane's actions: split right, split down, zoom (with two panes or more), ⋯

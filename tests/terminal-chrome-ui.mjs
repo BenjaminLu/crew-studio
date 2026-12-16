@@ -104,6 +104,15 @@ try {
   ok(JSON.stringify(chrome.headActs) === JSON.stringify(["splitRight", "splitDown", "menu", "closePane"]) && chrome.paneOther === 0 && chrome.bars === 0, "its buttons are split right, split down, ⋯ and close pane: no Stop, no Remove, nothing else over the terminal", JSON.stringify(chrome));
   ok(JSON.stringify(chrome.stripButtons) === JSON.stringify(["list", "newTab", "menu"]), "the strip's buttons: the session list, a new tab, ⋯", JSON.stringify(chrome.stripButtons));
   ok(JSON.stringify(chrome.tab) === JSON.stringify([["wt-dot working", "wt-tname"]]), "a tab is a state dot and a title", JSON.stringify(chrome.tab));
+  // working reads apart from secondary text and from idle: a solid slate dot that breathes (a still halo with less motion),
+  // and the word in --text at 600, not in the slate
+  const runMark = () => p.evaluate(() => { const d = getComputedStyle(document.querySelector(".wt-tabs .wt-dot.working")), w = getComputedStyle(document.querySelector(".wt-ph .wt-ps.working")), root = getComputedStyle(document.documentElement);
+    const probe = document.createElement("i"); probe.style.color = root.getPropertyValue("--text"); document.body.append(probe); const text = getComputedStyle(probe).color; probe.remove();
+    return { anim: d.animationName, halo: d.boxShadow, bg: d.backgroundColor, word: w.color, weight: w.fontWeight, text }; });
+  const rm = await runMark();
+  ok(rm.anim === "runpulse" && rm.word === rm.text && +rm.weight >= 600, "a working terminal: its dot breathes, its word is --text at 600", JSON.stringify(rm));
+  await p.emulateMedia({ reducedMotion: "reduce" }); const still = await runMark(); await p.emulateMedia({ reducedMotion: "no-preference" });
+  ok(still.anim === "none" && still.halo !== "none", "asked for less motion, the dot stands still with a halo instead", JSON.stringify(still));
   ok(JSON.stringify(chrome.listed) === JSON.stringify([t1]) && /^\d+ \d+ \d+ \d+$/.test(chrome.counts || ""), "the session list lists it; the status bar counts the states", JSON.stringify(chrome));
   ok(chrome.project === "orbit" && chrome.checkouts === 0 && chrome.branch === "main", "the list groups by project only (no worktree level), the branch as the row's own metadata", JSON.stringify(chrome));
   ok(chrome.live === 0, "only the counts are a live region, not the whole bar", JSON.stringify(chrome));
@@ -287,10 +296,13 @@ try {
   // asks gets the ring and the tinted name
   const mark = () => p.evaluate(() => { const tab = document.querySelector('.wt-tabs [aria-selected="true"]'), d = tab.querySelector(".wt-dot"), n = tab.querySelector(".wt-tname");
     return { state: d.dataset.termState, asks: d.dataset.termAsks ?? null, cls: d.className, ring: getComputedStyle(d).boxShadow, name: getComputedStyle(n).color,
-      plain: getComputedStyle(document.querySelector(".wt-tabs .wt-tab:not([aria-selected='true']) .wt-tname") || n).color, human: getComputedStyle(document.documentElement).getPropertyValue("--human").trim(), label: d.getAttribute("aria-label") }; });
+      plain: getComputedStyle(document.querySelector(".wt-tabs .wt-tab:not([aria-selected='true']) .wt-tname") || n).color, human: getComputedStyle(document.documentElement).getPropertyValue("--human").trim(), label: d.getAttribute("aria-label"),
+      fill: getComputedStyle(d).backgroundColor, edge: getComputedStyle(d).borderTopWidth, edgeOn: (() => { const hex = (c) => "#" + c.match(/\d+/g).slice(0, 3).map((v) => (+v).toString(16).padStart(2, "0")).join("");
+        let b = null; for (let e = d.parentElement; e && !b; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (!/rgba\(.*,\s*0\)$/.test(c) && c !== "transparent") b = c; }
+        return +window.crewTermTheme.contrast(hex(getComputedStyle(d).borderTopColor), hex(b || "rgb(255,255,255)")).toFixed(2); })() }; });
   const idleId = await fresh(() => p.keyboard.press("Meta+KeyT"), true);
   const idle = await until(async () => { const m = await mark(); return m.state === "waiting" ? m : null; }, 10000);
-  ok(idle && !idle.asks && /\bidle\b/.test(idle.cls) && idle.ring === "none" && /Idle/.test(idle.label), "an idle shell at its prompt: a plain dot, no ring, labelled idle", JSON.stringify(idle));
+  ok(idle && !idle.asks && /\bidle\b/.test(idle.cls) && idle.ring === "none" && /Idle/.test(idle.label) && /rgba\(0, 0, 0, 0\)|transparent/.test(idle.fill) && parseFloat(idle.edge) >= 1 && idle.edgeOn >= 3, "an idle shell at its prompt: a hollow grey ring, not the asking ring, labelled idle", JSON.stringify(idle));
   const askId = await fresh(async () => { await p.keyboard.press("Alt+Meta+KeyN"); await seen(p.locator("#termCmd")); await p.locator("#termCmd").fill("printf 'Apply the migration? [y/N] '; read a"); await p.locator("#termCmd").press("Enter"); }, true);
   const asks = await until(async () => { const m = await mark(); return m.asks === "1" ? m : null; }, 10000);
   ok(asks && /\bwaiting\b/.test(asks.cls) && asks.ring !== "none" && asks.name !== idle?.name && /Waiting for you/.test(asks.label), "a program that asks: the ring, the tinted name, labelled waiting for you", JSON.stringify(asks));

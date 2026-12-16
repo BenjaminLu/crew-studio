@@ -65,7 +65,7 @@ select{max-width:100%}
 .x-gates{list-style:none;padding:0;margin:0;display:grid;gap:4px;font-size:13px}
 .x-gates li{display:grid;grid-template-columns:20px minmax(0,auto) minmax(0,1fr);gap:8px;align-items:baseline}
 .x-gates li .faint{overflow-wrap:anywhere}
-.x-gk{font-weight:600}.x-gk.ok{color:var(--ok)}.x-gk.bad{color:var(--bad)}.x-gk.skip{color:var(--text-3)}.x-gk.run{color:var(--run)}
+.x-gk{font-weight:600}.x-gk.ok{color:var(--ok)}.x-gk.bad{color:var(--bad)}.x-gk.skip{color:var(--text-3)}.x-gk.run{color:var(--text)}
 .x-node{border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:grid;gap:6px;background:var(--surface)}
 .x-node h3{margin:0;font-size:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .x-cycle{display:grid;gap:4px;font-size:12.5px;border-left:2px solid var(--border-strong);padding-left:10px}
