@@ -459,11 +459,15 @@ function sessionBody(ft) {
   TM.lay.tabs.forEach((x, i) => panesOf(x.root).forEach((pn) => { if (!tabNo.has(pn.term)) tabNo.set(pn.term, i + 1); }));
   const right = (t) => (tabNo.has(t.id) && !shown.has(t.id) ? h("span", { class: "wt-tabno", title: T(`In tab ${tabNo.get(t.id)}`, `在第 ${tabNo.get(t.id)} 個分頁`) }, String(tabNo.get(t.id)))
     : h("span", { class: "wt-sr" }, t.running ? (tabNo.has(t.id) ? ageOf(t.startedAt) : T("not shown", "未顯示")) : stateText(t)));
+  // a row is a block, not a link: its link is the top line (the keyboard's stop; Enter opens), and the line under it holds the
+  // branch and the pull request's own link, so no link sits in another; a click anywhere on the row but that chip opens
   const row = (t) => { const b = branchOf(t), pr = prOf(t, gitOf(t)?.branch);
-    return h("a", { class: `wt-srow${ft?.id === t.id ? " cur" : ""}${tabNo.has(t.id) ? "" : " off"}${t.running ? "" : " ended"}${asking(t) ? " asks" : ""}`, href: `#/terminals/${encodeURIComponent(t.id)}`, "data-sl-row": t.id,
-      "aria-current": ft?.id === t.id ? "true" : null, title: `${t.label} · ${stateText(t)}${tabNo.has(t.id) ? "" : T(" · in no tab (it runs on)", " · 沒在分頁裡（照常執行）")}${b ? `\n${b}` : ""}\n${t.command}`, onclick: openRow(t) },
-      markEl(t), glyph(t), h("span", { class: "wt-st" }, t.label), right(t),
-      b || pr ? h("span", { class: "wt-smeta", "data-sl-branch": b ?? "" }, b ? [icon("branch", "ic xs"), h("span", { class: "wt-sb" }, b)] : null, pr ? prChip(pr) : null) : null); };
+    return h("div", { class: `wt-srow${ft?.id === t.id ? " cur" : ""}${tabNo.has(t.id) ? "" : " off"}${t.running ? "" : " ended"}${asking(t) ? " asks" : ""}`, "data-sl-row": t.id,
+      onclick: (e) => { if (e.target.closest?.(".wt-prchip")) return; openRow(t)(e); } },
+      h("a", { class: "wt-slink", href: `#/terminals/${encodeURIComponent(t.id)}`, "aria-current": ft?.id === t.id ? "true" : null,
+        title: `${t.label} · ${stateText(t)}${tabNo.has(t.id) ? "" : T(" · in no tab (it runs on)", " · 沒在分頁裡（照常執行）")}${b ? `\n${b}` : ""}\n${t.command}` },
+        markEl(t), glyph(t), h("span", { class: "wt-st" }, t.label), right(t)),
+      b || pr ? h("div", { class: "wt-smeta", "data-sl-branch": b ?? "" }, b ? [icon("branch", "ic xs"), h("span", { class: "wt-sb" }, b)] : null, pr ? prChip(pr) : null) : null); };
   const asks = list.filter(asking);
   const needs = asks.length ? h("div", { class: "wt-needs", "data-sl-needs": String(asks.length) },
     h("div", { class: "wt-sgrp" }, h("i", { class: "wt-dot waiting", "aria-hidden": "true" }), T(`Waiting on you · ${asks.length}`, `等你處理 · ${asks.length}`)),

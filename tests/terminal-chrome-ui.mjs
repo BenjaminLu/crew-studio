@@ -81,6 +81,9 @@ try {
 
   // ---------- a Mac, in a Studio window (every ⌘ chord reaches the page), 1440 x 900 ----------
   const ctx = await context(), p = await ctx.newPage(); p.on("pageerror", (e) => errors.push(`mac: ${e}`));
+  // the Pull requests page's list (GET /api/prs), stubbed: a pull request on each branch the shells here run on
+  const PRS = { rows: [["main", 7], ["agent/chrome", 8]].map(([headRef, n]) => ({ id: `example/orbit-app#${n}`, number: n, title: `feat: pr ${n}`, project: { id: "orbit", name: "orbit-app" }, headRef, next: { kind: "approve", rule: "approvals", who: [] } })), merged: [] };
+  await ctx.route(/\/api\/prs$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(PRS) }));
   await p.goto(`${base}/?window=studio#/terminals`); await seen(p.locator("[data-preset=shell]"));
   await p.locator("[data-preset=shell]").click();
   ok(await until(async () => (await panes(p)).length === 1), "a shell starts in a tab of its own");
@@ -139,6 +142,9 @@ try {
   await p.keyboard.press("Escape");
   await p.locator(`.wt-pane[data-term-pane="${t2}"] .wt-ph [data-pane-act="closePane"]`).click();
   ok(await until(async () => (await panes(p)).length === 1 && (await list(p)).some((t) => t.id === t2 && t.running)), "the header's × closes the pane; its terminal keeps running");
+  // a row in no tab (its pane just closed) still reads at 4.5:1: its label is a colour, never an opacity
+  const off = await until(() => seenContrast(p, `.wt-sl [data-sl-row="${t2}"].off .wt-st`));
+  ok(off && off.ratio >= 4.5 && off.opacity === 1, `a row in no tab reads at 4.5:1 or more (${off?.ratio}:1, opacity ${off?.opacity})`, JSON.stringify(off));
   const nt0 = (await tabs(p)).length;
   await p.locator("[data-term-newtab]").click();
   ok(await until(async () => (await tabs(p)).length === nt0 + 1 && (await tabs(p)).at(-1).sel), "the strip's + opens a new tab");
@@ -290,6 +296,14 @@ try {
   ok(asks && /\bwaiting\b/.test(asks.cls) && asks.ring !== "none" && asks.name !== idle?.name && /Waiting for you/.test(asks.label), "a program that asks: the ring, the tinted name, labelled waiting for you", JSON.stringify(asks));
   await shot(p, "chrome-idle-vs-asking.png");
   ok(idleId !== askId, "two different terminals");
+  // a session row with its pull request's chip: no link inside another; a click on the row (not the chip) opens the
+  // terminal, a click on the chip opens the pull request on the Pull requests page
+  ok(await until(async () => (await p.locator(`.wt-sl [data-sl-row="${idleId}"] [data-sl-pr="example/orbit-app#8"]`).count()) === 1) && await p.evaluate(() => !document.querySelector(".wt-sl a a, .wt-sl a button, .wt-sl button a")),
+    "a row whose branch has a pull request shows its chip, and no link in the list sits in another", await p.evaluate(() => document.querySelector(".wt-sl")?.innerHTML.slice(0, 400)));
+  await p.locator(`.wt-sl [data-sl-row="${idleId}"] .wt-sb`).click();
+  ok(await until(async () => (await focused(p))?.term === idleId), "a click on the row beside the chip (its branch) opens that terminal");
+  await p.locator(`.wt-sl [data-sl-row="${idleId}"] [data-sl-pr]`).click();
+  ok(await until(async () => decodeURIComponent(new URL(p.url()).hash) === "#/prs?pr=example/orbit-app#8"), "a click on the chip opens the pull request on the Pull requests page", p.url());
   await ctx.close();
 
   // ---------- a Mac in a browser tab: Open in a Studio window; no Remote Control item ----------
