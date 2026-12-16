@@ -73,6 +73,37 @@ describes the work; reading and drafting change nothing, and the captain creates
   what was not found (`noTitle`, `noGoal`, `noDone`), what was left out (`doneCapped`, `linksCapped`) and that a link
   was not read (`urlNotRead`), in English and 繁體中文. Nothing is invented: what the document lacks stays empty.
 
+## Starting a Task on a Mission
+
+Spec: `docs/superpowers/specs/2026-12-16-mission-start-task-design.md`. A Task started from a Mission page is the same
+start as the Tasks page's: nothing about the workflow, its inputs, the crew, the sandbox, gates, CI waits or merge
+authorization changes. The only difference is where the Task is filed.
+
+- **Server.** `POST /api/wruns` (and `/api/tasks`, its alias) takes a top-level `mission` (`M-NN`). It is checked first,
+  before the workflow and before any Task id is allocated: a Mission that is missing or `done`, or a `mission` that is not
+  a string, is 409 `mission_unavailable` with its typed failure (`invalid-input.params`). An active or paused Mission
+  takes it. The start then runs unchanged (workflow, held and selectable checks, declared inputs, the own-workflow
+  staffing confirmation `staffing_confirmation_required`, the board-staffed start guard). Once the Task exists, the
+  injected `missions.onStarted(runId, missionId)` (`missionStart` in `src/missions.ts`, wired in `src/server.ts`) adds it
+  to the Mission's `tasks[]` under the Mission's lock. The answer is the run view plus `mission` and `missionLinked`;
+  a link that fails (the Mission deleted between the check and the link) keeps the Task and answers
+  `missionLinked: false`. `mission` never becomes a workflow param. A phone's start is refused as every phone write to
+  the run routes is (403 `desktopOnly`).
+- **Page.** Running has **Start a task** (開任務) beside From Unfiled, on the Mac and only while the Mission is
+  not done. It opens a panel on the page (no browser dialog of its own):
+  - the workflow choice: `/api/wf`'s workflows, the ones the Tasks page offers (selectable, none held);
+  - the project picker and declared inputs, drawn by runtime's own `startProjectPicker` and `startParamInputs`;
+  - "This time", one line that names the Task (without it the Task takes the Mission's title);
+  - the brief, prefilled from the Mission: title, goal, the done items not ticked yet, materials (title and reference)
+    and linked PRs not already a material. The captain edits it; it is sent after the one line.
+  - Start calls runtime's `startOwnRun`, so the staffing confirmation (`staffingConfirm`) shows as it does on the Tasks
+    page; Cancel there starts nothing and the panel keeps what was typed. A refusal shows in the panel. After a start
+    the page refetches and the Task is under Running; ⌘-click (Ctrl-click) on Start opens `#/run/<id>` instead.
+  - `public/runtime.js` exposes these as `window.crewStart` (`workflows`, `fields`, `blocked`, `start`); a helper that
+    redraws `#/runs` redraws the Mission page instead while it is open. Nothing is copied into `missions.js`.
+- Materials are written into the brief as paths and links, never copied into the round's sandbox: whether an agent can
+  read one is its workflow's and sandbox's rule.
+
 ## PR stage
 
 A PR's stage comes from PR watch (`prRows` in `src/server.ts`), matched by `owner/repo#N`:
@@ -139,14 +170,14 @@ A Task, PR or open card is Unfiled when no active or paused Mission references i
 - Missions is home: an empty hash opens `#/missions`. The first-run Firstmate welcome is shown above the Missions overview, and redraws in place when the account or Firstmate state changes.
 - Every user value is a text child, never markup, and never passes through `T()`: in 简体中文 only Studio's own words convert, what the captain typed (who, what) stays as typed. Freshness: the page's stream, its reconnect and the tab becoming visible refetch what is open, at most once a second.
 
-Files: `src/missions.ts`, `src/mission-routes.ts`, `src/mission-intake.ts`, `public/missions.js`, `public/missions.css`; tests `tests/missions.ts`, `tests/mission-intake.ts` (drafting samples, sources, the intake and create routes with a stub fetch and runner), `tests/missions-ui.mjs`, `tests/missions-fixture.ts`, `tests/missions-pr-ui.mjs` (`bun run test:missions`). `tests/missions-pr-ui.mjs` drives Studio against the fictional GitHub PR watch's suites use and compares each PR on the Mission page and overview with the Pull requests page in the same Studio: open in review, needs a fix, ready to merge, merged on staging only, production partly on (pods), live, marked live by hand (and its Undo), a missed service (and Not needed).
+Files: `src/missions.ts`, `src/mission-routes.ts`, `src/mission-intake.ts`, `public/missions.js`, `public/missions.css`; tests `tests/missions.ts`, `tests/mission-intake.ts` (drafting samples, sources, the intake and create routes with a stub fetch and runner), `tests/mission-start.ts` (a Task started on a Mission: the link, every refusal, the staffing confirmation), `tests/missions-ui.mjs`, `tests/missions-fixture.ts`, `tests/missions-pr-ui.mjs` (`bun run test:missions`). `tests/missions-pr-ui.mjs` drives Studio against the fictional GitHub PR watch's suites use and compares each PR on the Mission page and overview with the Pull requests page in the same Studio: open in review, needs a fix, ready to merge, merged on staging only, production partly on (pods), live, marked live by hand (and its Undo), a missed service (and Not needed).
 
 ## What phase 1 does not do
 
 - No review room on a material (phase 2), no Firstmate thread per Mission (phase 3), no Here target protocol (phase 4), no removals (phase 5). Phase 5's sidebar change is done (docs/units/backbone-nav.md); no route, page or server code is removed.
 - No live read for Firstmate: `missions`, `mission` and `unfiled` are `TOOL_PAGES` of `studio_manual` (`manual/studio/pages/missions.md`), not an observe kind, until a later phase.
 - PR follow and grant cards stay in the Inbox; they are not moved onto Mission pages.
-- Linking is manual (the page, or Unfiled); nothing files work automatically.
+- Linking is the captain's: the page, Unfiled, or a Task started from the Mission page (linked by that start). Nothing else files work.
 - No model drafts a Mission, and no PDF or signed-in website is read (paste the text); having Firstmate rewrite a draft is a later step.
 
 ## What happens when...

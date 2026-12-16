@@ -20,15 +20,21 @@ it. Describe it from this page, never from memory. Firstmate cannot read a Missi
   when pull request watch does not know it), Materials (links, pull requests, files, folders, artifacts, rooms; on the Mac
   "Choose in Finder…" adds files and folders, several at once) and Asks (who the
   captain has to ask, what, and whether it is to ask, asked, answered or confirmed).
+- **Start a task (開任務), on a Mission page.** In Running, on the Mac, while the Mission is not done. The captain picks a
+  workflow (the ones the Tasks page offers), its project and inputs, one line for what this Task does, and a brief
+  prefilled from the Mission (title, goal, done items not ticked yet, materials). Start is the Tasks page's start: the
+  same staffing confirmation, staffed start checks, round sandbox, gates and merge authorization. The Task is on the
+  Mission from the start and never shows in Unfiled. Materials go into the brief as paths and links; whether an agent
+  can read one is its workflow's sandbox rule.
 - **Unfiled (`#/unfiled`).** The Tasks, pull requests and open cards that no active or paused Mission claims. Each has an
   "Add to Mission" picker. A done Mission no longer claims its work, so that work returns here.
 - **What the captain does there.** Create, edit and delete a Mission, change its status, add, tick and remove "Done when"
-  items, link or unlink a Task or pull request, add or remove materials and asks, answer an ask. A pull request row opens
+  items, start a Task on it, link or unlink a Task or pull request, add or remove materials and asks, answer an ask. A pull request row opens
   that pull request on the Pull requests page (`#/prs`).
 - **Home.** Studio opens on Missions; the sidebar lists its Missions item with the number waiting on the captain, each
   active or paused Mission below it, and Unfiled with the number of pieces no Mission claims.
 - **Not yet.** No review room on a material, no Firstmate thread per Mission, no automatic filing of work: linking is the
-  captain's. Firstmate does not link, file or edit anything there.
+  captain's (or the start of a Task from the Mission page). Firstmate does not start, link, file or edit anything there.
 
 ## Environment
 
