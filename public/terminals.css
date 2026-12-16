@@ -1,7 +1,7 @@
 /* Web terminals (public/terminals.js): #/terminals, the Firstmate panel's Terminals tab */
 .wt-page{max-width:none}
-/* the launcher (inline in the empty pane area, or a popover over the panes): agent presets in one compact row, the project,
-   the sandbox warning as one quiet line, a command */
+/* the launcher (inline in the empty pane area, or a popover over the panes): the Mission, its folder, agent presets in one
+   compact row, the sandbox warning naming the folder as one quiet line, a command */
 .wt-new{display:flex;flex-direction:column;gap:6px;padding:16px;min-width:0;box-shadow:var(--shadow-1)}
 .wt-new.wt-popped{box-shadow:var(--shadow-2)}
 .wt-new-h{display:flex;align-items:center;gap:8px;margin-bottom:4px}
@@ -17,6 +17,9 @@
 .wt-preset:disabled{opacity:.5;cursor:default}
 .wt-warn{margin:2px 0 0;font-size:12px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wt-warn::before{content:"⚠ ";color:var(--warn)}
+.wt-hint{margin:0;font-size:12px;color:var(--text-2)}
+.wt-row>.pmark{width:24px;height:24px;font-size:12px}
+.wt-row>.btn{flex:none;white-space:nowrap}
 /* no pane open: the pane area says so and holds the launcher */
 .wt-void{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:minmax(0,560px);justify-content:center;align-content:center;padding:24px 16px}
 .wt-void-in{display:grid;gap:14px;min-width:0}
@@ -59,10 +62,12 @@ body[data-focus="terminal"] #view{height:100%}
 .wt-full.no-list{grid-template-columns:minmax(0,1fr)}
 .wt-full.no-list>.wt-sl{display:none}
 .wt-work{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--term-surface)}
-/* the session list: project, checkout (folder, branch, its pull request), terminals; "waiting on you" at the top */
+/* the session list: "waiting on you" at the top, a group per Mission (its mark, title, count and a link to it), Unfiled,
+   the ended ones folded; each row its terminal, then its folder and branch (and its pull request) as small metadata */
 .wt-sl{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;background:var(--surface);border-right:1px solid var(--border)}
 .wt-sl-h{display:flex;align-items:center;gap:4px;padding:10px 8px 8px 14px;flex:none}
-.wt-sl-h h1{font-size:14px;margin:0;font-weight:600;letter-spacing:-.01em;flex:1}
+.wt-sl-h h1{font-size:14px;margin:0;font-weight:600;letter-spacing:-.01em;flex:1;display:flex;align-items:baseline;gap:8px;min-width:0;white-space:nowrap}
+.wt-sl-sub{font-size:11.5px;font-weight:400;color:var(--text-3);letter-spacing:0}
 .wt-tbtn{border:0;background:none;color:var(--text-3);width:30px;height:30px;display:grid;place-items:center;border-radius:6px;flex:none;padding:0}
 .wt-tbtn:hover{background:var(--surface-2);color:var(--text)}
 .wt-tbtn[aria-pressed="true"]{color:var(--text)}
@@ -80,10 +85,25 @@ body[data-focus="terminal"] #view{height:100%}
 .wt-nrow:hover{background:var(--surface)}
 .wt-nrow b{font-size:12.5px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wt-nrow .wt-q{grid-column:2;font-size:12px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wt-pj{display:flex;align-items:center;gap:6px;padding:12px 8px 4px;font-size:12px;font-weight:600;color:var(--text);min-width:0}
-.wt-pj>span:first-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wt-pj .faint{font-weight:400}
-.wt-pj .ic{color:var(--text-3)}
+.wt-mh{display:flex;align-items:center;gap:8px;padding:12px 8px 4px;font-size:12.5px;font-weight:600;color:var(--text);min-width:0}
+.wt-mm{width:18px;height:18px;border-radius:5px;font-size:10.5px}
+.wt-mt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wt-mn{font-weight:400;flex:none}
+.wt-mgo{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:3px;border:1px solid var(--border);background:var(--surface);border-radius:6px;font-size:11.5px;font-weight:500;padding:1px 4px 1px 7px;color:var(--text-2);text-decoration:none;white-space:nowrap}
+.wt-mgo:hover{border-color:var(--border-strong);color:var(--text)}
+.wt-uh{display:flex;align-items:center;gap:6px;padding:14px 8px 4px;font-size:12px;font-weight:600;color:var(--text-3)}
+.wt-assign{position:absolute;top:4px;right:6px;border:1px solid var(--border);background:var(--surface);border-radius:6px;font:inherit;font-family:var(--f-sans);font-size:11px;padding:0 6px;line-height:18px;color:var(--text-2);white-space:nowrap;cursor:pointer}
+.wt-srow.unf .wt-slink{padding-right:88px}
+.wt-assign:hover,.wt-assign[aria-expanded="true"]{border-color:var(--accent);color:var(--accent-text)}
+.wt-assign-pop{margin:4px 0 4px 22px;display:grid;gap:3px;padding:8px;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface);box-shadow:var(--shadow-2);cursor:default}
+.wt-assign-h{font-size:12px;font-weight:600;color:var(--text);padding:0 2px 2px}
+.wt-assign-m{display:flex;align-items:center;gap:8px;border:1px solid var(--border);background:var(--surface);border-radius:8px;padding:5px 8px;text-align:left;font:inherit;font-size:12.5px;color:var(--text);cursor:pointer;min-width:0}
+.wt-assign-m>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wt-assign-m:hover{border-color:var(--border-strong);background:var(--surface-2)}
+.wt-assign-pop p{margin:2px 2px 0;font-size:11.5px}
+.wt-sf{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}
+.wt-smeta .wt-sb{flex:0 3 auto}
+.wt-sdot{color:var(--text-3);flex:none}
 .wt-prchip{font:500 10.5px var(--f-mono);border-radius:5px;padding:1px 5px;background:var(--surface-2);color:var(--text-2);white-space:nowrap;text-decoration:none;max-width:130px;overflow:hidden;text-overflow:ellipsis}
 .wt-prchip:hover{box-shadow:inset 0 0 0 1px currentColor}
 .wt-prchip.bad{background:var(--bad-soft);color:var(--bad)}.wt-prchip.human,.wt-prchip.warn{background:var(--warn-soft);color:var(--warn)}.wt-prchip.ok{background:var(--ok-soft);color:var(--ok)}
@@ -167,7 +187,13 @@ body .wt-new .seg.wt-openin{flex-direction:row}
 .wt-pn{color:var(--text-2);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
 .wt-pane.focus .wt-pn{color:var(--text)}
 .wt-pane.focus .wt-pbtn{color:var(--text-2)}
-.wt-pw{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 2 auto}
+.wt-pw{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 2 auto;font:11px var(--f-mono)}
+/* the pane's Mission: its mark and title, a link to the Mission; an Unfiled terminal says so, quietly */
+.wt-pm{display:inline-flex;align-items:center;gap:5px;min-width:0;flex:0 2 auto;max-width:200px;border-radius:5px;padding:0 6px 0 2px;line-height:20px;background:var(--surface-2);color:var(--text-2);text-decoration:none;font-size:11.5px;white-space:nowrap}
+.wt-pm>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.wt-pm .wt-mm{width:16px;height:16px;font-size:9.5px;border-radius:4px}
+.wt-pm:hover{background:var(--surface-3);color:var(--text)}
+.wt-pm.none{padding:0 6px;color:var(--text-3)}
 .wt-pb{display:inline-flex;align-items:center;gap:4px;font:11px var(--f-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 3 auto}
 .wt-ps{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 2 auto}
 .wt-ps.working{color:var(--text);font-weight:600}.wt-ps.waiting{color:var(--human);font-weight:600}.wt-ps.exited{color:var(--bad)}.wt-ps.done{color:var(--ok)}
@@ -177,7 +203,7 @@ body .wt-new .seg.wt-openin{flex-direction:row}
 .wt-pbtn{border:0;background:none;color:var(--text-3);width:24px;height:24px;display:grid;place-items:center;border-radius:5px;padding:0}
 .wt-pbtn:hover,.wt-ph .wt-pbtn:hover{background:var(--surface-3);color:var(--text)}
 @container (max-width:560px){.wt-pb,.wt-pend{display:none}}
-@container (max-width:440px){.wt-pw{display:none}.wt-pbtn[data-pane-act^="split"],.wt-pbtn[data-pane-act="zoom"]{display:none}}
+@container (max-width:440px){.wt-pw,.wt-pm{display:none}.wt-pbtn[data-pane-act^="split"],.wt-pbtn[data-pane-act="zoom"]{display:none}}
 .wt-gone{position:absolute;top:36px;right:8px;z-index:3;max-width:calc(100% - 16px);font-size:12px;color:var(--warn);background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:2px 8px;pointer-events:none}
 .wt-full .wt-xterm{flex:1;height:auto;min-height:120px;border:0;border-radius:0;background:var(--term-surface)}
 .wt-full .wt-xterm .xterm{padding:6px 10px}
