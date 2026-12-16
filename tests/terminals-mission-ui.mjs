@@ -42,7 +42,7 @@ for (const d of [notes, search, stranger]) mkdirSync(d, { recursive: true });
 const P = (id, path) => ({ id, name: id, path, base: "main", sensitive: [], proposed: null, proposedAt: null, approvedAt: null, enabled: true });
 writeFileSync(join(data, "projects.json"), JSON.stringify([P("ledger", ledger), P("orbit", orbit)]));
 seedMission(data, { id: "M-01", title: "Payments migration", folders: [notes], prs: ["acme/ledger#212"] });
-seedMission(data, { id: "M-02", title: "Search revamp", folders: [search] });
+seedMission(data, { id: "M-02", title: "Search revamp", folders: [search, orbit] });
 seedMission(data, { id: "M-03", title: "Old launch", status: "done", folders: [notes] });
 const BUN = process.versions.bun ? process.execPath : execFileSync("which", ["bun"], { encoding: "utf8" }).trim();
 const TOKEN = "terminals-mission-ui-session";
@@ -106,7 +106,9 @@ try {
   ok(await seen(p.locator(`[data-sl-assign-pop="${older}"] [data-sl-assign-to]`), 3000), "File under a Mission… lists the Missions that take terminals");
   const offered = await p.$$eval(`[data-sl-assign-pop="${older}"] [data-sl-assign-to]`, (es) => es.map((e) => e.dataset.slAssignTo).sort());
   ok(JSON.stringify(offered) === JSON.stringify(["M-01", "M-02"]), "active and paused ones only: a done Mission is not offered", JSON.stringify(offered));
-  ok(await p.evaluate(() => document.activeElement?.dataset?.slAssignTo !== undefined), "the first Mission has the keyboard");
+  const takes = await p.$$eval(`[data-sl-assign-pop="${older}"] [data-sl-assign-to]`, (es) => Object.fromEntries(es.map((e) => [e.dataset.slAssignTo, { off: e.disabled, says: e.textContent }])));
+  ok(takes["M-01"]?.off === true && /not its folder/.test(takes["M-01"].says) && takes["M-02"]?.off === false, "only a Mission that knows the terminal's folder can take it; the other says it is not its folder", JSON.stringify(takes));
+  ok(await p.evaluate(() => document.activeElement?.dataset?.slAssignTo === "M-02"), "the first Mission that can take it has the keyboard");
   await p.keyboard.press("Escape");
   ok(await until(async () => (await p.locator("[data-sl-assign-pop]").count()) === 0), "Esc closes it, filing nothing");
   await p.locator(`[data-sl-assign="${older}"]`).click(); await p.locator(`[data-sl-assign-pop="${older}"] [data-sl-assign-to="M-02"]`).click();
@@ -121,6 +123,9 @@ try {
   ok(JSON.stringify(await shown()) === JSON.stringify([a1, a2, gone].sort()), "mission:pay lists Payments migration's terminals (the ended one too)", JSON.stringify(await shown()));
   await q.fill("mission:M-02"); await p.waitForTimeout(200);
   ok(JSON.stringify(await shown()) === JSON.stringify([older, s1].sort()), "mission:<id> works too");
+  // the server refuses a Mission that does not know the folder, whatever the page sends
+  const pr = await p.evaluate(async (id) => { const r = await fetch(`/api/terminals/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ mission: "M-01" }) }); return { status: r.status, j: await r.json() }; }, s1);
+  ok(pr.status === 403 && pr.j.code === "folderNotInMission" && (await list()).terminals.find((t) => t.id === s1)?.mission === "M-02", "PATCH to a Mission that does not know the folder: 403, nothing moves", JSON.stringify(pr));
   await q.fill("repo:acme/led"); await p.waitForTimeout(200);
   ok(JSON.stringify(await shown()) === JSON.stringify([a2, gone].sort()), "repo: filters by the repository");
   await q.fill("folder:notes"); await p.waitForTimeout(200);
@@ -146,7 +151,7 @@ try {
   const L = () => p.evaluate(() => ({ mission: document.querySelector("#termMission")?.value, folders: [...document.querySelectorAll("#termFolder option")].map((o) => o.value), folder: document.querySelector("#termFolder")?.value,
     project: !!document.querySelector("#termProject"), warn: document.querySelector("[data-term-warning]")?.textContent, hash: location.hash, missions: [...document.querySelectorAll("#termMission option")].map((o) => o.value) }));
   const l1 = await L();
-  ok(l1.mission === "M-02" && JSON.stringify(l1.folders) === JSON.stringify([search]) && l1.warn?.includes(search) && !l1.project, "preset to that Mission: its folder, the warning naming it; no project select", JSON.stringify(l1));
+  ok(l1.mission === "M-02" && JSON.stringify(l1.folders) === JSON.stringify([search, orbit]) && l1.warn?.includes(search) && !l1.project, "preset to that Mission: its folder, the warning naming it; no project select", JSON.stringify(l1));
   ok(!l1.hash.includes("mission=") && !l1.missions.includes("M-03"), "the address drops ?mission= (a reload does not open it again); a done Mission is not offered", JSON.stringify(l1));
   await p.locator("#termMission").selectOption("M-01");
   const l2 = await L();
@@ -177,6 +182,13 @@ try {
   await p.evaluate(() => { location.hash = "#/mission/M-02"; }); await seen(p.locator('[data-sec="terminals"] [data-mission-term-open]'), 15000);
   await p.locator("[data-mission-term-open]").click();
   ok(await until(async () => (await p.locator("[data-term-launchpop] #termMission").count()) === 1 && (await L()).mission === "M-02", 10000), "Open a terminal opens the launcher preset to this Mission", JSON.stringify(await L()));
+  await p.keyboard.press("Escape");
+  // a Mission made after the page loaded (and its folder): its Open a terminal opens the launcher on it, with that folder
+  const fresh4 = join(tmp, "fresh-mission"); mkdirSync(fresh4, { recursive: true });
+  const made = await p.evaluate(async (dir) => { const r = await fetch("/api/missions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "Made later", materials: [{ kind: "folder", ref: dir }] }) }); return (await r.json()).id; }, fresh4);
+  await p.evaluate((id) => { location.hash = `#/mission/${id}`; }, made); await seen(p.locator("[data-mission-term-open]"), 15000);
+  await p.locator("[data-mission-term-open]").click();
+  ok(await until(async () => { const l = await L(); return l.mission === made && JSON.stringify(l.folders) === JSON.stringify([fresh4]); }, 10000), "a Mission made after the page loaded: Open a terminal presets the launcher to it, with its folder", JSON.stringify({ made, l: await L() }));
   await p.keyboard.press("Escape");
   await p.evaluate(() => { location.hash = "#/mission/M-03"; }); await seen(p.locator('[data-sec="terminals"]'), 15000);
   ok(await p.locator("[data-mission-term-open]").count() === 0 && await p.locator("[data-mission-term-none]").count() === 1, "a done Mission: no Open a terminal, and it says it has none");

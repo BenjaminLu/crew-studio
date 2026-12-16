@@ -58,8 +58,28 @@ const missionMark = (m, cls = "") => h("span", { class: `pmark ms-mark wt-mm ${h
 function cameFrom() {
   const q = new URLSearchParams(location.hash.split("?")[1] || ""), id = q.get("mission"); if (!id) return false;
   q.delete("mission"); const rest = q.toString(); history.replaceState(null, "", location.hash.split("?")[0] + (rest ? `?${rest}` : ""));
-  if (!usable(id)) { toast(T(`${id} takes no terminals now (done, or gone)`, `${id} 現在不能開終端機（已完成或不存在）`)); return false; }
-  TM.mission = id; TM.cwd = ""; pickDefaults(); return true;
+  const pick = () => { TM.mission = id; TM.cwd = ""; pickDefaults(); };
+  if (usable(id)) { pick(); freshMissions().then((ch) => { if (ch) relaunchAny(); }); return true; }
+  // a Mission made (or reopened) since this page read the list: read the Missions again, then open the launcher on it
+  freshMissions().then(() => { if (!usable(id)) { toast(T(`${id} takes no terminals now (done, or gone)`, `${id} 現在不能開終端機（已完成或不存在）`)); return; } pick(); showLauncher(); });
+  return false;
+}
+// the Missions and their folders, read again (a Mission or a folder material added since the page loaded): answers whether
+// anything changed; the launcher's choice is kept when it still holds
+let missionsAt = 0;
+async function freshMissions(force = true) {
+  if (!force && Date.now() - missionsAt < 3000) return false; missionsAt = Date.now();
+  try { const j = await getJ("/api/terminals"), was = JSON.stringify(TM.missions); TM.missions = Array.isArray(j.missions) ? j.missions : []; TM.pathPicker = !!j.pathPicker; pickDefaults();
+    return JSON.stringify(TM.missions) !== was; } catch { return false; }
+}
+// the launcher, drawn again where it is (over the panes, or the empty area's own); not while the captain types a command
+function relaunchAny() { const a = document.activeElement, nw = document.querySelector(".wt-new"); if (!nw || (nw.contains(a) && a?.tagName === "INPUT")) return;
+  relaunch(!!document.querySelector(".wt-launchpop .wt-new"), nw.contains(a) && a?.id ? `#${a.id}` : null); }
+// open the launcher: over the panes when one is open, else the empty area's own (its Mission select focused)
+function showLauncher() {
+  if (!TM.canWrite || !onPage()) return;
+  if (!document.querySelector("[data-term-detail]")) { relaunch(false, "#termMission"); return; }
+  TM.showNew = true; TM.openIn = "tab"; TM.popIn = false; render(); document.getElementById("termCmd")?.focus();
 }
 // file a terminal under a Mission (PATCH): it runs on, and moves from Unfiled to that Mission's group
 async function fileUnder(id, mid) {
@@ -129,7 +149,11 @@ function redraw() {
   // (the command field, the terminal), and a state change, an exit or a review row must not wait for a blur (live bug)
   if (onPage()) { clearTimeout(redrawT); redrawT = setTimeout(() => (document.querySelector("[data-term-detail]") ? patchPage() : soft()), 0); }
 }
-window.liveListen?.("terminals", (m) => { try { const d = JSON.parse(m.data); apply(d.terminals || []); redraw(); } catch {} });
+// the page's stream carries the phone-safe list (a folder by its name only): on the Mac each terminal keeps the folder this
+// page already read from GET /api/terminals, and a terminal it has not read yet makes it read the list again
+window.liveListen?.("terminals", (m) => { try { const d = JSON.parse(m.data), had = new Map((TM.list || []).map((t) => [t.id, t])); let fresh = false;
+  const list = (d.terminals || []).map((t) => { const o = had.get(t.id); if (!TM.canWrite) return t; if (!o) { fresh = true; return t; } return { ...t, cwd: o.cwd, project: { ...t.project, path: o.project?.path ?? t.project?.path } }; });
+  apply(list); redraw(); if (fresh) load(); } catch {} });
 window.liveListen?.("hello", () => load());
 addEventListener("focus", () => { if (TM.list) load(); });
 
@@ -417,7 +441,7 @@ function run(act, arg) {
     // with a pane open: the launcher as a popover over the panes, and again closes it; with none: the empty area's own
     // launcher, its command field focused
     case "launch": { if (!TM.canWrite) return false; if (!document.querySelector("[data-term-detail]")) { TM.showNew = false; document.getElementById("termCmd")?.focus(); return true; }
-      TM.showNew = !TM.showNew; if (TM.showNew) { TM.openIn = "tab"; TM.popIn = false; } render(); if (TM.showNew) document.getElementById("termCmd")?.focus(); else focusTerm(); return true; }
+      TM.showNew = !TM.showNew; if (TM.showNew) { TM.openIn = "tab"; TM.popIn = false; } render(); if (TM.showNew) { document.getElementById("termCmd")?.focus(); freshMissions().then((ch) => { if (ch) relaunchAny(); }); } else focusTerm(); return true; }
     case "kill": if (!TM.canWrite || !t?.running || t.sandbox) return false; termOp(t.id, "kill"); return true;
     // a terminal from before Studio restarted has no command to run again here: start a new one
     case "restart": if (!TM.canWrite || !t || t.restored || t.sandbox) return false; termOp(t.id, "restart"); return true;
@@ -551,13 +575,17 @@ TM.showEnded = (() => { try { return localStorage.getItem(ENDK) === "1"; } catch
 function assignPop(t) {
   const ms = TM.missions.filter((m) => m.status !== "done");
   const close = () => { TM.assign = null; patchList(); document.querySelector(`[data-sl-assign="${CSS.escape(t.id)}"]`)?.focus(); };
-  return h("div", { class: "wt-assign-pop", role: "menu", "data-sl-assign-pop": t.id, "aria-label": T(`File ${t.label} under a Mission`, `把 ${t.label} 歸到任務目標`),
+  return h("div", { class: "wt-assign-pop", role: "menu", tabindex: "-1", "data-sl-assign-pop": t.id, "aria-label": T(`File ${t.label} under a Mission`, `把 ${t.label} 歸到任務目標`),
     onclick: (e) => e.stopPropagation(),
-    onkeydown: (e) => { const xs = [...e.currentTarget.querySelectorAll("[role=menuitem]")], i = xs.indexOf(document.activeElement);
+    onkeydown: (e) => { const xs = [...e.currentTarget.querySelectorAll("[role=menuitem]:not([disabled])")], i = xs.indexOf(document.activeElement);
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
-      else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); xs[(i + (e.key === "ArrowDown" ? 1 : -1) + xs.length) % xs.length]?.focus(); } } },
+      else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && xs.length) { e.preventDefault(); xs[(i + (e.key === "ArrowDown" ? 1 : -1) + xs.length) % xs.length]?.focus(); } } },
     h("div", { class: "wt-assign-h" }, T(`File “${t.label}” under which Mission?`, `「${t.label}」歸到哪個任務目標？`)),
-    ms.length ? ms.map((m) => h("button", { type: "button", role: "menuitem", class: "wt-assign-m", "data-sl-assign-to": m.id, onclick: () => fileUnder(t.id, m.id) }, missionMark(m), h("span", {}, m.title)))
+    // only a Mission that knows this terminal's folder takes it (the server checks it again); the others say why
+    ms.length ? ms.map((m) => { const knows = (m.folders || []).some((f) => f.path === t.cwd);
+      return h("button", { type: "button", role: "menuitem", class: "wt-assign-m", "data-sl-assign-to": m.id, disabled: knows ? null : true,
+        title: knows ? m.title : T(`${m.title} does not know ${folderName(t)}: add the folder to its materials first`, `${m.title} 還不認得 ${folderName(t)}：先把資料夾加到它的資料`), onclick: () => fileUnder(t.id, m.id) },
+        missionMark(m), h("span", {}, m.title), knows ? null : h("small", { class: "wt-assign-no" }, T("not its folder", "不是它的資料夾"))); })
       : h("p", { class: "faint" }, T("No Mission yet. ", "還沒有任務目標。"), h("a", { href: "#/missions" }, T("Start one", "建立一個"))),
     h("p", { class: "faint wt-assign-f" }, T("It keeps running; it only moves from Unfiled to that Mission.", "terminal 照常執行，只是從「未歸檔」搬到任務目標底下。")));
 }
@@ -577,7 +605,7 @@ function sessionBody(ft) {
         title: `${labelOf(t)} · ${stateText(t)}${tabNo.has(t.id) ? "" : T(" · in no tab", " · 沒在分頁裡")}\n${t.cwd || ""}${b ? ` · ${b}` : ""}\n${t.command}` },
         markEl(t), glyph(t), h("span", { class: "wt-st" }, labelOf(t)), right(t)),
       unf ? h("button", { type: "button", class: "wt-assign", "data-sl-assign": t.id, "aria-expanded": String(TM.assign === t.id), "aria-label": T(`File ${t.label} under a Mission…`, `把 ${t.label} 加到任務目標…`), title: T("File this terminal under a Mission", "把這個 terminal 歸到一個任務目標"),
-        onclick: (e) => { e.stopPropagation(); TM.assign = TM.assign === t.id ? null : t.id; patchList(); if (TM.assign) document.querySelector("[data-sl-assign-pop] [role=menuitem]")?.focus(); } }, T("File under…", "加到任務目標…")) : null,
+        onclick: (e) => { e.stopPropagation(); TM.assign = TM.assign === t.id ? null : t.id; patchList(); if (TM.assign) (document.querySelector("[data-sl-assign-pop] [role=menuitem]:not([disabled])") || document.querySelector("[data-sl-assign-pop]"))?.focus(); } }, T("File under…", "加到任務目標…")) : null,
       h("div", { class: "wt-smeta", "data-sl-branch": b ?? "", "data-sl-folder": fld },
         fld ? h("span", { class: "wt-sf", title: t.cwd || "" }, fld) : null,
         b ? [fld ? h("span", { class: "wt-sdot", "aria-hidden": "true" }, "·") : null, icon("branch", "ic xs"), h("span", { class: "wt-sb", title: b }, b)] : null,
@@ -861,6 +889,8 @@ function focusView(arg) {
   if (came) { if (open) { TM.showNew = true; TM.openIn = "tab"; TM.popIn = false; } setTimeout(() => document.getElementById(open ? "termCmd" : "termMission")?.focus(), 0); }
   if (!gone) queueMicrotask(syncHash);
   if (!open) TM.showNew = false;
+  // the empty area's launcher is open: the Missions read again (at most every few seconds), so one made since shows
+  if (!open && TM.canWrite) freshMissions(false).then((ch) => { if (ch) relaunchAny(); });
   queueMicrotask(tabsOver);
   queueMicrotask(() => loadPrs());
   // one layout in every state: the session list beside the work area (the strip: the list's button, the tabs, a new tab,

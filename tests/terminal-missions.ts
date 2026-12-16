@@ -19,6 +19,7 @@ import { Terminals, terminalRoutes } from "../src/terminals";
 import { missionPort, githubRepoOf, expandPath } from "../src/terminal-missions";
 import { MissionStore } from "../src/missions";
 import { checkedTempDir } from "./lib/git-hygiene.mjs";
+process.env.CREW_TERMINAL_MAX = "30"; // several sleeping commands run at once below
 
 let pass = 0, fail = 0;
 const ok = (v: unknown, n: string, extra = "") => { if (v) { pass++; console.log("  ok    " + n); } else { fail++; console.log(("  FAIL  " + n + " " + extra).trimEnd()); } };
@@ -93,6 +94,10 @@ try {
   ok(old.mission === null && old.cwd === other && old.project.id === "other", "the older {project} still starts a terminal: no Mission (Unfiled), in the project's folder");
 
   // ---------- filing a terminal under a Mission ----------
+  // only a Mission that knows the terminal's folder takes it: Restart starts it again under that Mission, in that folder
+  const nf = await refused(() => svc.setMission(old.id, m2.id));
+  ok(nf?.status === 403 && nf.code === "folderNotInMission" && /Search revamp/.test(nf.msg) && svc.get(old.id)?.mission === null, "filing under a Mission that does not know the terminal's folder is refused (403), saying so; nothing changes", JSON.stringify(nf));
+  port.addFolders(m2.id, [other]);
   const f1 = svc.setMission(old.id, m2.id);
   ok(f1.mission === m2.id && JSON.parse(readFileSync(join(data, "terminals", `${old.id}.json`), "utf8")).mission === m2.id, "a terminal is filed under a Mission, in its record too");
   ok(svc.setMission(old.id, null).mission === null, "and taken out again (null): Unfiled");
@@ -105,13 +110,15 @@ try {
   const req = (method: string, path: string, body?: unknown, h: Record<string, string> = { origin: base, "sec-fetch-site": "same-origin" }) =>
     new Request(base + path, { method, headers: { "content-type": "application/json", ...h }, body: body === undefined ? undefined : JSON.stringify(body) });
   const call = async (r: Request, who: any = desk, cookie = true) => { const res = (await terminalRoutes(svc, r, new URL(r.url), who, r.method !== "GET", cookie))!; return { status: res.status, j: await res.json().catch(() => null) as any }; };
-  const p1 = await call(req("PATCH", `/api/terminals/${old.id}`, { mission: m1.id }));
-  ok(p1.status === 200 && p1.j.terminal.mission === m1.id && svc.get(old.id)?.mission === m1.id, "PATCH /api/terminals/<id> {mission} files it", JSON.stringify(p1));
-  ok((await call(req("PATCH", `/api/terminals/${old.id}`, { mission: m2.id }), phone)).status === 403 && svc.get(old.id)?.mission === m1.id, "a phone cannot file one (403)");
-  ok((await call(req("PATCH", `/api/terminals/${old.id}`, { mission: m2.id }), desk, false)).j?.code === "pageOnly" && svc.get(old.id)?.mission === m1.id, "a script without the page's cookie cannot either (pageOnly)");
-  ok((await call(req("PATCH", `/api/terminals/${old.id}`, { mission: m2.id }, { origin: "http://evil.example", "sec-fetch-site": "cross-site" }))).j?.code === "pageOnly", "nor another site");
+  const p1 = await call(req("PATCH", `/api/terminals/${old.id}`, { mission: m2.id }));
+  ok(p1.status === 200 && p1.j.terminal.mission === m2.id && svc.get(old.id)?.mission === m2.id, "PATCH /api/terminals/<id> {mission} files it", JSON.stringify(p1));
+  const p0 = await call(req("PATCH", `/api/terminals/${old.id}`, { mission: m1.id }));
+  ok(p0.status === 403 && p0.j.code === "folderNotInMission" && svc.get(old.id)?.mission === m2.id, "PATCH to a Mission that does not know its folder: 403, and it stays where it was", JSON.stringify(p0));
+  ok((await call(req("PATCH", `/api/terminals/${old.id}`, { mission: null }), phone)).status === 403 && svc.get(old.id)?.mission === m2.id, "a phone cannot file one (403)");
+  ok((await call(req("PATCH", `/api/terminals/${old.id}`, { mission: null }), desk, false)).j?.code === "pageOnly" && svc.get(old.id)?.mission === m2.id, "a script without the page's cookie cannot either (pageOnly)");
+  ok((await call(req("PATCH", `/api/terminals/${old.id}`, { mission: null }, { origin: "http://evil.example", "sec-fetch-site": "cross-site" }))).j?.code === "pageOnly", "nor another site");
   ok((await call(req("PATCH", `/api/terminals/${old.id}`, { project: "x" }))).status === 400 && (await call(req("PATCH", `/api/terminals/${old.id}`, { mission: "M-77" }))).status === 404, "a body without {mission}, or a missing Mission: refused");
-  ok((await call(req("POST", `/api/terminals/${old.id}`, { mission: m2.id }))).status === 405 && svc.get(old.id)?.mission === m1.id, "only PATCH files a terminal");
+  ok((await call(req("POST", `/api/terminals/${old.id}`, { mission: null }))).status === 405 && svc.get(old.id)?.mission === m2.id, "only PATCH files a terminal");
   const lr = await call(req("POST", "/api/terminals", { mission: m1.id, cwd: stranger, command: "true" }));
   ok(lr.status === 403 && lr.j.code === "folderNotInMission", "POST /api/terminals refuses a folder the Mission does not know", JSON.stringify(lr));
   const gl = await call(new Request(base + "/api/terminals"), desk), gp = await call(new Request(base + "/api/terminals"), phone);
@@ -136,6 +143,46 @@ try {
   ok((await call(req("POST", "/api/terminals/pick-folder", { mission: m3.id }))).j.code === "missionDone" && (await call(req("POST", "/api/terminals/pick-folder", { mission: m2.id }), phone)).status === 403, "a done Mission, or a phone: refused");
   picker.supported = false;
   ok((await call(req("POST", "/api/terminals/pick-folder", { mission: m2.id }))).j.code === "unsupported", "no Finder off macOS (501 unsupported)");
+
+  // ---------- Restart never loses a terminal; {from} is checked as a launch is ----------
+  const running = (id: string) => svc.get(id)?.running === true;
+  const stays = async (id: string, what: string, code: string) => { const r = await refused(() => svc.restart(id)); ok(r?.code === code && running(id) && svc.list().some((x) => x.id === id), what, JSON.stringify({ r, running: running(id) })); };
+  // an older terminal of no Mission: a Mission that does not know its folder cannot take it, and Restart still works
+  const rl = (await svc.create({ project: "other", command: "sleep 30" })).id;
+  ok((await refused(() => svc.setMission(rl, m1.id)))?.code === "folderNotInMission" && svc.get(rl)?.mission === null, "an older terminal cannot be filed under a Mission that does not know its folder");
+  const rl2 = await svc.restart(rl).catch((e) => ({ error: String(e?.message ?? e) } as any));
+  ok(rl2.running && rl2.cwd === other && rl2.mission === null && !svc.get(rl), "and Restart starts it again where it ran", JSON.stringify({ cwd: rl2.cwd, m: rl2.mission, e: rl2.error }));
+  // a Mission terminal taken out of its Mission (PATCH null): Restart starts it again in its folder, Unfiled
+  const rm = (await svc.create({ mission: m1.id, cwd: notes, command: "sleep 30" })).id;
+  try { svc.setMission(rm, null); } catch {}
+  const rm2 = await refused(async () => svc.restart(rm)) ?? null;
+  const again1 = svc.list().find((x) => x.id !== rm && x.cwd === notes && x.mission === null && x.running);
+  ok(!rm2 && again1 && !svc.get(rm), "a Mission terminal taken out of its Mission restarts in its folder, Unfiled (no project lookup)", JSON.stringify({ rm2, again1: again1?.id }));
+  // its Mission done, or deleted: Restart is refused before anything stops; the terminal stays, still running
+  const rd = (await svc.create({ mission: m2.id, cwd: other, command: "sleep 30" })).id;
+  store.update(m2.id, (m) => { m.status = "done"; });
+  await stays(rd, "its Mission done: Restart is refused (409) and the terminal stays, running", "missionDone");
+  ok((await refused(() => svc.create({ from: rd, command: "true" })))?.code === "missionDone", "{from} a terminal whose Mission is done is refused (409)");
+  store.update(m2.id, (m) => { m.status = "active"; });
+  const m4 = store.create({ title: "Short-lived", materials: [{ kind: "folder", ref: stranger, title: "stranger" }] });
+  const rx = (await svc.create({ mission: m4.id, cwd: stranger, command: "sleep 30" })).id;
+  store.remove(m4.id);
+  await stays(rx, "its Mission deleted: Restart is refused (404) and the terminal stays, running", "mission");
+  ok((await refused(() => svc.create({ from: rx, command: "true" })))?.status === 404, "{from} a terminal whose Mission is gone is refused (404)");
+  // its Mission no longer knows the folder (the material removed): Restart and {from} are refused, the terminal stays
+  const m5 = store.create({ title: "Folder goes", materials: [{ kind: "folder", ref: stranger, title: "stranger" }] });
+  const ry = (await svc.create({ mission: m5.id, cwd: stranger, command: "sleep 30" })).id;
+  store.update(m5.id, (m) => { m.materials = []; });
+  await stays(ry, "its Mission no longer knows the folder: Restart is refused (403) and the terminal stays, running", "folderNotInMission");
+  ok((await refused(() => svc.create({ from: ry, command: "true" })))?.code === "folderNotInMission", "{from} a terminal whose folder its Mission no longer knows is refused (403)");
+  // a page cannot send {cwd} alone (only Studio's own Restart starts a terminal of no Mission again where it ran)
+  ok((await call(req("POST", "/api/terminals", { cwd: stranger, command: "true" }))).j.code === "mission", "POST {cwd} alone is refused: a folder alone names no Mission");
+
+  // ---------- a phone sees a folder's name only ----------
+  const ph = (await call(new Request(base + "/api/terminals"), phone)).j.terminals, dk = (await call(new Request(base + "/api/terminals"), desk)).j.terminals;
+  ok(ph.length > 0 && ph.every((x: any) => /^~\/…\/[^/]+$/.test(x.cwd) && /^~\/…\/[^/]+$/.test(x.project.path) && !JSON.stringify(x).includes(root)), "a phone gets each folder as ~/…/<name>, never where it is on the Mac", JSON.stringify(ph.map((x: any) => [x.cwd, x.project.path])));
+  ok(dk.some((x: any) => x.cwd === notes) && svc.list(false).every((x) => x.cwd.startsWith("~/…/")), "the Mac's page gets the full folder; the page's own stream (shared with phones) the name only");
+  for (const x of svc.list()) if (x.running) svc.kill(x.id);
 
   // ---------- after a restart ----------
   svc.kill(t1.id); await ended(t1.id); await ended(t2.id);

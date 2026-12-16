@@ -137,9 +137,22 @@ approved). Phase 1 of Mission-based terminals:
   its `origin` remote on github.com (read with Studio's own git, at most once a minute per folder). A done Mission knows
   none: it takes no new terminal. A folder picked in Finder from the launcher joins the materials first, so it is one of
   them. Every check is the server's: the page only offers what the server lists.
-- **Filing.** An Unfiled row's **File under a Mission…** lists the active and paused Missions (the first has the keyboard,
-  arrows move, Esc closes, a click elsewhere closes); choosing one sends `PATCH /api/terminals/<id>` and the row moves to
-  that Mission's group. The terminal runs on. The Mac's page only, as every write here.
+- **Filing.** An Unfiled row's **File under a Mission…** lists the active and paused Missions; only one that knows the
+  terminal's folder can take it, the others are shown disabled, "not its folder" (the first that can has the keyboard,
+  arrows move, Esc closes, a click elsewhere closes). Choosing one sends `PATCH /api/terminals/<id>`, which checks the same
+  (403 `folderNotInMission` otherwise), and the row moves to that Mission's group. The terminal runs on. The Mac's page
+  only, as every write here.
+- **Restart and `{from}`** are checked as a launch is. A terminal's Restart spec follows its filing: under its Mission and
+  folder, or (Unfiled) the folder it ran in, which only Studio's own Restart may send (`{cwd}` alone from a page is
+  refused). Restart checks the spec before it stops anything: when its Mission is done or gone, or no longer knows the
+  folder, it is refused and the terminal stays as it was, the reason on the page. `{from}` a terminal of a Mission checks
+  that Mission and folder again. The process starts at the folder's real path, the one the check compared.
+- **Phones** get a folder as `~/…/<name>` (its `cwd` and its project's path), in the list and on the page's own stream,
+  which phones share; the Mac's page keeps the full folder it read from `GET /api/terminals`. Phones never get a Mission's
+  folders either.
+- **Fresh Missions.** The page reads the Missions again when the launcher opens (Launch…, the empty area's launcher, at
+  most every few seconds) and when a Mission page's Open a terminal names one it has not seen, so a Mission or folder
+  made since the page loaded is there.
 - **The Mission page** (`public/missions.js`) has the Mission's **dock** (終端機; phase 2, below); its **Open a terminal**
   (開終端機, on the Mac, while the Mission is not done) opens `#/terminals?mission=<id>`: the launcher, preset to that
   Mission (over the panes, or the empty area's own). The address then drops `?mission=`.
@@ -362,7 +375,8 @@ starts ("Not sandboxed: runs with your user's full permissions in <path>"). What
   older page still sends is ignored.
 - `POST /api/terminals` `{mission, round, preset}`: "Take over in Terminal": in that Task's worktree (above).
 - `POST /api/terminals/lead` `{mission, model?, cols?, rows?}`: the Mission's lead agent (above); answers `{terminal, existing, model, label}`.
-- `PATCH /api/terminals/<id>` `{mission}`: files the terminal under an active or paused Mission, or (`null`) takes it out; a lead stays with its Mission (409 `lead`).
+- `PATCH /api/terminals/<id>` `{mission}`: files the terminal under an active or paused Mission that knows its folder (else
+  403 `folderNotInMission`), or (`null`) takes it out; a lead stays with its Mission (409 `lead`).
 - `POST /api/terminals/pick-folder` `{mission}`: Finder on the Mac (`pickMany`, the one dialog slot every picker shares); the
   folders picked join the Mission's materials (files picked with them are left out) and are answered with the Mission's
   folders; `{cancelled: true}` changes nothing; 501 `unsupported` off macOS.
