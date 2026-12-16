@@ -419,6 +419,118 @@ const RANK = ["waiting", "working", "exited", "done"];
 const asking = (t) => !!t && t.running && t.state === "waiting" && (!!t.ask || t.reason === "question");
 const stateText = (t) => { if (t.running && t.state === "waiting" && !asking(t)) return T("Idle at its prompt", "在提示字元閒置");
   const [, l] = STATE[t.state] || STATE.working; return l() + (t.state === "exited" ? (t.signal ? ` ${t.signal}` : t.exitCode != null ? ` ${t.exitCode}` : "") : ""); };
+// ---------- the session list, the panes' headers and the status bar (docs/units/web-terminal.md, "The page") ----------
+// Every terminal, grouped by project, then by the checkout it runs in (the project's folder and its branch: a terminal runs
+// in its project's folder, so a checkout is that folder on one branch), then the terminals; "waiting on you" first.
+P.splitR ??= '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>';
+P.splitD ??= '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/>';
+P.dots ??= '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>';
+// a terminal's mark, read without colour too: working a filled dot, asking a dot in a ring, idle a plain grey dot, exited a
+// hollow ring, done a check mark (the tabs' marks, .wt-dot)
+const markOf = (t) => { const st = t.running || t.state !== "waiting" ? t.state : "done"; return st === "waiting" ? (asking(t) ? "waiting" : "idle") : st; };
+const markEl = (t) => h("i", { class: `wt-dot ${markOf(t)}`, role: "img", "aria-label": stateText(t), title: stateText(t) });
+const AGENT = { claude: ["✻", "Claude Code"], codex: ["◎", "Codex"], cursor: ["◇", "Cursor Agent"], aider: ["a", "aider"], opencode: ["o", "opencode"], gemini: ["✦", "Gemini CLI"], amp: ["≫", "Amp"], shell: ["$", "Shell"] };
+const glyph = (t) => { const a = AGENT[t.kind]; return h("span", { class: `wt-ag ag-${a ? t.kind : "custom"}`, title: a ? a[1] : T("Command", "指令"), "aria-hidden": "true" }, a ? a[0] : "▸"); };
+const gitOf = (t) => t.git?.end || t.git?.start || null;
+const folderOf = (t) => String(t.project?.path || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || t.project?.name || "";
+// the branch, or a detached head's short id; null outside a git checkout
+const branchOf = (t) => { const g = gitOf(t); return !g ? null : g.branch || (g.head ? String(g.head).slice(0, 7) : null); };
+const ageOf = (iso) => { const ms = Date.now() - Date.parse(iso || ""); if (!(ms >= 0)) return ""; const m = Math.floor(ms / 60000);
+  return m < 1 ? T("now", "剛剛") : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`; };
+// the pull request of a checkout's branch, when Studio follows one (GET /api/prs: the Pull requests page's own list, the
+// server's last read of GitHub; nothing is asked of GitHub here): its number and what it waits for, in that page's words
+TM.prs = null; TM.prsAt = 0;
+async function loadPrs(force = false) {
+  if (!force && Date.now() - TM.prsAt < 60000) return; TM.prsAt = Date.now();
+  try { const r = await fetch("/api/prs"); if (!r.ok) return; const j = await r.json(); TM.prs = [...(j.rows || []), ...(j.merged || [])]; if (onPage()) redraw(); } catch {}
+}
+window.liveListen?.("prs", () => { if (onPage()) loadPrs(true); });
+const prOf = (t, branch) => (!branch || !TM.prs ? null : TM.prs.find((r) => r.project?.id === t.project?.id && r.headRef === branch) || null);
+function prChip(r) {
+  const V = window.crewPrView, open = !!r.next, word = open ? V?.nextWord?.(r.next) || "" : r.tab === "live" ? T("Live", "已上線") : T("Merged", "已合併");
+  const tone = open ? V?.tone?.(r.next.kind) || "" : r.tab === "live" ? "ok" : "";
+  return h("a", { class: `wt-prchip ${tone}`.trim(), href: `#/prs?pr=${encodeURIComponent(r.id)}`, "data-sl-pr": r.id, title: `${r.id} · ${r.title || ""}${word ? `\n${word}` : ""}` },
+    `#${r.number ?? String(r.id).split("#")[1] ?? ""}`, word ? h("span", {}, ` ${word}`) : null);
+}
+// a row of the list opens its terminal as Go to does (its tab, or a new one), and the keys go to it; a modified click is the browser's
+const openRow = (t) => (e) => { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); choose(t.id); };
+function sessionBody(ft) {
+  const list = TM.list || [], tabNo = new Map(), shown = new Set(panesOf(curTab()?.root).map((pn) => pn.term));
+  TM.lay.tabs.forEach((x, i) => panesOf(x.root).forEach((pn) => { if (!tabNo.has(pn.term)) tabNo.set(pn.term, i + 1); }));
+  const right = (t) => (tabNo.has(t.id) && !shown.has(t.id) ? h("span", { class: "wt-tabno", title: T(`In tab ${tabNo.get(t.id)}`, `在第 ${tabNo.get(t.id)} 個分頁`) }, String(tabNo.get(t.id)))
+    : h("span", { class: "wt-sr" }, t.running ? (tabNo.has(t.id) ? ageOf(t.startedAt) : T("not shown", "未顯示")) : stateText(t)));
+  const row = (t) => h("a", { class: `wt-srow${ft?.id === t.id ? " cur" : ""}${tabNo.has(t.id) ? "" : " off"}${asking(t) ? " asks" : ""}`, href: `#/terminals/${encodeURIComponent(t.id)}`, "data-sl-row": t.id,
+    "aria-current": ft?.id === t.id ? "true" : null, title: `${t.label} · ${stateText(t)}${tabNo.has(t.id) ? "" : T(" · in no tab (it runs on)", " · 沒在分頁裡（照常執行）")}\n${t.command}`, onclick: openRow(t) },
+    markEl(t), glyph(t), h("span", { class: "wt-st" }, t.label), right(t));
+  const asks = list.filter(asking);
+  const needs = asks.length ? h("div", { class: "wt-needs", "data-sl-needs": String(asks.length) },
+    h("div", { class: "wt-sgrp" }, h("i", { class: "wt-dot waiting", "aria-hidden": "true" }), T(`Waiting on you · ${asks.length}`, `等你處理 · ${asks.length}`)),
+    asks.map((t) => h("a", { class: "wt-nrow", href: `#/terminals/${encodeURIComponent(t.id)}`, "data-sl-ask": t.id, title: t.ask || "", onclick: openRow(t) },
+      glyph(t), h("b", {}, t.label), h("span", { class: "wt-q" }, t.ask || T("Waiting for your answer", "等你回覆"))))) : null;
+  // projects in the order Studio lists them, then any other a terminal names; checkouts and terminals in the list's order
+  const groups = new Map(), order = TM.projects.map((x) => x.id);
+  for (const t of list) { const pid = t.project?.id ?? "";
+    if (!groups.has(pid)) groups.set(pid, { p: t.project || {}, wts: new Map() });
+    const b = branchOf(t), k = `${t.project?.path ?? ""}\n${b ?? ""}`, w = groups.get(pid).wts;
+    if (!w.has(k)) w.set(k, { folder: folderOf(t), branch: b, pr: prOf(t, gitOf(t)?.branch), terms: [] }); w.get(k).terms.push(t); }
+  const rank = (pid) => { const i = order.indexOf(pid); return i < 0 ? order.length : i; };
+  const projs = [...groups.entries()].sort((a, b) => rank(a[0]) - rank(b[0])).map(([pid, g]) => h("div", { class: "wt-sproj", "data-sl-project": pid },
+    h("div", { class: "wt-pj" }, icon("folder", "ic sm"), h("span", {}, g.p.name || pid), h("span", { class: "faint" }, ` · ${[...g.wts.values()].reduce((n, w) => n + w.terms.length, 0)}`)),
+    [...g.wts.values()].map((w) => h("div", { class: "wt-wt", "data-sl-checkout": `${pid}:${w.branch ?? ""}` },
+      h("div", { class: "wt-wh", title: [w.folder, w.branch].filter(Boolean).join(" · ") }, icon("branch", "ic xs"), h("span", { class: "wt-wn" }, w.folder), w.pr ? prChip(w.pr) : null,
+        w.branch ? h("span", { class: "wt-wb" }, w.branch) : null),
+      w.terms.map(row)))));
+  return [needs, ...projs, list.length ? null : h("p", { class: "faint wt-snone" }, T("No terminals yet.", "還沒有終端機。"))];
+}
+function sessionList(ft) {
+  const n = (TM.list || []).length, ended = (TM.list || []).filter((t) => !t.running).length, p = plat(), inT = inTab();
+  return h("aside", { class: "wt-sl", "aria-label": T("Terminal sessions", "終端機 session") },
+    h("div", { class: "wt-sl-h" }, h("h1", {}, T("Terminals", "終端機")),
+      TM.canWrite ? h("button", { type: "button", class: "wt-tbtn", "data-sl-launch": "1", "aria-label": T("Launch an agent or a command", "啟動 agent 或指令"),
+        title: `${T("Launch an agent or a command", "啟動 agent 或指令")} (${K.useNow("launch", p, inT)})`, onclick: () => run("launch") }, icon("plus")) : null),
+    h("button", { type: "button", class: "wt-sl-go", "data-sl-goto": "1", onclick: () => run("goto") }, icon("search", "ic sm"), h("span", {}, T("Go to any terminal", "跳到任一終端機")), h("kbd", {}, K.useNow("goto", p, inT))),
+    h("div", { class: "wt-sl-body" }, sessionBody(ft)),
+    h("div", { class: "wt-sl-foot" }, T(`${n} session${n === 1 ? "" : "s"} · ${ended} ended`, `${n} 個 session · ${ended} 已結束`)));
+}
+// the list folds away and back (the strip's first button), in place: the terminals keep their focus and fit the new width
+const LISTK = "crew.term.list";
+TM.listOpen = (() => { try { return localStorage.getItem(LISTK) !== "0"; } catch { return true; } })();
+function toggleList() { TM.listOpen = !TM.listOpen; try { localStorage.setItem(LISTK, TM.listOpen ? "1" : "0"); } catch {}
+  document.querySelector(".wt-full")?.classList.toggle("no-list", !TM.listOpen); document.querySelector("[data-term-list]")?.setAttribute("aria-pressed", String(TM.listOpen)); }
+const listButton = () => h("button", { type: "button", class: "wt-tbtn wt-ltog", "data-term-list": "1", "aria-pressed": String(TM.listOpen), "aria-label": T("Session list", "Session 列表"),
+  title: T("Show / hide the session list", "顯示 / 隱藏 session 列表"), onclick: (e) => { e.stopPropagation(); toggleList(); focusTerm(); } }, icon("sidebar"));
+// a pane's slim header: the agent, its name, where it runs (project / checkout, branch), its state, and the pane's actions.
+// Its buttons are the ⋯ menu's harmless items (split, zoom, close pane: never Stop or Remove, which stay in the menu)
+function paneHead(t, n, tab) {
+  const b = branchOf(t), p = plat(), inT = inTab(), many = panesOf(tab.root).length > 1;
+  const act = (a, ic, en, zh) => { const key = K.useNow(a, p, inT);
+    return h("button", { type: "button", class: "wt-pbtn", "data-pane-act": a, "aria-label": T(en, zh), title: key ? `${T(en, zh)} (${key})` : T(en, zh),
+      onclick: (e) => { e.stopPropagation(); if (tab.focus !== n.id) { tab.focus = n.id; saveLay(); markFocus(); } run(a); if (a !== "menu") keysBack(); } }, icon(ic, "ic sm")); };
+  const says = asking(t) && t.ask ? t.ask : stateText(t);
+  return h("div", { class: "wt-ph", "data-pane-head": t.id },
+    markEl(t), glyph(t), h("span", { class: "wt-pn" }, t.label),
+    h("span", { class: "wt-pw" }, folderOf(t) && folderOf(t) !== t.project?.name ? `${t.project?.name ?? ""} / ${folderOf(t)}` : t.project?.name ?? ""),
+    b ? h("span", { class: "wt-pb" }, icon("branch", "ic xs"), b) : null,
+    h("span", { class: `wt-ps ${markOf(t)}`, title: says }, says),
+    tab.zoom === n.id ? h("span", { class: "wt-ptag" }, T("Zoomed", "已放大")) : null,
+    h("span", { class: "wt-grow" }),
+    h("span", { class: "wt-pa" },
+      TM.canWrite ? act("splitRight", "splitR", "Split right", "向右分割") : null, TM.canWrite ? act("splitDown", "splitD", "Split down", "向下分割") : null,
+      many || tab.zoom ? act("zoom", tab.zoom ? "collapse" : "expand", tab.zoom ? "Restore" : "Zoom", tab.zoom ? "還原" : "放大") : null,
+      act("menu", "dots", "Terminal menu", "終端機選單"), act("closePane", "x", "Close pane (its terminal keeps running)", "關閉窗格（終端機照常執行）")));
+}
+// the status bar: how many terminals are in each state, and the key table
+function statusBar() {
+  const c = { working: 0, waiting: 0, idle: 0, ended: 0 };
+  for (const t of TM.list || []) { const m = markOf(t); if (m === "exited" || m === "done") c.ended++; else c[m] = (c[m] || 0) + 1; }
+  const p = plat(), it = (k, mark, en, zh) => h("span", { "data-sb": k }, h("i", { class: `wt-dot ${mark}`, "aria-hidden": "true" }), T(en, zh));
+  return h("div", { class: "wt-sbar", role: "status", "data-term-counts": `${c.working} ${c.waiting} ${c.idle} ${c.ended}` },
+    it("working", "working", `${c.working} working`, `${c.working} 執行中`), it("waiting", "waiting", `${c.waiting} waiting on you`, `${c.waiting} 等你`),
+    it("idle", "idle", `${c.idle} idle`, `${c.idle} 閒置`), it("ended", "exited", `${c.ended} ended`, `${c.ended} 已結束`),
+    h("span", { class: "wt-grow" }),
+    p === "mac" ? h("span", { class: "wt-sb-hint" }, T("Keys go to the terminal; Studio's hold ⌘", "按鍵直接給終端機；Studio 的快捷鍵都帶 ⌘")) : null,
+    h("button", { type: "button", class: "wt-sb-keys", "data-sb-keys": "1", onclick: () => run("help") }, icon("keyboard", "ic sm"), h("span", {}, T("Keys", "快捷鍵")), h("kbd", {}, K.useNow("help", p, inTab()))));
+}
 function tabEls() {
   return TM.lay.tabs.map((x, i) => { const ts = panesOf(x.root).map(termOf).filter(Boolean), ft = termOf(focusPane(x));
     const st = ts.map((t) => (t.running || t.state !== "waiting" ? t.state : "done")).sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b))[0] || "working";
@@ -446,7 +558,7 @@ function drawNode(n, tab) {
       // browser the focus stayed on the page, and Tab then moved it to the next button instead of completing in the shell.
       // The first button only, and not after a drag that selected text
       onclick: (e) => { if (e.button !== 0 || e.target.closest?.(".xterm, button, a, input, select, textarea")) return;
-        if (String(window.getSelection?.() ?? "")) return; focusTerm(); } }, goneNote(t), pane(t).host); }
+        if (String(window.getSelection?.() ?? "")) return; focusTerm(); } }, paneHead(t, n, tab), goneNote(t), pane(t).host); }
   const wrap = h("div", { class: `wt-split ${n.dir}` });
   const a = h("div", { class: "wt-slot", style: `flex:${n.ratio} 1 0` }, drawNode(n.a, tab)), b = h("div", { class: "wt-slot", style: `flex:${1 - n.ratio} 1 0` }, drawNode(n.b, tab));
   const d = h("div", { class: "wt-div", role: "separator", "aria-orientation": n.dir === "row" ? "vertical" : "horizontal", "data-split": n.id });
@@ -565,14 +677,20 @@ function focusView(arg) {
   if (arg && arg !== t.id) queueMicrotask(syncHash); else if (!arg) queueMicrotask(syncHash);
   const showNew = TM.showNew ?? !TM.list.some((x) => x.running);
   queueMicrotask(tabsOver);
-  // one slim strip: the tabs (a title and a state dot each) and the ⋯ menu; the rest of the window is the terminal
-  return h("div", { class: "page wt-page wt-full", "data-term-focus": t.id },
-    h("div", { class: "wt-bar" },
-      h("div", { class: "wt-tabs", role: "tablist", "aria-label": T("Terminal tabs", "終端機分頁"), onscroll: tabsOver }, tabEls()),
-      menuEl(t, tab)),
-    TM.err ? h("p", { class: "faint" }, TM.err) : null,
-    TM.canWrite && showNew ? h("div", { class: "wt-launch" }, launcher(), terminalsList(t)) : null,
-    h("section", { class: "wt-detail", "data-term-detail": t.id }, ...detailHead(t), h("div", { class: "wt-stage" }, drawNode(tab.zoom ? panesOf(tab.root).find((p) => p.id === tab.zoom) || tab.root : tab.root, tab))),
+  queueMicrotask(() => loadPrs());
+  // the session list beside the work area: the strip (the list's button, the tabs, a new tab, ⋯), the panes, the status bar
+  return h("div", { class: `page wt-page wt-full${TM.listOpen ? "" : " no-list"}`, "data-term-focus": t.id },
+    sessionList(t),
+    h("div", { class: "wt-work" },
+      h("div", { class: "wt-bar" }, listButton(),
+        h("div", { class: "wt-tabs", role: "tablist", "aria-label": T("Terminal tabs", "終端機分頁"), onscroll: tabsOver }, tabEls()),
+        TM.canWrite ? h("button", { type: "button", class: "wt-tbtn wt-newtab", "data-term-newtab": "1", "aria-label": T("New tab", "新分頁"), title: `${T("New tab", "新分頁")} (${K.useNow("newTab", plat(), inTab())})`,
+          onclick: (e) => { e.stopPropagation(); run("newTab"); } }, icon("plus")) : null,
+        menuEl(t, tab)),
+      TM.err ? h("p", { class: "faint" }, TM.err) : null,
+      TM.canWrite && showNew ? h("div", { class: "wt-launch" }, launcher(), terminalsList(t)) : null,
+      h("section", { class: "wt-detail", "data-term-detail": t.id }, ...detailHead(t), h("div", { class: "wt-stage" }, drawNode(tab.zoom ? panesOf(tab.root).find((p) => p.id === tab.zoom) || tab.root : tab.root, tab))),
+      statusBar()),
     TM.ui.help ? helpSheet() : null, TM.ui.picker ? pickerSheet() : null, TM.ui.naming ? namingSheet() : null);
 }
 
@@ -618,6 +736,7 @@ function patchPage() {
   // a focus the page does not show: the page is drawn again
   if (!sec || !stage || !t || sec.dataset.termDetail !== t.id || panesOf(tab.root).some((pn) => !termOf(pn))) return soft();
   const tabs = document.querySelector(".wt-tabs"); if (tabs) { tabs.replaceChildren(...tabEls()); tabsOver(); }
+  patchChrome(tab, t);
   for (const k of [...sec.children]) if (k !== stage) k.remove();
   for (const k of detailHead(t)) if (k) sec.insertBefore(k, stage);
   // a pane's notice is replaced only when it says something new
@@ -625,6 +744,17 @@ function patchPage() {
     const was = el.querySelector(":scope > .wt-gone"), nb = goneNote(tt); if (was && nb) { if (!was.isEqualNode(nb)) was.replaceWith(nb); } else if (was) was.remove(); else if (nb) el.prepend(nb); }
   // the ⋯ menu follows the focused terminal (Stop becomes Remove, Send for review becomes ready), keeping the item in focus
   const xs = menuItemsOn(), at = xs.indexOf(document.activeElement); menuSync(TM.ui.menu && at >= 0 ? at : null);
+}
+// the session list, the panes' headers and the status bar follow the list in place, each only when it says something new
+// (a header's button is never swapped under a click), the list keeping its scroll and the row that has the keyboard
+function patchChrome(tab, ft) {
+  const swap = (old, nw) => { if (!old || old.isEqualNode(nw)) return; const a = document.activeElement, had = old.contains(a) && a !== old ? [...old.querySelectorAll("a, button")].indexOf(a) : -1, top = old.scrollTop;
+    old.replaceWith(nw); nw.scrollTop = top; if (had >= 0) nw.querySelectorAll("a, button")[had]?.focus({ preventScroll: true }); };
+  swap(document.querySelector(".wt-sl-body"), h("div", { class: "wt-sl-body" }, sessionBody(ft)));
+  const foot = document.querySelector(".wt-sl-foot"), nf = sessionList(ft).querySelector(".wt-sl-foot"); swap(foot, nf);
+  swap(document.querySelector(".wt-sbar"), statusBar());
+  for (const el of document.querySelectorAll(".wt-stage .wt-pane[data-pane]")) { const pn = panesOf(tab.root).find((x) => x.id === el.dataset.pane), tt = termOf(pn); if (!tt) continue;
+    swap(el.querySelector(":scope > .wt-ph"), paneHead(tt, pn, tab)); }
 }
 // Send for review (docs/units/branch-intake.md): a finished terminal whose checkout is a branch with commits beyond base
 // goes to code-firstmate's "From existing branch": spec card, scope, checks at base and head, review, fixes, merge card.

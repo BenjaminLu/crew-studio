@@ -1,7 +1,9 @@
 import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // The terminal page's chrome in a real browser (public/terminals.js, public/term-keys.js, docs/units/web-terminal.md
-// "Tabs, panes and keys"): one slim strip of tabs (a title and a state dot each) and a ⋯ menu, and the terminal is the rest.
-//   no pane has a bar or a button; the terminal is at least the window's height less 48 px at 1440 x 900;
+// "Tabs, panes and keys", "The page"): the session list beside one slim strip (the list's button, tabs with a title and a state
+// dot each, a new tab, ⋯), each pane under a slim header, a status bar, and the terminal is the rest.
+//   a pane's header names it and holds only harmless actions (split, zoom, ⋯, close pane: never Stop or Remove); the terminal
+//   is at least the window's height less 104 px at 1440 x 900;
 //   every action the page once had a button for is a ⌘ chord on a Mac (Launch, Stop, Restart, Remove, Send for review,
 //   Retry, Open in a Studio window, new and close tab, split, zoom, clear, close pane, go to, keys, the menu itself), and
 //   each is an item of the ⋯ menu that does the same; the menu's ? lists the keys; plain keys and Ctrl chords reach the shell;
@@ -84,17 +86,29 @@ try {
   ok(await until(async () => (await panes(p)).length === 1), "a shell starts in a tab of its own");
   const t1 = (await focused(p)).term; await settle(p, t1);
 
-  // the chrome: one strip (tabs and ⋯), no pane bar, no header, no hints, no banner
-  const chrome = await p.evaluate(() => ({ paneButtons: document.querySelectorAll(".wt-pane button, .wt-pane a, .wt-pane select, .wt-pane input:not(.xterm-helper-textarea)").length,
+  // the chrome: the session list, one strip (the list's button, tabs, a new tab, ⋯), a slim header over each pane, the status bar
+  const chrome = await p.evaluate(() => ({ heads: [...document.querySelectorAll(".wt-stage .wt-pane")].map((e) => e.firstElementChild?.classList.contains("wt-ph")),
+    headActs: [...document.querySelectorAll(".wt-pane .wt-ph button")].map((b) => b.dataset.paneAct),
+    headText: document.querySelector(".wt-pane .wt-ph")?.textContent || "",
+    paneOther: document.querySelectorAll(".wt-pane a, .wt-pane select, .wt-pane input:not(.xterm-helper-textarea), .wt-xterm button").length,
     bars: document.querySelectorAll(".wt-pbar, .wt-dhead, .wt-status, .wt-appwin, .wt-tools, [data-term-status], [data-term-appwin]").length,
-    stripButtons: [...document.querySelectorAll(".wt-full button")].filter((b) => !b.closest(".wt-launch, .wt-veil, .wt-pop")).map((b) => b.textContent.trim()),
-    tab: [...document.querySelectorAll(".wt-tabs [data-term-tab]")].map((e) => [...e.children].map((c) => c.className)) }));
-  ok(chrome.paneButtons === 0 && chrome.bars === 0, "no pane has a bar or a button; no header, key hints or banner over the terminal", JSON.stringify(chrome));
-  ok(chrome.stripButtons.length === 1 && chrome.stripButtons[0] === "⋯", "the only button on the page is ⋯", JSON.stringify(chrome.stripButtons));
+    stripButtons: [...document.querySelectorAll(".wt-bar > button, .wt-bar > .wt-more > button")].map((b) => b.dataset.termList ? "list" : b.dataset.termNewtab ? "newTab" : b.dataset.termMenu ? "menu" : b.textContent.trim()),
+    tab: [...document.querySelectorAll(".wt-tabs [data-term-tab]")].map((e) => [...e.children].map((c) => c.className)),
+    listed: [...document.querySelectorAll(".wt-sl [data-sl-row]")].map((e) => e.dataset.slRow), counts: document.querySelector(".wt-sbar")?.dataset.termCounts }));
+  ok(chrome.heads.length === 1 && chrome.heads.every(Boolean) && /Shell/.test(chrome.headText) && /orbit-app/.test(chrome.headText) && /main/.test(chrome.headText), "the pane has a slim header: its agent, name, project, branch and state", JSON.stringify(chrome));
+  ok(JSON.stringify(chrome.headActs) === JSON.stringify(["splitRight", "splitDown", "menu", "closePane"]) && chrome.paneOther === 0 && chrome.bars === 0, "its buttons are split right, split down, ⋯ and close pane: no Stop, no Remove, nothing else over the terminal", JSON.stringify(chrome));
+  ok(JSON.stringify(chrome.stripButtons) === JSON.stringify(["list", "newTab", "menu"]), "the strip's buttons: the session list, a new tab, ⋯", JSON.stringify(chrome.stripButtons));
   ok(JSON.stringify(chrome.tab) === JSON.stringify([["wt-dot working", "wt-tname"]]), "a tab is a state dot and a title", JSON.stringify(chrome.tab));
-  const area = await p.evaluate(() => { const x = document.querySelector(".wt-xterm").getBoundingClientRect(), side = document.querySelector(".side").getBoundingClientRect(); return { h: x.height, w: x.width, vh: innerHeight, beside: innerWidth - side.width }; });
-  ok(area.h >= area.vh - 48, `the terminal is the window's height less at most 48 px (${Math.round(area.h)} of ${area.vh})`, JSON.stringify(area));
-  ok(area.w >= area.beside - 24, `and the width beside the rail less at most 24 px (${Math.round(area.w)} of ${area.beside})`, JSON.stringify(area));
+  ok(JSON.stringify(chrome.listed) === JSON.stringify([t1]) && /^\d+ \d+ \d+ \d+$/.test(chrome.counts || ""), "the session list lists it; the status bar counts the states", JSON.stringify(chrome));
+  const area = await p.evaluate(() => { const x = document.querySelector(".wt-xterm").getBoundingClientRect(), side = document.querySelector(".side").getBoundingClientRect(), sl = document.querySelector(".wt-sl").getBoundingClientRect();
+    return { h: x.height, w: x.width, vh: innerHeight, beside: innerWidth - side.width - sl.width }; });
+  ok(area.h >= area.vh - 104, `the terminal is the window's height less at most 104 px: the strip, its header, the status bar (${Math.round(area.h)} of ${area.vh})`, JSON.stringify(area));
+  ok(area.w >= area.beside - 24, `and the width beside the rail and the session list less at most 24 px (${Math.round(area.w)} of ${area.beside})`, JSON.stringify(area));
+  // the list folds away in place (the terminal keeps its process and takes the width) and comes back
+  await p.locator("[data-term-list]").click();
+  ok(await until(async () => (await p.locator(".wt-sl").isHidden()) && await p.evaluate(() => document.querySelector(".wt-xterm").getBoundingClientRect().width > innerWidth - document.querySelector(".side").getBoundingClientRect().width - 30)), "the strip's list button folds the session list away; the terminal takes the width");
+  await p.locator("[data-term-list]").click();
+  ok(await until(async () => p.locator(".wt-sl").isVisible()), "and brings it back");
   await shot(p, "chrome-1440.png");
 
   // plain keys and Ctrl chords are the shell's
