@@ -49,7 +49,7 @@ import { homedir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { Board } from "./board";
 import { FmState, type Card, type Ev } from "./fm";
-import { GitHub, MERGED_KEPT } from "./github";
+import { GitHub, MERGED_KEPT, findToken } from "./github";
 import { Store } from "./store";
 import { TOOLS, toolByName, type ToolCtx } from "./tools";
 import { manualFor } from "./manual";
@@ -75,8 +75,12 @@ import { RawLog, StudioLog } from "./rawlog";
 import { Workflows } from "./workflows";
 import { createImprove } from "./improve";
 import { createChanges } from "./changes";
+import { createMissionRoutes } from "./mission-routes";
+import { MissionStore, missionStart } from "./missions";
+import { createFolderPicker } from "./folder-picker";
 import { createProjectOverview } from "./project-overview";
 import { createPrWatch, FOLLOW_WORKFLOW } from "./pr-watch";
+import { modelJudge } from "./pr-watch-missed";
 import { FocusStore, readReport } from "./observe/focus";
 import { FOLLOW_BRANCHES } from "./pr-watch-follow";
 import { createM7 } from "./m7";
@@ -214,7 +218,8 @@ gh.onChange = s => send("github", s);
 // Pull requests (#/prs, docs/units/pr-watch.md): every pull request the captain is on, read on the shared poller under its own key
 // Studio's own event log (data/events.jsonl): read by the retro; pull requests write their go-live signals to it
 const studioLog = new StudioLog(join(DATA, "events.jsonl"));
-const prWatch = createPrWatch({ dataDir: DATA, poller: githubPoller, notify: (t, d) => send(t, d), log: studioLog });
+// "may be missed" verdicts through Studio's own model path (the provider the captain chose); both are read when a judge runs
+const prWatch = createPrWatch({ dataDir: DATA, poller: githubPoller, notify: (t, d) => send(t, d), log: studioLog, judge: modelJudge(() => agents, () => pickProvider()) });
 // what the captain is looking at, in memory only (src/observe/focus.ts): the board reports it, studio_now reads it
 const focus = new FocusStore(DATA);
 setInterval(() => send("ping", Date.now()), 20_000);
@@ -515,6 +520,8 @@ const gateLogins = () => {
 
 const verifyOnboardingTeam=teamVerifier({dataDir:DATA,agents,select:pick=>nativeSelection({role:'worker',host:null,explicit:true,provider:pick.provider,model:pick.model,effort:pick.effort,configured:{[pick.provider]:{model:pick.model,effort:pick.effort}},fallback:[],known:[pick.provider]})});
 const runtime = createRuntime({prs:()=>prWatch,focus,
+  // a Task started on a Mission (POST /api/wruns with mission) is linked to it in the same request (src/missions.ts)
+  missions:missionStart(new MissionStore(DATA)),
   // what Studio's read tools read that only the server holds (src/observe/registry.ts Sources): each the page's own reads
   observe:{terminals:()=>terminals,doctor:()=>doctorCache.length?doctorCache:doctor(),projects:()=>projectOverview,
     settings:()=>{const c=chatInfo(),k=keyStatus() as any;return {language:null,chat:{provider:c.provider,model:c.model,cli:c.cli},keys:{anthropic:!!k.anthropic,openai:!!k.openai,compatible:!!k.compatBaseUrl&&!!k.compatKey},sharing:focus.on,phoneDrive:remote.allowDrive,lan:{on:!!lan}};},
@@ -659,8 +666,19 @@ const serveStatic = (path: string) => {
 };
 
 const SESSION = sessionToken(DATA);
-// the sidebar's Projects section and each project's page: read only (src/project-overview.ts)
-const projectOverview = createProjectOverview({ dataDir: DATA, projects: new Projects(DATA), engine: runtime.engine, session: SESSION, worktrees, artifacts: m3.store, protectedRoots: PROTECTED, prepareLocalProject: runtime.prepareLocalProject });
+// the project rows of Settings' Projects entry and the projects index, and each project's page: read only (src/project-overview.ts)
+// one Finder dialog at a time, whether it was opened by Add local project or by a Mission's materials
+const folderPicker = createFolderPicker();
+const projectOverview = createProjectOverview({ dataDir: DATA, projects: new Projects(DATA), engine: runtime.engine, session: SESSION, worktrees, artifacts: m3.store, protectedRoots: PROTECTED, prepareLocalProject: runtime.prepareLocalProject, folderPicker });
+// Missions: a goal the captain drives and the Tasks and PRs that serve it (src/mission-routes.ts)
+// a new Mission's document: GitHub read with Studio's token (env, settings or gh), textutil through the picker's runner
+const missionRoutes = createMissionRoutes({ dataDir: DATA, session: SESSION, picker: folderPicker,
+  intake: { fetch: (u, i) => fetch(u, i), token: () => findToken(DATA).token },
+  runs: () => runtime.engine.list().map((r) => ({ id: r.id, title: r.title, status: r.status, workflow: r.workflow })),
+  openCards: () => runtime.engine.cards.list({ open: true }).map((c) => ({ id: c.id, run: c.run, kind: c.kind, title: c.title })),
+  prRows: () => { try { const v: any = prWatch.view(); if (v.enabled === false) return null;
+    return [...(v.rows ?? []).map((r: any) => ({ id: r.id, open: true, merged: false, next: r.next?.kind ?? null, envs: r.envs ?? [], title: r.title, url: r.url, repo: r.repo, number: r.number, view: r })),
+      ...(v.merged ?? []).map((r: any) => ({ id: r.id, open: false, merged: true, live: r.ship?.live === true || r.tab === "live", next: null, envs: r.envs ?? [], title: r.title, url: r.url, repo: r.repo, number: r.number, view: r }))]; } catch { return null; } } });
 /** The only reads that answer without Studio's session: the launch challenge (its proof needs the token anyway). */
 const PUBLIC_READS = new Set(["/api/instance", "/api/session"]);
 async function handle(req: Request, via: "loopback" | "lan"): Promise<Response> {
@@ -742,6 +760,7 @@ async function handle(req: Request, via: "loopback" | "lan"): Promise<Response> 
     { const r6 = await improve.handle(req, url, who, writing); if (r6) return r6; }
     { const ro = await projectOverview.handle(req, url, who as any, writing); if (ro) return ro; }
     { const rp = await prWatch.handle(req, url, who as any, writing); if (rp) return rp; }
+    { const rm = await missionRoutes.handle(req, url, who as any, writing); if (rm) return rm; }
     { const rc = await changes.handle(req, url, who, writing); if (rc) return rc; }
     { const r7 = await m7.handle(req, url, who, writing); if (r7) return r7; }
     { const r8 = await docs.handle(req, url, who, writing); if (r8) return r8; }

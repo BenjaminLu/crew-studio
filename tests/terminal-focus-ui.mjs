@@ -3,7 +3,8 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // a stub server with temporary data and a plain shell command only (no agent CLI, no model):
 //   the sidebar has a Terminals item with its icon, in the full sidebar and in the rail, current on the page;
 //   on #/terminals/<id> the side bar is the 64 px rail, the chat panel and its button are gone, and the terminal takes the
-//   rest of the window (>= 90 % of the width beside the rail, most of the height); the PTY follows a window resize
+//   rest of the window (>= 90 % of the width beside the rail and the session list; the height but for the strip, its
+//   pane's header and the status bar); the PTY follows a window resize
 //   (stty size inside it); the tabs strip and its ⋯ menu (Stop, Launch) stay; all of it survives render(); leaving gives back the
 //   sidebar and chat the captain had, without writing crew.side or crew.chatOpen; a toggle made during focus is kept;
 //   at 390 px the terminal is the width of the screen with no sideways scroll.
@@ -46,20 +47,20 @@ try {
   const layout = (p) => p.evaluate(() => {
     const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { w: b.width, h: b.height, x: b.left, y: b.top, shown: b.width > 0 && b.height > 0 && getComputedStyle(e).display !== "none" }; };
     return { vw: innerWidth, vh: innerHeight, focus: document.body.dataset.focus ?? null, collapsed: document.body.classList.contains("side-collapsed"), chatClosed: document.body.classList.contains("chat-closed"),
-      side: r(".side"), chat: r("#chat"), fab: r(".fab"), xterm: r(".wt-xterm"), launcher: r(".wt-new"), tabs: r(".wt-tabs"), scrollW: document.documentElement.scrollWidth,
+      side: r(".side"), chat: r("#chat"), fab: r(".fab"), xterm: r(".wt-xterm"), list: r(".wt-sl"), launcher: r(".wt-new"), tabs: r(".wt-tabs"), scrollW: document.documentElement.scrollWidth,
       store: { side: localStorage.getItem("crew.side"), chat: localStorage.getItem("crew.chatOpen") } };
   });
 
   // ---------- desktop: an open sidebar and an open chat ----------
   const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 } }); await prep(ctx, { "crew.side": "open", "crew.chatOpen": "1" });
   const p = await ctx.newPage(); p.on("pageerror", (e) => errors.push(`desktop: ${e}`));
-  await p.goto(base + "/#/board"); await seen(p.locator(".nav-item[data-view=board]")); await p.waitForTimeout(400);
+  await p.goto(base + "/#/board"); await seen(p.locator(".nav-item[data-view=missions]")); await p.waitForTimeout(400);
   let L = await layout(p);
   ok(!L.focus && !L.collapsed && !L.chatClosed && L.chat?.shown && L.side.w > 200, "the board: the full sidebar and the chat panel, as the captain left them", JSON.stringify(L));
   const navT = p.locator('.nav > .nav-item[data-view="terminals"]');
   ok(await navT.isVisible() && await navT.locator("svg.ic path").count() > 0 && /Terminals/.test(await navT.innerText()), "the sidebar has a Terminals item with its icon");
   const views = await p.$$eval(".nav > .nav-item", (bs) => bs.filter((b) => !b.hidden && getComputedStyle(b).display !== "none").map((b) => b.dataset.view));
-  ok(views.indexOf("terminals") === views.indexOf("firstmate") + 1, "it sits right after Firstmate", JSON.stringify(views));
+  ok(views.indexOf("terminals") === views.indexOf("room") + 1, "it sits right after Review room", JSON.stringify(views));
   await shot(p, "focus-board-before.png");
   await navT.click();
   ok(await until(async () => p.url().endsWith("#/terminals") && await navT.getAttribute("aria-current") === "page"), "clicking it opens the Terminals page and marks it current", p.url());
@@ -79,10 +80,10 @@ try {
   ok(await until(async () => !(await p.locator(".wt-new").count())), "the launcher closes once the terminal starts");
   const check = async (when) => {
     const L = await layout(p);
-    const avail = L.vw - L.side.w;
+    const avail = L.vw - L.side.w - (L.list?.w || 0);
     ok(L.focus === "terminal" && L.collapsed && L.chatClosed && !L.chat?.shown && L.side.w <= 64, `${when}: the side bar is the rail, the chat is gone`, JSON.stringify(L));
-    ok(L.xterm && L.xterm.w >= 0.9 * avail, `${when}: the terminal is >= 90 % of the width beside the rail (${Math.round(L.xterm?.w)} of ${avail})`, JSON.stringify(L.xterm));
-    ok(L.xterm && L.xterm.h >= L.vh - 48, `${when}: and the window's height but for the tabs strip, at most 48 px (${Math.round(L.xterm?.h)} of ${L.vh})`, JSON.stringify(L.xterm));
+    ok(L.xterm && L.xterm.w >= 0.9 * avail, `${when}: the terminal is >= 90 % of the width beside the rail and the session list (${Math.round(L.xterm?.w)} of ${avail})`, JSON.stringify(L.xterm));
+    ok(L.xterm && L.xterm.h >= L.vh - 104, `${when}: and the window's height but for the tabs strip, its pane's header and the status bar, at most 104 px (${Math.round(L.xterm?.h)} of ${L.vh})`, JSON.stringify(L.xterm));
     ok(L.scrollW <= L.vw + 1, `${when}: no sideways scroll`);
     const strip = await p.locator('.wt-tabs [data-term-tab][aria-selected="true"]').isVisible() && await p.locator(`.wt-pane.focus[data-term-pane="${id}"]`).isVisible() && await p.locator("[data-term-menu]").isVisible();
     await menu(p); const inMenu = await p.locator(`[data-term-menu-pop] [data-term-kill="${id}"]`).isVisible() && await p.locator("[data-term-menu-pop] [data-term-new]").isVisible(); await unmenu(p);
@@ -116,18 +117,18 @@ try {
   await menu(p); await p.locator("[data-term-menu-pop] [data-term-new]").click();
   ok(await until(async () => !(await p.locator(".wt-new").count())), "Launch again closes it");
 
-  // leaving gives back what the captain had
-  await p.locator('.nav > .nav-item[data-view="board"]').click(); await p.waitForTimeout(300);
+  // leaving (a sidebar click: Missions, since the Board left the sidebar) gives back what the captain had
+  await p.locator('.nav > .nav-item[data-view="missions"]').click(); await p.waitForTimeout(300);
   L = await layout(p);
   ok(!L.focus && !L.collapsed && !L.chatClosed && L.chat?.shown && L.side.w > 200 && L.store.side === "open" && L.store.chat === "1", "leaving: the full sidebar and the chat panel are back, the stored prefs untouched", JSON.stringify(L));
   await p.goBack(); await p.waitForTimeout(300);
   L = await layout(p);
-  ok(L.focus === "terminal" && L.collapsed && L.chatClosed && L.xterm?.w >= 0.9 * (L.vw - L.side.w), "Back to the terminal: focus again, the terminal full size", JSON.stringify(L));
+  ok(L.focus === "terminal" && L.collapsed && L.chatClosed && L.xterm?.w >= 0.9 * (L.vw - L.side.w - (L.list?.w || 0)), "Back to the terminal: focus again, the terminal full size", JSON.stringify(L));
   // a sidebar toggle the captain makes on the page is what they get back
   await p.locator("#sideTog").click(); await p.waitForTimeout(250);
   ok(!(await layout(p)).collapsed, "the rail's toggle still expands the sidebar on the page");
   await p.locator("#sideTog").click(); await p.waitForTimeout(250);
-  await p.locator('.nav > .nav-item[data-view="board"]').click(); await p.waitForTimeout(300);
+  await p.locator('.nav > .nav-item[data-view="missions"]').click(); await p.waitForTimeout(300);
   L = await layout(p);
   ok(!L.focus && L.collapsed && L.store.side === "collapsed" && !L.chatClosed, "a toggle made during focus is kept on leaving (collapsed, as clicked), the chat comes back", JSON.stringify(L));
   await ctx.close();
@@ -137,8 +138,8 @@ try {
   const p2 = await ctx2.newPage(); p2.on("pageerror", (e) => errors.push(`desktop2: ${e}`));
   await p2.goto(`${base}/#/terminals/${encodeURIComponent(id)}`); await seen(p2.locator(".wt-xterm .xterm-rows"), 10000);
   L = await layout(p2);
-  ok(L.focus === "terminal" && L.xterm?.w >= 0.9 * (L.vw - L.side.w), "a cold load of a terminal's link opens in focus", JSON.stringify(L));
-  await p2.locator('.nav > .nav-item[data-view="board"]').click(); await p2.waitForTimeout(300);
+  ok(L.focus === "terminal" && L.xterm?.w >= 0.9 * (L.vw - L.side.w - (L.list?.w || 0)), "a cold load of a terminal's link opens in focus", JSON.stringify(L));
+  await p2.locator('.nav > .nav-item[data-view="missions"]').click(); await p2.waitForTimeout(300);
   L = await layout(p2);
   ok(!L.focus && L.collapsed && L.chatClosed && L.store.side === "collapsed" && L.store.chat === "0", "leaving: still collapsed and closed, as the captain had it", JSON.stringify(L));
   await ctx2.close();

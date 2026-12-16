@@ -13,7 +13,7 @@
 .run-t a{color:inherit;text-decoration:none}
 .failnote{grid-column:1/-1;font-size:12px;color:var(--bad);background:var(--bad-soft);border-radius:6px;padding:6px 10px;overflow-wrap:anywhere}
 .cisum{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--text-2);white-space:nowrap}
-.cisum .ok{color:var(--ok)}.cisum .bad{color:var(--bad)}.cisum .run{color:var(--accent-text)}
+.cisum .ok{color:var(--ok)}.cisum .bad{color:var(--bad)}.cisum .run{color:var(--text);font-weight:600}
 .ghbar{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--text-2);flex-wrap:wrap}
 .ghbar.bad{color:var(--warn)}
 
@@ -94,7 +94,7 @@
 .doc-f{font-size:13px;display:flex;gap:6px;align-items:center;color:var(--text)}
 .doc-act{display:flex;gap:6px;align-items:center}
 @media (max-width:640px){.doc-row{grid-template-columns:1fr}.doc-act{justify-content:flex-start}}
-.joblog{margin:0;max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-word;background:#0d1117;color:#d6dde6;border-radius:8px;padding:10px 12px;font:12px/1.5 var(--f-mono)}
+.joblog{margin:0;max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-word;background:var(--term-bg);color:var(--term-fg);border-radius:8px;padding:10px 12px;font:12px/1.5 var(--f-mono)}
 /* the Inbox, one card at a time (unit inbox-focus): the list of open cards beside the selected card; narrow, they take turns */
 .ib{display:grid;grid-template-columns:minmax(240px,300px) minmax(0,1fr);gap:16px;align-items:start}
 .ib-list{position:sticky;top:0;max-height:calc(100vh - 48px);overflow:auto;padding:0}
@@ -104,7 +104,7 @@
 .ib-row:first-child{border-top:0}
 .ib-row:hover{background:var(--surface-2)}
 .ib-row.on{background:var(--accent-soft);border-left-color:var(--accent)}
-.ib-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.ib-row:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
 .ib-n{font-size:12px;color:var(--text-3);padding-top:1px}
 .ib-row-main{display:grid;gap:4px;min-width:0}
 .ib-row-t{font-weight:600;font-size:14px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
@@ -140,6 +140,6 @@
   .ib-back{display:inline-flex}
 }
 .ib-live{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-.ib-head:focus{outline:2px solid var(--accent);outline-offset:2px}
+.ib-head:focus{outline:2px solid var(--brand);outline-offset:2px}
 /* a newer Studio release is live and this tab could not reload by itself (unsent text): public/app.js checkRelease */
 #releaseBar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:1000;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 32px);padding:6px 8px 6px 14px;border-radius:999px;background:var(--surface);color:var(--text);border:1px solid var(--border-strong);box-shadow:0 4px 18px rgba(0,0,0,.18);font-size:13px}

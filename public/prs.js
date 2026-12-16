@@ -81,22 +81,52 @@ function setCount(n) { const c = document.getElementById("navPrs"); if (!c) retu
 // a live update never redraws the list under a drag, and gives the keyboard focus back to the row that had it
 // a refresh that lands while a row is dragged or its actions menu is open waits: redrawing would orphan them
 const redraw = () => { if (S.route?.name !== "prs") return; if (PW.drag || closeMenu) { PW.later = true; return; }
-  const had = document.activeElement?.closest?.("[data-prs-row]")?.dataset.prsRow; render();
-  if (had && document.activeElement === document.body) document.querySelector(`[data-prs-row="${CSS.escape(had)}"]`)?.focus({ preventScroll: true }); };
+  const at = document.activeElement?.closest?.("[data-prs-row],[data-prs-merged]"), had = at ? (at.dataset.prsRow != null ? `[data-prs-row="${CSS.escape(at.dataset.prsRow)}"]` : `[data-prs-merged="${CSS.escape(at.dataset.prsMerged)}"]`) : null;
+  render();
+  if (had && document.activeElement === document.body) document.querySelector(had)?.focus({ preventScroll: true });
+  deepLink(); };
+// a link from elsewhere names one pull request (a Mission's row: #/prs?pr=owner/repo#12): the page opens the tab that holds
+// it, marks the row and brings it into view with the focus, once per visit. Ids match whatever their case. A pull request
+// the list does not hold (yet) is tried again when the next read lands.
+const isTarget = (id) => !!PW.target && String(id).toLowerCase() === PW.target;
+function deepLink() {
+  const want = S.route?.name === "prs" ? S.route.query?.get("pr") : null;
+  if (!want || !PW.data || PW.deep === location.hash) return;
+  const k = want.toLowerCase(), same = (r) => String(r.id).toLowerCase() === k;
+  const open = (PW.data.rows || []).find(same), ship = open ? null : (PW.data.merged || []).find((r) => same(r) && isShip(r.tab));
+  if (!open && !ship) return;
+  PW.deep = location.hash; PW.target = k;
+  if (open && PW.tab !== "all" && PW.tab !== open.next.kind) PW.tab = "all";
+  if (ship) PW.tab = ship.tab;
+  PW.deepTab = PW.tab;
+  render();
+  const el = document.querySelector(open ? `[data-prs-row="${CSS.escape(open.id)}"]` : `[data-prs-merged="${CSS.escape(ship.id)}"]`);
+  if (el) { el.scrollIntoView({ block: "center" }); el.focus({ preventScroll: true }); }
+}
+// a deep link first resolves against the list kept from an earlier visit; a fresh read that has the row on another tab
+// (marked or undone elsewhere, such as from a Mission page) resolves it again, so the row is shown, not a tab without it.
+// Only while the captain is still on the tab the link chose: a tab they picked themselves is never taken from them.
+function retarget() {
+  if (!PW.target || !PW.data || PW.tab !== PW.deepTab) return;
+  const same = (r) => String(r.id).toLowerCase() === PW.target, open = (PW.data.rows || []).some(same), ship = (PW.data.merged || []).find((r) => same(r) && isShip(r.tab));
+  if ((ship && PW.tab !== ship.tab) || (open && isShip(PW.tab))) PW.deep = null;
+}
 async function load() {
-  try { PW.data = await getJ("/api/prs"); PW.err = null; setCount(PW.data.count); } catch (e) { PW.err = e.message; }
+  try { PW.data = await getJ("/api/prs"); PW.err = null; setCount(PW.data.count); retarget(); } catch (e) { PW.err = e.message; }
   redraw();
 }
 async function refresh() {
   if (PW.busy) return; PW.busy = true; redraw();
-  try { PW.data = await postJ("/api/prs/refresh", {}); PW.err = null; setCount(PW.data.count); } catch (e) { PW.err = e.message; } finally { PW.busy = false; }
+  try { PW.data = await postJ("/api/prs/refresh", {}); PW.err = null; setCount(PW.data.count); retarget(); } catch (e) { PW.err = e.message; } finally { PW.busy = false; }
   redraw();
 }
 async function act(u, b, done) {
   try { PW.data = await postJ(u, b); setCount(PW.data.count); if (done) flash(done); } catch (e) { flash(e.message); }
   redraw();
 }
-const enter = () => { const on = S.route?.name === "prs"; if (on && !PW.onPage) { PW.onPage = true; load().then(refresh); } else if (!on) { PW.onPage = false; closeMenu?.(); } }; // leaving the page closes an open actions menu (it would float over the next page and hold redraws back)
+// a tab the captain picks ends a deep link's hold on the page: its row is no longer marked or followed to its tab
+const pickTab = (k) => { PW.tab = k; PW.target = PW.deepTab = null; render(); };
+const enter = () => { const on = S.route?.name === "prs"; if (on && !PW.onPage) { PW.onPage = true; load().then(refresh); } else if (!on) { PW.onPage = false; PW.deep = PW.target = PW.deepTab = null; closeMenu?.(); } else if (on && PW.deep !== location.hash) { PW.target = null; deepLink(); } }; // leaving the page closes an open actions menu (it would float over the next page and hold redraws back)
 addEventListener("hashchange", () => setTimeout(enter, 0)); setTimeout(enter, 0);
 fetch("/api/prs/count").then((r) => (r.ok ? r.json() : null)).then((j) => j && setCount(j.count)).catch(() => {});
 window.liveListen?.("prs", (m) => { let d = {}; try { d = JSON.parse(m.data); } catch {} if (typeof d.count === "number") setCount(d.count); if (S.route?.name === "prs" && !d.refreshing) load(); });
@@ -123,9 +153,9 @@ function view() {
       watchCard(d),
       proposalCard(d),
       h("div", { class: "tb-tabs pw-tabs", role: "group", "aria-label": T("Filter by next step", "依下一步篩選") }, TABS.map(([k, en, tw]) =>
-        h("button", { class: "tb-tab", "aria-pressed": String(PW.tab === k), "data-prs-tab": k, onclick: () => { PW.tab = k; render(); } }, T(en, tw), h("span", { class: "tb-count num" }, String(k === "all" ? rows.length : counts[k] || 0)))),
+        h("button", { class: "tb-tab", "aria-pressed": String(PW.tab === k), "data-prs-tab": k, onclick: () => pickTab(k) }, T(en, tw), h("span", { class: "tb-count num" }, String(k === "all" ? rows.length : counts[k] || 0)))),
         h("span", { class: "pw-sep", "aria-hidden": "true" }),
-        SHIP_TABS.map(([k, en, tw]) => h("button", { class: "tb-tab", "aria-pressed": String(PW.tab === k), "data-prs-tab": k, onclick: () => { PW.tab = k; render(); } }, T(en, tw),
+        SHIP_TABS.map(([k, en, tw]) => h("button", { class: "tb-tab", "aria-pressed": String(PW.tab === k), "data-prs-tab": k, onclick: () => pickTab(k) }, T(en, tw),
           h("span", { class: "tb-count num" }, String((d.merged || []).filter((r) => r.tab === k).length)), h("span", { class: "pw-new" }, T("new", "新"))))),
       isShip(PW.tab) ? shipTable(d) : h("div", { class: "card pw-tbl", role: "table", "aria-label": T("Pull requests", "Pull requests"), "data-prs-table": "" },
         h("div", { class: "pw-row h", role: "row" }, ...["", "#", T("Pull request", "Pull request"), T("Next step · waits on", "下一步 · 等誰"), T("Missing", "還缺"), T("CI", "CI"), T("Depends on", "依賴"), T("Test evidence", "測試證據"), T("Environments", "環境"), T("Reviews", "Reviews"), T("Issues", "Issue"), T("Group", "組")].map((t) => h("span", { role: "columnheader" }, t))),
@@ -222,7 +252,7 @@ function issueCell(r) {
 }
 function rowView(r, d) {
   const c = r.changed, n = r.next, miss = r.approvals?.missing || [];
-  const el = h("div", { class: `pw-row${c ? " chg" : ""}`, role: "row", tabindex: "0", draggable: "true", "data-prs-row": r.id, "data-next": n.kind, "aria-label": `${r.id} ${r.title}`,
+  const el = h("div", { class: `pw-row${c ? " chg" : ""}${isTarget(r.id) ? " pw-target" : ""}`, role: "row", tabindex: "0", draggable: "true", "data-prs-row": r.id, "data-prs-target": isTarget(r.id) ? "" : null, "data-next": n.kind, "aria-label": `${r.id} ${r.title}`,
     onclick: (e) => { if (e.target.closest("button,a,select,input")) return; detail(r); },
     onkeydown: (e) => { if (e.target !== el) return; if (e.key === "Enter") { e.preventDefault(); detail(r); } else if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); move(r.id, e.key === "ArrowUp" ? -1 : 1); } },
     ondragstart: (e) => { PW.drag = r.id; e.dataTransfer.setData("text/plain", r.id); el.classList.add("dragging"); },
@@ -238,7 +268,7 @@ function rowView(r, d) {
       h("small", { class: "pw-title" }, r.title),
       c ? h("small", { class: "pw-chg", "data-prs-changed": "" }, T(`changed ${ago(c.at)}: `, `${ago(c.at)}變更：`), c.what.map(changeWord).filter(Boolean).join(T("; ", "；"))) : null),
     h("span", { class: "pw-next", role: "cell" }, h("b", { class: `t-${TONE[n.kind] || ""}`, "data-prs-next": n.rule }, nextWord(n)),
-      n.rule === "approvals" && !r.approvals?.readable ? h("small", {}, T("approval rules could not be read", "讀不到 approve 規則")) : h("small", {}, T("waits on ", "等 "), waitsOn(r).join(T(", ", "、"))),
+      h("small", {}, openWaits(r)),
       // its open follow-through card (docs/units/pr-watch.md "Follow-through"), one click away in the Inbox
       r.followCard ? h("a", { class: "badge human pw-cta pw-followcta", href: `#/inbox/${encodeURIComponent(r.followCard.card)}`, "data-prs-follow-card": r.followCard.kind },
         h("span", { class: "pw-ctat" }, ({ qa: T("Ask QA to test", "請 QA 測試"), nudge: T("Ask to review again", "請重驗"), approve: T("Ask for approval", "請 approve"), merge: T("Ready to merge", "可合併"), ask: T("Your call", "等你決定"), push: T("Confirm the push", "push 前確認") })[r.followCard.kind] || r.followCard.kind), h("span", { class: "pw-new" }, T("new", "新"))) : null),
@@ -250,7 +280,7 @@ function rowView(r, d) {
     h("span", { role: "cell", class: "pw-ci" }, ciBadge(r.ci)),
     h("span", { role: "cell" }, depCell(r)),
     h("span", { role: "cell" }, evBadge(r.evidence, d)),
-    h("span", { class: "pw-envs", role: "cell" }, r.envs.length ? r.envs.map((e) => h("span", { class: `pw-env${e.on ? " on" : ""}${e.on === null ? " unk" : ""}`, "data-prs-env-auto": e.auto ? e.name : null, title: (e.on ? T(`${e.name}: runs this head`, `${e.name}：跑著這個 head`) : e.on === null ? T(`${e.name}: could not be read`, `${e.name}：讀不到`) : T(`${e.name}: not this head`, `${e.name}：沒有`)) + (e.pods ? `\n${podsWord(e.pods)}` : "") + (e.auto ? T(" (a GitHub environment of this repository: its latest successful deployment contains the head or not; set environments in Settings to choose)", "（這個 repo 的 GitHub 環境：看它最近一次成功的 deployment 有沒有包含這個 head；要自己挑環境請到設定）") : "") }, e.name)) : h("span", { class: "faint" }, "—")),
+    h("span", { class: "pw-envs", role: "cell" }, envChips(r, true)),
     h("span", { class: "pw-revs", role: "cell" }, groupChips(r), r.reviews.length || !(r.approvals?.groups || []).length ? (r.reviews.length ? r.reviews.map((x) => h("span", { class: `badge ${x.state === "APPROVED" && !x.stale ? "ok" : x.state === "CHANGES_REQUESTED" ? "bad" : ""}`, title: `${reviewWord(x.state)}${x.stale ? T(" (an older head)", "（較舊的 head）") : ""}${x.author ? T(" (the author: does not count)", "（作者本人：不算）") : ""}` },
       x.login, x.state === "CHANGES_REQUESTED" ? " ✕" : x.stale ? T(" (stale)", "（舊）") : "")) : h("span", { class: "faint" }, "—")) : null),
     h("span", { class: "pw-iss", role: "cell" }, issueCell(r)),
@@ -275,6 +305,57 @@ function podsLine(e, o = {}) {
       h("span", {}, names[i]), " ", h("span", { class: x.on ? "pw-pod-ok" : "faint" }, podMark(x)), " ", h("span", { class: "faint" }, shortTag(x.tag) || T("(not read)", "（讀不到）")))),
     behind.length ? h("span", { class: "faint pw-pod", "data-prs-pods-behind": e.name, title: behind.map((x) => `${x.service} ${x.tag || ""}`).join(" · ") }, T(`older tag: ${podLabels(e.pods).filter((_, i) => behind.includes(e.pods[i])).join(", ")}`, `舊 tag：${podLabels(e.pods).filter((_, i) => behind.includes(e.pods[i])).join("、")}`)) : null);
 }
+// ---------- a service a release may have missed (docs/units/pr-watch.md "A service a release may have missed") ----------
+// A service on an older tag is never flagged by itself: only one whose entry reaches a symbol the merge changed is shown,
+// with the deterministic evidence (entry, chains pinned to the merge commit, co-release counts) beside the model's verdict.
+const VERDICT = { needs_update: ["bad", "needs update", "需要更新"], not_needed: ["ok", "not needed", "不需要"], cannot_tell: ["warn", "cannot tell", "判斷不了"] };
+const verdictBadge = (c) => c.verdict ? h("span", { class: `badge ${VERDICT[c.verdict.verdict][0]}`, "data-prs-verdict": c.verdict.verdict, title: c.verdict.failed ? T("The judge could not answer: nothing is guessed", "判斷沒有完成：不做猜測") : T("A model's reading of the evidence", "模型對證據的判讀") }, T(VERDICT[c.verdict.verdict][1], VERDICT[c.verdict.verdict][2]))
+  : h("span", { class: "badge", "data-prs-verdict": "pending" }, c.judging ? T("judging…", "判斷中…") : T("not judged", "未判斷"));
+const missedAll = (r) => [...(r.missed?.envs || []).flatMap((e) => e.candidates.map((c) => ({ c, dep: null }))), ...(r.missed?.deploys || []).flatMap((x) => x.candidates.map((c) => ({ c, dep: x })))];
+// a row's environment chips: an open row's against its head, a merged row's against its merge commit (with the services
+// a release may have missed in the title). The Mission page draws the same chips (window.crewPrView).
+function envChips(r, open) {
+  if (!r.envs?.length) return h("span", { class: "faint" }, "—");
+  return r.envs.map((e) => h("span", { class: `pw-env${e.on ? " on" : ""}${e.on === null ? " unk" : ""}`, "data-prs-env-auto": open && e.auto ? e.name : null,
+    title: (open ? (e.on ? T(`${e.name}: runs this head`, `${e.name}：跑著這個 head`) : e.on === null ? T(`${e.name}: could not be read`, `${e.name}：讀不到`) : T(`${e.name}: not this head`, `${e.name}：沒有`))
+      : (e.on ? T(`${e.name} has the merge commit`, `${e.name} 已有這個 merge commit`) : e.on === null ? T(`${e.name}: could not be read`, `${e.name}：讀不到`) : T(`${e.name} does not have it yet`, `${e.name} 還沒有`))) + (e.pods ? `\n${podsWord(e.pods)}` : "")
+      + (open ? (e.auto ? T(" (a GitHub environment of this repository: its latest successful deployment contains the head or not; set environments in Settings to choose)", "（這個 repo 的 GitHub 環境：看它最近一次成功的 deployment 有沒有包含這個 head；要自己挑環境請到設定）") : "")
+        : missedAll(r).filter(({ c }) => c.env === e.name).map(({ c, dep }) => `\n${dep ? T(`deploy PR ${short(dep.pr, null)} leaves ${c.service} behind`, `部署 PR ${short(dep.pr, null)} 沒帶上 ${c.service}`) : T(`may be missed: ${c.service}`, `可能漏掉：${c.service}`)}${c.verdict ? ` (${T(VERDICT[c.verdict.verdict][1], VERDICT[c.verdict.verdict][2])})` : ""}`).join("")) }, e.name));
+}
+function missedLine(r, c, dep) {
+  return h("div", { class: "pw-missed", "data-prs-missed": c.service, "data-env": c.env, "data-prs-missed-deploy": dep ? dep.pr : null },
+    h("span", { class: "pw-missed-what" }, dep ? T(`deploy PR ${short(dep.pr, null)} leaves ${c.service} behind`, `部署 PR ${short(dep.pr, null)} 沒帶上 ${c.service}`) : T(`may be missed: ${c.service}`, `可能漏掉：${c.service}`)),
+    verdictBadge(c), c.verdict ? h("small", { class: "pw-missed-why", "data-prs-missed-reason": c.service }, c.verdict.reason) : null,
+    c.ok ? h("span", { class: "badge human", "data-prs-missed-ok": c.service, title: new Date(c.ok.at).toLocaleString() }, T("marked not needed", "已標記不需要")) : null,
+    h("span", { class: "pw-acts" },
+      h("button", { class: "btn sm", "data-prs-missed-detail": c.service, onclick: () => missedModal(r, c, dep) }, T("Evidence", "證據")),
+      c.ok ? h("button", { class: "btn sm", "data-prs-missed-undo": c.service, onclick: () => act("/api/prs/missed/undo", { pr: r.id, service: c.service }, T(`${c.service} may be missed again on ${r.id}`, `${r.id} 的 ${c.service} 恢復為可能漏掉`)) }, T("Undo", "撤銷"))
+        : h("button", { class: "btn sm", "data-prs-missed-not-needed": c.service, title: T("This service does not need the merge: hide its 'still lags' line (can be undone)", "這個服務不需要這次合併：收起「還有服務落後」（可撤銷）"), onclick: () => act("/api/prs/missed/ok", { pr: r.id, service: c.service }, T(`${c.service} marked not needed on ${r.id}`, `${r.id} 的 ${c.service} 已標記不需要`)) }, T("Not needed", "不需要"))));
+}
+function missedBlock(r) {
+  const all = missedAll(r), un = [...(r.missed?.envs || []).flatMap((e) => e.unanalysed), ...(r.missed?.deploys || []).flatMap((x) => x.unanalysed)].filter((u, i, a) => a.findIndex((y) => y.service === u.service && y.env === u.env) === i);
+  if (!all.length && !un.length) return null;
+  return h("div", { class: "pw-missedrow", role: "cell", "data-prs-missed-row": r.id }, ...all.map(({ c, dep }) => missedLine(r, c, dep)),
+    un.length ? h("div", { class: "faint pw-small", "data-prs-unanalysed": un.map((u) => u.service).join(","), title: un.map((u) => `${u.service}: ${LX(u.why)}`).join("\n") }, T(`not analysed: ${un.map((u) => u.service).join(", ")}`, `沒分析：${un.map((u) => u.service).join("、")}`)) : null);
+}
+function missedModal(r, c, dep) {
+  const link = (l) => extLink(l.url, `${l.path}:${l.line}`, { class: "mono", "data-prs-missed-link": `${l.path}:${l.line}` });
+  const kv = (k, ...v) => h("div", { class: "kv" }, h("span", {}, k), h("span", {}, ...v));
+  pwModal(dep ? T(`${short(dep.pr, null)} leaves ${c.service} behind: ${r.id}`, `${short(dep.pr, null)} 沒帶上 ${c.service}：${r.id}`) : T(`May be missed: ${c.service} · ${r.id}`, `可能漏掉：${c.service} · ${r.id}`), [
+    h("p", { class: "muted" }, T("A service on an older tag is not a problem by itself: services that share an image are released one by one. It is shown because code its entry reaches uses a symbol this merge changed. The evidence below is read from the merge commit and the config repository; the verdict is a model's reading of it.", "服務跑舊 tag 本身不是問題：共用 image 的服務本來就分開上線。列出它，是因為它的入口可達的程式用到了這次合併改的 symbol。下面的證據讀自 merge commit 和設定 repo；判斷是模型對這些證據的解讀。")),
+    h("h3", {}, T("Verdict", "判斷")),
+    h("div", { class: "pw-check", "data-prs-missed-verdict": c.service }, verdictBadge(c), h("span", {}, c.verdict ? c.verdict.reason : c.judging ? T("The judge runs after a refresh.", "刷新後會判斷。") : T("No model is set to judge.", "沒有設定判斷用的模型。"))),
+    c.verdict?.refs?.length ? h("div", { class: "pw-small" }, T("Rests on: ", "依據："), ...c.verdict.refs.map((u) => extLink(u, u.replace(/^https:\/\/github\.com\/[^/]+\/[^/]+\/blob\/[0-9a-f]{7}[0-9a-f]*\//, ""), { class: "mono" }))) : null,
+    h("h3", {}, T("Evidence", "證據")),
+    kv(T("Environment", "環境"), c.env, dep ? T(` · deploy PR ${dep.pr} sets ${dep.sets.map((x) => `${x.service} → ${shortTag(x.tag)}`).join(", ")}`, ` · 部署 PR ${dep.pr} 會把 ${dep.sets.map((x) => `${x.service} → ${shortTag(x.tag)}`).join("、")}`) : ""),
+    kv(T("Manifest", "Manifest"), extLink(c.manifest, `${c.repository} · ${c.path}`, { class: "mono" }), h("span", { class: "faint" }, ` ${c.tag || ""}`)),
+    kv(T("Entry", "入口"), h("span", { class: "mono", "data-prs-missed-entry": c.service }, `${c.entry.argv.join(" ")} → ${c.entry.source}`)),
+    h("div", { class: "kv" }, h("span", {}, T("Changed symbols it reaches", "可達的改動 symbol")), h("div", { "data-prs-missed-chains": c.service }, ...c.reach.map((x) => h("div", { class: "pw-chain" }, h("b", { class: "mono" }, x.symbol), " ", ...x.chain.flatMap((l, i) => [i ? " → " : "", link(l)]))))),
+    c.envRefs.length ? kv(T("Its env (from the manifest)", "它的 env（manifest 裡）"), h("span", { class: "mono", "data-prs-missed-env": c.service }, c.envRefs.map((e) => `${e.name}=${e.value ?? T("(from a secret or config map)", "（來自 secret 或 config map）")}`).join(" · "))) : null,
+    kv(T("Released with it", "這次上線的服務"), c.released.join(", ") || "—"),
+    kv(T("Co-release history", "過去一起上線"), h("span", { "data-prs-missed-corelease": c.service }, c.coRelease.length ? c.coRelease.map((x) => T(`moved with ${x.with} in ${x.together} of its ${x.of} releases`, `${x.of} 次上線中有 ${x.together} 次和 ${x.with} 一起`)).join(" · ") : T("not read", "沒讀到"))),
+  ], { id: "missed", wide: true });
+}
 // ---------- merged pull requests, followed until production ----------
 const shipRows = () => (PW.data?.merged || []).filter((r) => r.tab === PW.tab);
 function shipNext(r) {
@@ -287,7 +368,7 @@ function shipNext(r) {
 }
 // what a merged pull request asks for before it goes live (src/pr-watch-release.ts): a badge each, the alert suggestion
 // beside a new metric
-const OPS = { migration: ["run", "DB migration", "DB migration"], config: ["warn", "Config", "設定"], secret: ["bad", "Secret", "Secret"], "k8s-configmap": ["warn", "ConfigMap", "ConfigMap"], "k8s-secret": ["bad", "K8s Secret", "K8s Secret"], metric: ["warn", "New metric", "新 metric"], alert: ["warn", "Alert suggestion", "告警建議"], rollout: ["human", "PR text", "PR 原文"] };
+const OPS = { missed: ["bad", "May be missed", "可能漏掉"], migration: ["run", "DB migration", "DB migration"], config: ["warn", "Config", "設定"], secret: ["bad", "Secret", "Secret"], "k8s-configmap": ["warn", "ConfigMap", "ConfigMap"], "k8s-secret": ["bad", "K8s Secret", "K8s Secret"], metric: ["warn", "New metric", "新 metric"], alert: ["warn", "Alert suggestion", "告警建議"], rollout: ["human", "PR text", "PR 原文"] };
 const opBadges = (ops) => [...new Set((ops || []).flatMap((o) => o.kind === "metric" ? ["metric", "alert"] : [o.kind]))].map((k) => h("span", { class: `badge ${OPS[k][0]}`, "data-prs-op": k }, T(OPS[k][1], OPS[k][2])));
 PW.checked = PW.checked || new Set();
 function shipTable(d) {
@@ -304,7 +385,7 @@ function shipTable(d) {
 const markLive = (ids) => { ids.forEach((id) => PW.checked.delete(id)); return act("/api/prs/ship/mark", { prs: ids }, ids.length === 1 ? T(`${ids[0]} marked as in production`, `${ids[0]} 已標記為已上線`) : T(`${ids.length} pull requests marked as in production`, `${ids.length} 個 PR 已標記為已上線`)); };
 function shipRow(r, i) {
   const n = shipNext(r);
-  return h("div", { class: "pw-row pw-ship", role: "row", "data-prs-merged": r.id, "data-ship": r.ship.live ? "live" : "merged" },
+  return h("div", { class: `pw-row pw-ship${isTarget(r.id) ? " pw-target" : ""}`, role: "row", "data-prs-merged": r.id, "data-ship": r.ship.live ? "live" : "merged", "data-prs-target": isTarget(r.id) ? "" : null, tabindex: isTarget(r.id) ? "-1" : null },
     h("span", { role: "cell" }, r.tab === "merged" ? h("input", { type: "checkbox", "data-prs-pick": r.id, "aria-label": T(`Select ${r.id}`, `選擇 ${r.id}`), checked: PW.checked.has(r.id), onchange: (e) => { e.target.checked ? PW.checked.add(r.id) : PW.checked.delete(r.id); render(); } }) : null),
     h("span", { class: "tid" }, String(i + 1)),
     h("span", { class: "pw-pr", role: "cell" },
@@ -312,16 +393,17 @@ function shipRow(r, i) {
       h("span", { class: "pw-pid" }, pmark(r.project), extLink(ghPr(r.id), short(r.id, null), { title: r.id }), r.single ? h("span", { class: "badge" }, T("single", "單獨")) : null,
         h("button", { class: "btn ghost icon pw-rowmenu", "data-prs-ship-menu": r.id, "aria-expanded": "false", "aria-label": T(`Actions for ${r.id}`, `${r.id} 的動作`), title: T("Go-live timeline, rollback or incident", "上線時間軸、回滾／事故"), onclick: (e) => { e.stopPropagation(); shipMenu(e.currentTarget, r); } }, icon("more"))), h("small", { class: "pw-title" }, r.title)),
     h("span", { class: "pw-next", role: "cell" }, h("b", { class: `t-${n.tone}`, "data-prs-ship-next": "" }, n.next), h("small", {}, n.waits),
+      r.lags ? h("span", { class: "badge bad", "data-prs-lags": r.id, title: T("A service the release left on an older tag was judged to need this merge. It goes when the service moves or is marked not needed.", "這次上線留在舊 tag 的服務被判斷需要這次合併。服務更新或標記不需要後消失。") }, T("a service still lags", "還有服務落後")) : null,
       r.ship.manual ? h("span", { class: "pw-shipby" }, h("span", { class: "badge human", "data-prs-manual": r.id, title: new Date(r.ship.manual.at).toLocaleString() }, T(`Marked by hand · ${day(r.ship.manual.at)}`, `手動標記 · ${day(r.ship.manual.at)}`)),
         h("button", { class: "btn sm", "data-prs-undo-live": r.id, onclick: () => act("/api/prs/ship/undo", { pr: r.id }, T(`${r.id} is back in Merged, not live`, `${r.id} 已回到「已合併未上線」`)) }, T("Undo", "撤銷")))
       : r.tab === "merged" ? h("button", { class: "btn sm pw-shipby", "data-prs-mark-live": r.id, title: T("Studio cannot see it in production? Move it to Live by hand (can be undone)", "Studio 看不到它上線？手動移到「已上線」（可撤銷）"), onclick: () => markLive([r.id]) }, T("Mark in production", "標記已上線")) : null),
     h("span", { class: "pw-next", role: "cell" }, h("span", { class: "mono", title: r.mergeSha || "" }, (r.mergeSha || "—").slice(0, 7)), h("small", {}, T(`merged ${span(Date.now() - Date.parse(r.mergedAt))} ago`, `${span(Date.now() - Date.parse(r.mergedAt))}前合併`))),
     h("span", { class: "pw-next", role: "cell" }, h("span", { class: "mono pw-unit" }, r.unit), r.deps.length ? h("small", { "data-prs-ship-deps": "" }, T("depends on ", "依賴 "), r.deps.map((x) => short(x.id, r.repo)).join(", ")) : null),
-    h("span", { class: "pw-envs", role: "cell" }, r.envs.length ? [...r.envs.map((e) => h("span", { class: `pw-env${e.on ? " on" : ""}${e.on === null ? " unk" : ""}`, title: (e.on ? T(`${e.name} has the merge commit`, `${e.name} 已有這個 merge commit`) : e.on === null ? T(`${e.name}: could not be read`, `${e.name}：讀不到`) : T(`${e.name} does not have it yet`, `${e.name} 還沒有`)) + (e.pods ? `\n${podsWord(e.pods)}` : "") }, e.name)),
-]  : h("span", { class: "faint" }, "—")),
+    h("span", { class: "pw-envs", role: "cell" }, envChips(r, false)),
     h("span", { class: "pw-revs", role: "cell", "data-prs-ops": r.id }, r.ops?.length ? opBadges(r.ops) : h("span", { class: "faint" }, "—")),
     // an environment read from several manifests: each service on a full-width line under the row
-    r.envs.some((e) => e.pods) ? h("div", { class: "pw-podrow", role: "cell" }, ...r.envs.filter((e) => e.pods).map((e, _, all) => podsLine(e, { inline: true, label: all.length > 1 }))) : null);
+    r.envs.some((e) => e.pods) ? h("div", { class: "pw-podrow", role: "cell" }, ...r.envs.filter((e) => e.pods).map((e, _, all) => podsLine(e, { inline: true, label: all.length > 1 }))) : null,
+    missedBlock(r));
 }
 // a merged row's actions: its way to production (from Studio's event log) and the captain's rollback or incident note
 function shipMenu(anchor, r) {
@@ -385,6 +467,7 @@ function opText(o, P) {
       return P(`The diff adds metric ${m.name}${lab} (${m.type}, ${m.zero ? "starts at 0" : `each label set appears only on its first ${m.type === "gauge" ? "set" : m.type === "counter" ? "increment" : "observation"}`}). Suggested: ${s.expr}; for ${s.for}; noData = Alerting; also ${s.up}. Studio cannot read your alert configuration: this is a suggestion worked out from the metric.`,
         `diff 新增 metric ${m.name}${lab}（${m.type}，${m.zero ? "啟動即為 0" : `每組 label 要第一次${m.type === "gauge" ? "設值" : m.type === "counter" ? "遞增" : "記錄"}才會出現`}）。建議：${s.expr}；for ${s.for}；noData = Alerting；另配 ${s.up}。Studio 讀不到你們的告警設定，這是照 metric 推的建議。`); }
     case "rollout": return P(`「${o.quote}」`, `「${o.quote}」`);
+    case "missed": return P(`${names} (${o.heading}) stays on an older tag but runs code this merge changed; update it with this release or confirm it is not needed. The judge: ${o.quote}`, `${names}（${o.heading}）留在舊 tag，但它跑的程式用到這次合併改的東西；這次一起更新，或確認不需要。判斷：${o.quote}`);
   }
   return o.kind;
 }
@@ -458,6 +541,8 @@ function shipMarkdown(rows) {
     ...rows.map((r, i) => { const n = shipNext(r); return `| ${i + 1} | [${r.id}](${ghPr(r.id)}) ${esc(r.title)} | ${esc(`${n.next} · ${n.waits}`)} | ${esc((r.mergeSha || "").slice(0, 7))} | ${esc(r.envs.filter((e) => e.on).map((e) => e.name).join(", ") || "—")} |`; })].join("\n");
 }
 const waitsOn = (r) => r.next.rule === "dependency" ? r.next.who.map((x) => short(x, r.repo)) : r.next.rule === "approvals" && r.approvals?.readable ? r.approvals.missing.map(missWord) : r.next.who.map(whoWord);
+// an open row's "waits on" line, as its next-step cell shows it
+const openWaits = (r) => r.next.rule === "approvals" && !r.approvals?.readable ? T("approval rules could not be read", "讀不到 approve 規則") : T("waits on ", "等 ") + waitsOn(r).join(T(", ", "、"));
 const noEvidenceSource = (d) => { const ev = d?.settings?.evidence; return !!ev && !ev.accounts.length && !ev.checks.length && !ev.labels.length; };
 function evBadge(e, d) {
   if (!e && noEvidenceSource(d)) return h("button", { class: "badge pw-evset", "data-prs-ev-setup": "", title: T("No evidence source is set: choose whose comments, which checks or labels count", "還沒設定證據來源：選擇誰的留言、哪些 check 或 label 算數"),
@@ -1047,6 +1132,12 @@ function settingsModal(o = {}) {
 }
 
 // opening the page (a link, a reload, the sidebar) loads it and asks for a refresh; a redraw while it is open does not
-routes.prs = () => { if (!PW.onPage) setTimeout(enter, 0); return view(); };
+// the row a link named keeps the focus through any redraw of the page (a live update, another page's soft redraw)
+routes.prs = () => { if (!PW.onPage) setTimeout(enter, 0);
+  const keep = !!PW.target && !!document.activeElement?.matches?.("[data-prs-target]"), v = view();
+  if (keep) queueMicrotask(() => { if (document.activeElement === document.body) v.querySelector?.("[data-prs-target]")?.focus({ preventScroll: true }); });
+  return v; };
 window.crewPrs = { reload: load, state: PW };
+// the words and chips of a row, for the Mission page (public/missions.js): a PR reads the same there as here
+window.crewPrView = { nextWord, openWaits, shipNext, envChips, tone: (kind) => TONE[kind] || "" };
 })();

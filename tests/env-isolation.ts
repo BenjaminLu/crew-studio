@@ -156,7 +156,9 @@ const OPERATOR = ["CREW_LOCAL_UNRESTRICTED", "CREW_LOCAL_DEPENDENCY_ROOT", "CREW
   const clean = run("bun", "clean.ts");
   let bins: string[] = []; try { bins = JSON.parse(clean.out.trim().split("\n").at(-1)!).bins; } catch {}
   ok(clean.code === 0 && bins.length === 4 && bins.every((b) => b.startsWith("/nonexistent/crew-test-cli/")), "a test that runs no CLI passes; the CLI settings default to a CLI that is not installed", JSON.stringify(clean));
-  ok(!readdirSync(tmpdir()).some((n) => n.startsWith("crew-test-cli-sentinel-") && readFileSync(join(tmpdir(), n, "calls.log"), "utf8").includes(dir)), "each run removes its sentinel folder");
+  // a folder another, killed run left behind may have no calls.log: it is not this run's, so it is skipped, not read
+  const logOf = (n: string) => { try { return readFileSync(join(tmpdir(), n, "calls.log"), "utf8"); } catch { return ""; } };
+  ok(!readdirSync(tmpdir()).some((n) => n.startsWith("crew-test-cli-sentinel-") && logOf(n).includes(dir)), "each run removes its sentinel folder");
 }
 
 

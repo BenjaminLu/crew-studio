@@ -13,21 +13,83 @@ that fits, never by trimming words until the counter stops.
 
 | you are showing | component | limits |
 |---|---|---|
+| what talks to what, and the flows through it | `architecture` | 2–12 boxes, ≤ 5 columns; `paths` for flows, `pins` for problems |
+| who does what, in which order | `sequence` | 2–7 participants, 2–14 steps, each with a `ref` or `evidence` |
+| how rows change over an entity's life | `lifecycle` | 2–8 steps per life, each with its rows |
+| which tables exist and how they relate | `tables` | 2–9 tables, ≤ 7 columns shown each |
 | a change, a fix, a claim, a failure path | `chain` | 3–6 nodes, code labels ≤ 24 chars, hop labels ≤ 16 |
 | where systems meet, what is wrong there, and how each one fails | `boundary` (always last) | ≥ 2 systems, every pin links a `chain`, a `failures` row per failure mode |
 | error codes or symptoms and what on-call does | `runbook` | system map above, every row has `at`; never a `compare` (spec.md § runbook) |
-| old vs new, option vs option | `compare` | ≤ 6 rows of [dimension, from, to] |
+| old vs new, option vs option | `compare` | ≤ 6 rows of [dimension, from, to], optional 4th `{from,to}` that opens on a click |
 | cases × properties, claims × proof | `matrix` | ≤ 12 rows, one mark per cell |
 | an order of operations, a rollout | `steps` | 3–5 steps |
 | two to four numbers that are the finding | `stats` (or a `stats` block in a lead) | 2–4 tiles; optional `trend` sparkline |
 | measured data over time, across groups, or through stages | `chart` (line / bar / stacked / funnel) | 1–4 series, one axis, `source` required |
-| system architecture with branches | `figure` (SVG via `diagram-design`) | ≤ 960 wide, labels ≥ 13px |
+| a picture none of the above can draw (a quadrant, a UI mock, an attack tree) | `figure` (SVG via `diagram-design`) | ≤ 960 wide, labels ≥ 13px |
 | open questions | `points` with `"role": "questions"` | ≤ 6, one sentence each |
 | a lead | prose | ≤ 3 paragraphs, ≤ 480 chars (en); over 300 needs a stats row |
 
 Retired: `vuln` (the three-box before/after) and `points` for findings or
 risks. Both read as text; a finding is drawn as a `chain`, a risk is a pin on
 the `boundary` map.
+
+## Every page: one headline, one picture, few words
+
+`verify.py` § page size counts what is visible before any click, in every
+kind: at most **140 English words** and **200 Chinese characters**, and a
+headline of at most 16 words / 30 characters. These do not count, because
+they open on a click: a path's, step's or table's `more`; every path or step
+after the longest one; a runbook or failure row beyond its `mode`; the fourth
+cell of a `compare` row.
+
+Any section may carry `nav` (a short menu label; the headline is used without
+one) and `group` (a heading in the menu above this section).
+
+Colour is small and means something: ink is what the reader is looking at,
+amber needs attention, red is broken or cannot be undone, green works. Never
+colour a box for decoration.
+
+## Drawn from data: architecture, sequence, lifecycle, tables
+
+You give the boxes a place on a grid (`col`, `row`, from 0) and say what
+connects; the page draws, routes the lines through the gaps, and relabels per
+language. No SVG to write. `examples/packet.json` uses all four.
+
+```json
+{"kind":"architecture","state":"after","heading":i18n,"caption":i18n,
+ "nodes":[{"id":"api","name":i18n,"sub":"POST /devices","col":1,"row":0,"zone":"be",
+           "icon":"phone|user|server|db|table|worker|queue|send|bin|cloud|bell|doc"}],
+ "edges":[{"from":"app","to":"api","label":i18n,"evidence":"…"}],      // evidence required; label optional, short
+ "zones":[{"id":"be","name":i18n}],                                    // a frame around boxes that ship together
+ "paths":[{"name":i18n,"edges":["app>api","api>db"],"text":i18n,"more":i18n}],  // one flow lit at a time
+ "pins":[{"n":1,"at":"api>db","tone":"risk|warn|ok","title":i18n,"text":i18n,"card":"<en heading of its page>"}]}
+
+{"kind":"sequence","state":"after","heading":i18n,"nodes":[{"id":"app","name":i18n}],
+ "steps":[{"from":"app","to":"api","label":i18n,"more":i18n,"ref":"https://github.com/…/blob/<sha>/…#L12"}]}  // or "evidence"
+
+{"kind":"lifecycle","heading":i18n,"lives":[{"name":i18n,
+ "states":[{"id":"active","name":"active","sub":i18n,"col":1,"tone":"ok|warn|risk"}],
+ "edges":[{"from":"active","to":"invalid","label":i18n}],
+ "steps":[{"name":i18n,"state":"invalid","edge":"active>invalid","text":i18n,"more":i18n,"ref":"…",
+   "tables":[{"table":"push_tokens","op":"INSERT|UPDATE|DELETE|NONE",
+     "fields":[{"k":"status","was":"active","now":"invalid"},{"k":"legacy_token","now":"still A","trap":true}]}]}],
+ "note":i18n}]}
+
+{"kind":"tables","heading":i18n,"tables":[{"table":"push_tokens","col":0,"row":0,"columns":["device_id (unique)"],"text":i18n,"more":i18n}],
+ "links":[{"from":"push_tokens","to":"devices","card":"1 : 1"}]}
+```
+
+- **Open with the map.** The first page is usually an `architecture` with
+  `pins` and no `paths`: the conclusion as headline, the problems where they
+  live, each pin leading to its `chain`.
+- **One map, several paths** — not one diagram per flow. The reader learns the
+  boxes once.
+- `architecture` and `sequence` follow the system map (spec.md § systems):
+  declare `state`; boxes off the map go in `context`.
+- A `lifecycle` step shows the rows it writes; `trap` marks a row that *should*
+  have changed and did not. `"op":"NONE"` says nothing is written — that is
+  often the finding. States computed at read time are a step, not a column.
+- `lives` switches between independent entities, never before and after.
 
 ## chain — the change on the real component chain
 
@@ -107,8 +169,8 @@ green: checked and fine. See `boundary-review.md` for how findings are chosen.
 
 `failures` is the failure-mode table (`boundary-review.md` §3): exhaustive,
 one row per way a boundary fails, rendered under the map grouped by
-boundary as mode · signal · user impact · runbook · evidence · state.
-Clicking a system or link on the map highlights its rows.
+boundary. A row shows its mode and state; signal, user impact, runbook and
+evidence open with the row. Clicking a system or link on the map opens its rows.
 
 - `state` is one of `handled` (needs `ref` or, on a proposal, `source`),
   `detected` (needs `detect`), `unhandled`. No default.
@@ -135,7 +197,8 @@ Clicking a system or link on the map highlights its rows.
 ## compare, matrix, steps, stats
 
 ```json
-{"kind":"compare","heading":i18n,"caption":i18n,"cols":[dim,from,to],"rows":[[i18n,i18n,i18n]]}
+{"kind":"compare","heading":i18n,"caption":i18n,"cols":[dim,from,to],
+ "rows":[[i18n,i18n,i18n,{"from":i18n,"to":i18n}]]}     // the fourth cell is optional: the original wording, on a click
 {"kind":"matrix","heading":i18n,"caption":i18n,"cols":[i18n],
  "rows":[{"k":i18n,"v":["have","part","gap","plan","na"]}],"legend":{"have":i18n}}
 {"kind":"steps","heading":i18n,"caption":i18n,
@@ -160,7 +223,7 @@ the new state. `matrix` marks are `have ✓`, `part ~`, `gap ✕`, `plan ○`,
 
 Built on the `dataviz` method: categorical slots `--s1…--s4` validated with
 `validate_palette.js` against this page's card surfaces (light `#ffffff`,
-dark `#393e53`); thin marks (2px lines, bars ≤ 24px with 4px rounded ends,
+dark `#232220`); thin marks (2px lines, bars ≤ 24px with 4px rounded ends,
 2px gaps in stacks); one axis starting at zero; a legend only for ≥ 2 series;
 direct labels at line ends and bar tops, never on every point; a hover/focus
 tooltip on every mark (crosshair on lines); and a **data table** under every

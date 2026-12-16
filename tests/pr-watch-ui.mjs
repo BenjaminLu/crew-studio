@@ -39,7 +39,7 @@ try {
   const { ctx, p } = await open(1440, 'light');
   await p.goto(`${base}/#/board`); await p.waitForSelector('.nav-item[data-view="prs"]');
   const views = await p.locator('.nav .nav-item:visible').evaluateAll((es) => es.map((e) => e.dataset.view));
-  ok(views.indexOf('prs') === views.indexOf('inbox') + 1, 'Pull requests is a top-level sidebar item right after Inbox', JSON.stringify(views));
+  ok(views.indexOf('prs') === views.indexOf('unfiled') + 1, 'Pull requests is a top-level sidebar item right after Unfiled', JSON.stringify(views));
   await p.click('.nav-item[data-view="prs"]'); await p.waitForSelector('[data-prs-page]:not([data-loading])');
   ok(await p.locator('[data-prs-empty]').isVisible(), 'empty at first: it says to paste an address');
   { const o = await open(1440, 'light'); let failing = true; await o.p.route(/\/api\/prs(\/refresh)?$/, (r) => failing ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }) : r.continue());

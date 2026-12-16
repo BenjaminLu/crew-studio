@@ -25,14 +25,14 @@
 .pw-row:first-child{border-top:0}
 .pw-row.h{cursor:default;font-size:12px;color:var(--text-3);padding-top:8px;padding-bottom:8px;background:var(--surface-2)}
 .pw-row:not(.h):hover{background:var(--surface-2)}
-.pw-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.pw-row:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
 .pw-row.chg{box-shadow:inset 3px 0 0 var(--accent)}
 .pw-row.dragging{opacity:.4}.pw-row.over{box-shadow:inset 0 2px 0 var(--accent)}
 .pw-grip{color:var(--text-3);cursor:grab;display:grid}
 .pw-proposed-pos{font-style:italic;color:var(--text-3)}
 .pw-pr,.pw-iss,.pw-next{display:grid;min-width:0}
 .pw-pr{position:relative}
-.pw-pr a,.pw-iss a{color:var(--accent-text);text-decoration:none;font-weight:500;overflow-wrap:anywhere}.pw-pr a:hover,.pw-iss a:hover{text-decoration:underline}
+.pw-pr a,.pw-iss a{color:var(--accent-text);text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:2px;font-weight:500;overflow-wrap:anywhere}.pw-pr a:hover,.pw-iss a:hover{text-decoration-color:currentColor}
 .pw-pr small,.pw-iss small,.pw-next small{font-size:12px;color:var(--text-3);overflow-wrap:anywhere}
 .pw-pid{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;min-width:0}
 .pw-unw{position:absolute;right:-6px;top:-4px;opacity:0}.pw-row:hover .pw-unw,.pw-unw:focus-visible{opacity:1}
@@ -103,7 +103,7 @@ button.badge.pw-depbtn{border-color:transparent;padding:1px 8px;display:inline-f
   .pw-add{flex-wrap:wrap}.pw-add input{flex-basis:100%}
 }
 .pw-toastlink{color:inherit;text-decoration:underline;font-weight:600}
-.pw-modal a{color:var(--accent-text);text-decoration:none}.pw-modal a:hover{text-decoration:underline}
+.pw-modal a{color:var(--accent-text);text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:2px}.pw-modal a:hover{text-decoration:underline}
 .pw-loaderr{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .pw-tabs .tb-tab[aria-pressed="true"]{border-color:var(--text);background:var(--surface);font-weight:600}
 .pw-envhint{grid-column:1/-1;margin:0}
@@ -190,6 +190,12 @@ button.badge.pw-depbtn{border-color:transparent;padding:1px 8px;display:inline-f
 .pw-disc-podh{display:flex;gap:6px;align-items:center;min-width:0}.pw-disc-podh>b{overflow-wrap:anywhere}
 .pw-pods{display:grid;grid-template-columns:minmax(0,1fr);gap:1px;flex-basis:100%;min-width:0;max-width:100%;font:11px/1.45 var(--f-mono)}.pw-pod{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pw-pod-ok{color:var(--ok)}
 .pw-pods.inline{display:flex;flex-wrap:wrap;gap:2px 14px}.pw-podrow{grid-column:3/-1;display:grid;gap:2px;min-width:0;margin-top:-4px}
+/* a service a release may have missed: a line per candidate under the row, the verdict and its reason beside the evidence button */
+.pw-missedrow{grid-column:3/-1;display:grid;gap:4px;min-width:0}
+.pw-missed{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;font-size:12px;border-left:2px solid var(--warn);padding-left:8px}
+.pw-missed-what{font-weight:600;overflow-wrap:anywhere;min-width:0}.pw-missed-why{color:var(--text-2);overflow-wrap:anywhere;min-width:0;flex:1 1 220px}
+.pw-missed .pw-acts{gap:4px}
+.pw-chain{font-size:12px;overflow-wrap:anywhere;min-width:0;margin-bottom:4px}
 .pw-disc-line{font:11.5px var(--f-mono);background:var(--surface-2);border-radius:4px;padding:1px 5px;overflow-wrap:anywhere;max-width:100%}
 .pw-chip{display:inline-flex;align-items:center;font:500 11px var(--f-mono);border-radius:5px;padding:1px 6px;background:var(--ok-soft);color:var(--ok);width:max-content;max-width:100%}
 .pw-chip.amb{background:color-mix(in srgb,var(--warn) 16%,var(--surface));color:var(--warn)}
@@ -204,3 +210,6 @@ button.badge.pw-depbtn{border-color:transparent;padding:1px 8px;display:inline-f
   .pw-disc-envlbl{display:block}
   [data-prs-discover-footnote]{display:none}
 }
+/* the row a link named (#/prs?pr=…, from a Mission): marked until the captain leaves the page */
+.pw-row.pw-target{box-shadow:inset 3px 0 0 var(--accent);background:var(--accent-soft)}
+.pw-row.pw-target:focus{outline:2px solid var(--brand);outline-offset:-2px}

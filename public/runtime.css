@@ -24,7 +24,7 @@
 .rt-palette .rt-pal { display: block; width: 100%; margin: 0 0 6px; text-align: left; cursor: grab; }
 .rt-pal-checks { display: flex; flex-direction: column; gap: 4px; }
 .rt-pal-check { font: 12px var(--f-mono); padding: 4px 6px; border: 1px dashed var(--border-strong); border-radius: 6px; cursor: grab; background: var(--surface); overflow-wrap: anywhere; }
-.rt-pal-check:focus-visible { outline: 2px solid var(--accent); }
+.rt-pal-check:focus-visible { outline: 2px solid var(--brand); }
 .rt-panel h3 { margin: 0 0 2px; }
 .rt-field { display: grid; gap: 3px; margin: 6px 0; font-size: 13px; }
 .rt-field > span { color: var(--text-2); }
@@ -182,7 +182,7 @@ body:not(.chat-closed) .rt-cue { top: calc(120px + env(safe-area-inset-top, 0px)
 .rt-archived-toggle { display: inline-flex; min-height: 44px; padding: 0 10px 0 4px; border-radius: 8px; cursor: pointer; justify-self: start; }
 .rt-archived-toggle:hover { background: var(--surface-2); }
 .rt-archived-toggle input { width: 18px; height: 18px; }
-.rt-runview .phead p a { color: var(--accent-text); text-decoration: none; }  /* the project's link style (styles.css .run-s a) */
+.rt-runview .phead p a { color: var(--accent-text); text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:2px; }  /* the project's link style (styles.css .run-s a) */
 .rt-runview .phead p a:hover { text-decoration: underline; }
 .rt-danger { display: inline-flex; margin-left: 8px; padding-left: 12px; border-left: 1px solid var(--border); }
 .rt-confirm { display: grid; gap: 6px; font-size: 13px; color: var(--text-2); max-width: 420px; }
@@ -230,7 +230,7 @@ body:not(.chat-closed) .rt-cue { top: calc(120px + env(safe-area-inset-top, 0px)
 
 /* Native coffee captain actions remain usable on narrow screens. */
 .rt-coffee-run .rt-card button,.rt-coffee-run .rt-card .btn,.rt-coffee-run .rt-card input,.rt-coffee-run .rt-card textarea{min-height:44px;box-sizing:border-box}
-.rt-coffee-run .rt-card :is(button,a,input,textarea):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.rt-coffee-run .rt-card :is(button,a,input,textarea):focus-visible{outline:2px solid var(--brand);outline-offset:3px}
 
 .rt-rungraph-panel{min-width:0;padding:16px;display:grid;gap:12px}
 .rt-rungraph-tools,.rt-rungraph-legend{display:flex;flex-wrap:wrap;gap:8px}
@@ -298,7 +298,7 @@ body:not(.chat-closed) .rt-cue { top: calc(120px + env(safe-area-inset-top, 0px)
 .gate-bad { color: var(--bad); font-weight: 600; }
 .gate-stages { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .gate-stage { border: 1px solid var(--border); border-left-width: 4px; border-radius: 8px; padding: 8px 10px; background: var(--surface); min-width: 0; }
-.gate-stage.s-pass { border-left-color: var(--ok); } .gate-stage.s-fail { border-left-color: var(--bad); } .gate-stage.s-running { border-left-color: var(--accent); } .gate-stage.s-skipped, .gate-stage.s-pending { border-left-color: var(--border-strong); }
+.gate-stage.s-pass { border-left-color: var(--ok); } .gate-stage.s-fail { border-left-color: var(--bad); } .gate-stage.s-running { border-left-color: var(--run); } .gate-stage.s-skipped, .gate-stage.s-pending { border-left-color: var(--border-strong); }
 .gate-stage-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .gate-stage.s-pass .gate-state { color: var(--ok); } .gate-stage.s-fail .gate-state { color: var(--bad); } .gate-state { font-size: 13px; color: var(--text-2); font-weight: 600; }
 .gate-problems { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; }

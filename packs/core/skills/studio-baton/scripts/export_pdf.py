@@ -31,29 +31,10 @@ CHROME_CANDIDATES = [
     shutil.which("chrome"),
 ]
 
-# Same freeze idea as snapshot.py; plus expand every step and strip chrome
-# so the PDF is the content, not the deck controls.
+# The page's own print rules do the layout. This only fixes the language, and
+# tells the page to draw every step it would otherwise show on a click.
 PDF_HEAD = """
-<script>localStorage.setItem('baton-lang','{lang}');</script>
-<style id="baton-pdf-export">
-:root, :root[data-theme=light], :root[data-theme=dark] {{
-  /* formal handout defaults to the light packet palette */
-  --bg:#f5f5f5; --card:#ffffff; --card-2:#ececec; --fg:#2d3142; --muted:#4f5d75;
-  --soft:#7a8399; --rule:#d5d6d8; --rule-strong:#2d3142; --accent:#eb6c36;
-  --accent-tint:#f8e4da; --amber:#c98a2e; --seal:#a05b4d; --ok:#3d6b4f; --link:#2b5f8a;
-}}
-html[data-theme], html {{ color-scheme: light; }}
-.step, .step.on {{ animation: none !important; display: block !important; }}
-.figbody svg path[data-edge] {{
-  stroke-dasharray: none !important; stroke-dashoffset: 0 !important; animation: none !important;
-}}
-.figbody svg rect[data-node] {{ opacity: 1 !important; animation: none !important; }}
-.rail, .langs, .nav, .handoff, .foot button, #theme {{ display: none !important; }}
-.step {{ page-break-after: always; break-after: page; margin-bottom: 2rem; }}
-.step:last-of-type {{ page-break-after: auto; break-after: auto; }}
-body {{ background: var(--bg) !important; }}
-* {{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
-</style>
+<script>window.BATON_PRINT=true;localStorage.setItem('baton-lang','{lang}');</script>
 """
 
 PDF_TAIL = """
@@ -63,6 +44,7 @@ document.addEventListener('DOMContentLoaded', function () {{
   document.querySelectorAll('.langs button[data-lang]').forEach(function (b) {{
     if (b.getAttribute('data-lang') === '{lang}') b.click();
   }});
+  window.addEventListener('beforeprint', function () {{ document.documentElement.setAttribute('data-theme', '{theme}'); }});
 }});
 </script>
 """

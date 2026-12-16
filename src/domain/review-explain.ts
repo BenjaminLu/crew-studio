@@ -204,6 +204,13 @@ export const kindOf = (entry: string): OutKind => { const e = extname(entry).toL
 /** What an output page runs under: scripts and styles inline, pictures and media from data: and blob: only, nothing else
  *  (no fetch, no frame, no form, no base); the sandbox directive makes even a page opened as its own tab an opaque origin. */
 export const OUTPUT_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+/** The room's file tools, reading a page without its embedded fonts: tens of thousands of characters that say nothing, so a
+ *  read names their size instead. A write that carries such a marker back would destroy the font in the file: refused. */
+const FONT_MARK = "characters of font data left out]";
+export const withoutFontData = (tools: AgentTool[]): AgentTool[] => tools.map((t) => /_read$/.test(t.name)
+  ? { ...t, run: async (a: any) => { const r: any = await t.run(a); return typeof r?.text !== "string" ? r : { ...r, text: r.text.replace(/(data:font\/[a-z0-9.+-]+;base64,)([A-Za-z0-9+/=]{200,})/gi, (_: string, head: string, d: string) => `${head}[${d.length} ${FONT_MARK}`) }; } }
+  : /_(write|replace)$/.test(t.name) ? { ...t, run: async (a: any) => String(a?.content ?? a?.new ?? "").includes(FONT_MARK)
+    ? { error: "this text came from a read that left font data out; writing it would destroy the font. Replace only the lines you change, or run the script that builds the page again" } : t.run(a) } : t);
 /** A page in an opaque origin throws SecurityError on localStorage: this keeps an in-memory one in its place (nothing is kept). */
 export const STORAGE_SHIM = `(function(){var m={},st={getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(m,k)?m[k]:null},setItem:function(k,v){m[String(k)]=String(v)},removeItem:function(k){delete m[String(k)]},clear:function(){m={}},key:function(i){return Object.keys(m)[i]||null},get length(){return Object.keys(m).length}};var bad=function(n){try{var s=window[n];s.length;return false}catch(e){return true}};try{if(bad('localStorage'))Object.defineProperty(window,'localStorage',{value:st,configurable:true});if(bad('sessionStorage'))Object.defineProperty(window,'sessionStorage',{value:st,configurable:true})}catch(e){}})();`;
 /** Studio's one script at the very start of a served page, before anything of its own runs: the storage shim */
@@ -697,7 +704,7 @@ export function installExplainer(d: ExplainerDeps) {
   }
   type Ws = { root: string; mat: string; skill: string; out: string };
   function tools(k: any, run: XRun, ws: { mat: string; skill: string; out: string }, end: { done?: { entry: string; summary: string }; answer?: { answer: string; cites: string[]; updated: boolean; summary: string } }, extra: AgentTool[] = []): AgentTool[] {
-    const ro = (dir: string, prefix: string) => folderTools(dir, () => {}, prefix).filter((t) => /_(list|read|search)$/.test(t.name));
+    const ro = (dir: string, prefix: string) => withoutFontData(folderTools(dir, () => {}, prefix).filter((t) => /_(list|read|search)$/.test(t.name)));
     const size = () => filesOf(ws.out).reduce((n, f) => n + f.bytes, 0);
     // every write into the output folder counts against one cap (60 MB), the text tools too
     // out_write with append: true adds to the end of a text file (a big file is written in parts, never in one reply)
@@ -716,7 +723,7 @@ export function installExplainer(d: ExplainerDeps) {
         run: (a: any) => { const ans = String(a?.answer ?? "").trim().slice(0, 20000); if (!ans) return { error: "answer is required" };
           end.answer = { answer: ans, cites: (Array.isArray(a?.cites) ? a.cites : []).map((c: unknown) => String(c ?? "").replace(/\s+/g, " ").trim().slice(0, 200)).filter(Boolean).slice(0, 30), updated: false, summary: "" };
           return { ok: true, note: "End your turn now." }; } }];
-    return [...ro(ws.mat, "mat"), ...ro(ws.skill, "skill"), ...out, ...extra,
+    return [...ro(ws.mat, "mat"), ...ro(ws.skill, "skill"), ...withoutFontData(out), ...extra,
       { name: "out_write_base64", description: "Write a picture or a video into the output folder from base64 (.png .jpg .gif .webp .mp4 .webm).", schema: { type: "object", properties: { path: { type: "string" }, base64: { type: "string" } }, required: ["path", "base64"] },
         run: (a: any) => { const rel = String(a?.path ?? ""); if (!MEDIA[extname(rel).toLowerCase()]) return { error: "a picture or a video only: .png .jpg .gif .webp .mp4 .webm" };
           const b = Buffer.from(String(a?.base64 ?? ""), "base64"); if (!b.length) return { error: "base64 is empty" }; if (size() + b.length > OUT_CAP()) return { error: "the output folder is full (60 MB)" };

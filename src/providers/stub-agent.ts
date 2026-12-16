@@ -100,6 +100,14 @@ export async function* stubAgent(text: string, call: Call, say: Say): AsyncGener
     yield* done("Fixed what the gate reported.");
     return;
   }
+  // a service a release may have missed (src/pr-watch-missed.ts): needs_update citing the first chain, unless the input
+  // says STUB_MISSED_NONE (no verdict at all: the caller records cannot_tell)
+  if (text.startsWith("MISSED SERVICE")) {
+    if (!/STUB_MISSED_NONE/.test(text)) { let input: any = {}; try { input = JSON.parse(text.split("Input (JSON):\n")[1].split("\n\nThe merge's diff")[0]); } catch {}
+      const first = input?.reachableChangedSymbols?.[0];
+      yield* call("missed_verdict", { verdict: "needs_update", reason: `The stub reads ${first?.symbol ?? "a changed symbol"} as reachable from ${input?.service ?? "the service"}'s entry.`, refs: first ? [first.declared] : [] }); }
+    yield* done("Verdict given."); return;
+  }
   if (text.startsWith("GATE REVIEW")) {
     const reject = /^\+.*STUB_REJECT/m.test(text);
     yield* call("review_verdict", { verdict: reject ? "REJECT" : "APPROVE", findings: reject ? ["the diff still contains STUB_REJECT"] : [] });

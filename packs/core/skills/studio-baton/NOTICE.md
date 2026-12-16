@@ -2,14 +2,17 @@
 
 This folder is Crew Studio's built-in copy of baton, the review room's default way to explain a change.
 
-baton: https://github.com/BenjaminLu/baton, commit 2d7f9b9c87f16a738008e7635f5d2f23a7546d3c. SKILL.md, requirements.txt,
+baton: https://github.com/BenjaminLu/baton, commit b85ec1f231f48910294cda22d2f0322c08d443c2. SKILL.md, requirements.txt,
 references/ (boundary-review.md, components.md, diagrams.md, extraction.md, pipeline.md, spec.md), scripts/ (export_pdf.py,
-figures.py, render.py, snapshot.py, verify.py) and templates/packet.html are copied byte for byte. Its README.md and
-AGENTS.md (for baton's own contributors) are left out, and so is tests/: baton's own unit tests (test_attacks.py,
-test_failures.py, test_links.py, test_row_links.py, test_soft_breaks.py, test_system_map.py, test_verify.py) check its
+figures.py, render.py, snapshot.py, verify.py), templates/ (packet.html, fonts/) and examples/packet.json are copied byte
+for byte. Its README.md and AGENTS.md (for baton's own contributors) and its .gitignore are left out, and so is tests/: baton's own unit tests
+(test_attacks.py, test_drawn.py, test_failures.py, test_links.py, test_row_links.py, test_soft_breaks.py, test_system_map.py, test_verify.py) check its
 scripts and template where baton is developed. A packet's build never runs them, and every file here is part of the skill
-the review room's model reads and Studio pins, so they would only add to both. baton's repository states its license as
-MIT in its README; the copyright holder is its author.
+the review room's model reads and Studio pins, so they would only add to both. baton's license is MIT
+(its LICENSE, the text below); the copyright holder is its author.
+
+templates/fonts/: Geist and Geist Mono, which render.py embeds in each page. SIL Open Font License 1.1, copyright 2026 The
+Geist Project Authors (https://github.com/vercel/geist-font); the text is in templates/fonts/OFL.txt.
 
 diagram-design/: https://github.com/cathrynlavery/diagram-design, commit 5d59b9b6bd4d7abc08bef2bb0fce8cfa525a203c, its
 LICENSE, skills/diagram-design/SKILL.md, assets/template.html and the references style-guide, semantic-patterns,
@@ -24,7 +27,7 @@ pinned one runs without a confirmation.
 
 MIT License (baton)
 
-Copyright (c) Benjamin Lu
+Copyright (c) 2026 Benjamin Lu
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

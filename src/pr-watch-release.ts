@@ -6,7 +6,8 @@
 // deploy pull request and one brief each. No model, no network, no clock.
 import { globMatch } from "./pr-watch-rules";
 
-export type OpKind = "migration" | "config" | "secret" | "k8s-configmap" | "k8s-secret" | "metric" | "rollout";
+export type OpKind = "migration" | "config" | "secret" | "k8s-configmap" | "k8s-secret" | "metric" | "rollout"
+  /** a service the release may leave behind, judged to need the update (src/pr-watch-missed.ts) */ | "missed";
 export type Metric = { name: string; type: "counter" | "gauge" | "histogram" | "summary"; labels: string[];
   /** true: the series exist at 0 from the start (no labels, an explicit zero, or a registered builder); false: a labelled
    *  series appears only on its first increment */

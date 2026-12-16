@@ -68,6 +68,31 @@ try {
     const a = await post(ov); ok(a.status === 501 && a.body.code === "unsupported" && a.body.tw && r.calls.length === 0, "elsewhere than macOS: 501 unsupported, nothing runs", JSON.stringify(a.body));
     const side = await ov.handle(new Request("http://127.0.0.1/api/projects/overview", { headers: { "x-crew-session": SESSION } }), new URL("http://127.0.0.1/api/projects/overview"), { kind: "desktop" }, false);
     ok((await side!.json()).folderPicker === false, "and the sidebar read says the button is not available"); }
+  // a Mission's "Choose in Finder…": files and folders, several at once, through AppKit's open panel (JXA)
+  { const out = JSON.stringify([{ p: "/Users/you/specs/", d: true }, { p: "/Users/you/notes.md", d: false }, { p: "/Users/you/notes.md", d: false }]);
+    const r = runner(async () => ({ code: 0, stdout: out + "\n", stderr: "" })), picker = createFolderPicker({ platform: "darwin", run: r.run });
+    const a: any = await picker.pickMany();
+    ok(JSON.stringify(a) === JSON.stringify({ paths: [{ path: "/Users/you/specs", folder: true }, { path: "/Users/you/notes.md", folder: false }] }), "several picks answer each path with whether it is a folder, trailing slash and duplicates dropped", JSON.stringify(a));
+    const args = r.calls[0].args, script = args.filter((_, i) => args[i - 1] === "-e").join("\n");
+    ok(r.calls[0].cmd === "osascript" && args[0] === "-l" && args[1] === "JavaScript", "it runs osascript as JavaScript for Automation");
+    ok(/canChooseFiles = true/.test(script) && /canChooseDirectories = true/.test(script) && /allowsMultipleSelection = true/.test(script), "the panel takes files and folders, several at once");
+    ok(/p\.message = argv\[0\]/.test(script) && args.at(-2) === "--" && !script.includes(args.at(-1)!), "the prompt goes in as an argument after --, never into the script");
+    ok(!/Application\(|tell application/.test(script), "no other application is scripted"); }
+  { const r = runner(async () => ({ code: 0, stdout: "\n", stderr: "" }));
+    ok((await createFolderPicker({ platform: "darwin", run: r.run }).pickMany() as any).cancelled === true, "Cancel (empty output) answers {cancelled:true}"); }
+  for (const bad of ["not json", JSON.stringify([{ p: "relative/x", d: false }]), JSON.stringify([{ p: "//host/x", d: false }]), JSON.stringify({ p: "/x" })]) {
+    const r = runner(async () => ({ code: 0, stdout: bad, stderr: "" }));
+    let code = ""; try { await createFolderPicker({ platform: "darwin", run: r.run }).pickMany(); } catch (e: any) { code = e.code; }
+    ok(code === "failed", `an answer that is not a list of absolute paths is a failure: ${bad.slice(0, 30)}`); }
+  { const many = JSON.stringify(Array.from({ length: 101 }, (_, i) => ({ p: `/x/${i}`, d: false }))), r = runner(async () => ({ code: 0, stdout: many, stderr: "" }));
+    let st = 0; try { await createFolderPicker({ platform: "darwin", run: r.run }).pickMany(); } catch (e: any) { st = e.status; } ok(st === 400, "more than 100 picks at once is refused"); }
+  { let release!: () => void; const gate = new Promise<void>((res) => (release = res));
+    const r = runner(async () => { await gate; return { code: 0, stdout: "/tmp/one/\n", stderr: "" }; }), picker = createFolderPicker({ platform: "darwin", run: r.run });
+    const first = picker.pick(); await Bun.sleep(5);
+    let code = ""; try { await picker.pickMany(); } catch (e: any) { code = e.code; }
+    ok(code === "busy" && r.calls.length === 1, "one Finder dialog at a time across the folder and the files dialog"); release(); await first; }
+  { const r = runner(async () => ({ code: 0, stdout: "[]", stderr: "" })); let code = ""; try { await createFolderPicker({ platform: "linux", run: r.run }).pickMany(); } catch (e: any) { code = e.code; }
+    ok(code === "unsupported" && r.calls.length === 0, "elsewhere than macOS the files dialog is unsupported and nothing runs"); }
   // the real runner (with a harmless command, never osascript): its timeout and an abort both end the process
   { const t0 = Date.now(), r = await spawnRun("sleep", ["5"], { timeoutMs: 50 });
     ok(r.timedOut === true && Date.now() - t0 < 3000, "the real runner kills a process that outlives its timeout");
