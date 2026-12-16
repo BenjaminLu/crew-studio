@@ -1,0 +1,1270 @@
+{
+ "title": {
+  "en": "Order pushes",
+  "hant": "訂單通知改版"
+ },
+ "subtitle": {
+  "en": "A sample packet: every component on neutral content.",
+  "hant": "範例：用中性內容把每種元件畫一遍。"
+ },
+ "layer": "proposal",
+ "filename": "baton-example",
+ "repo": "example/order-relay",
+ "systems": {
+  "state": "after",
+  "systems": [
+   {
+    "id": "app",
+    "name": "App",
+    "kind": "client"
+   },
+   {
+    "id": "api",
+    "name": {
+     "en": "Orders API",
+     "hant": "訂單 API"
+    },
+    "kind": "service"
+   },
+   {
+    "id": "db",
+    "name": {
+     "en": "Orders DB",
+     "hant": "訂單資料庫"
+    },
+    "kind": "store"
+   },
+   {
+    "id": "worker",
+    "name": {
+     "en": "Notifier",
+     "hant": "通知服務"
+    },
+    "kind": "service"
+   },
+   {
+    "id": "push",
+    "name": {
+     "en": "Push service",
+     "hant": "推播服務"
+    },
+    "kind": "external"
+   }
+  ]
+ },
+ "sections": [
+  {
+   "kind": "architecture",
+   "view": "architecture",
+   "state": "after",
+   "nav": {
+    "en": "Summary",
+    "hant": "結論"
+   },
+   "group": {
+    "en": "Understand it",
+    "hant": "看懂系統"
+   },
+   "heading": {
+    "en": "Order pushes reach every phone once two gaps close",
+    "hant": "補完兩個洞，訂單通知就不漏"
+   },
+   "caption": {
+    "en": "Pins mark what to fix before merging.",
+    "hant": "紅點是合併前要補的地方。"
+   },
+   "nodes": [
+    {
+     "id": "app",
+     "name": {
+      "en": "App",
+      "hant": "App"
+     },
+     "col": 0,
+     "row": 1,
+     "icon": "phone",
+     "sub": "v5.2"
+    },
+    {
+     "id": "api",
+     "name": {
+      "en": "Orders API",
+      "hant": "訂單 API"
+     },
+     "col": 1,
+     "row": 0,
+     "icon": "server",
+     "sub": "POST /devices",
+     "zone": "be"
+    },
+    {
+     "id": "db",
+     "name": {
+      "en": "Orders DB",
+      "hant": "訂單資料庫"
+     },
+     "col": 1,
+     "row": 1,
+     "icon": "db",
+     "sub": "push_tokens",
+     "zone": "be"
+    },
+    {
+     "id": "worker",
+     "name": {
+      "en": "Notifier",
+      "hant": "通知服務"
+     },
+     "col": 2,
+     "row": 1,
+     "icon": "send",
+     "sub": "NotifyWorker",
+     "zone": "be"
+    },
+    {
+     "id": "push",
+     "name": {
+      "en": "Push service",
+      "hant": "推播服務"
+     },
+     "col": 3,
+     "row": 1,
+     "icon": "cloud",
+     "sub": "HTTP v1"
+    }
+   ],
+   "edges": [
+    {
+     "from": "app",
+     "to": "api",
+     "evidence": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/api/devices.py#L12"
+    },
+    {
+     "from": "api",
+     "to": "db",
+     "evidence": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/api/devices.py#L30"
+    },
+    {
+     "from": "db",
+     "to": "worker",
+     "evidence": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/worker/notify.py#L18"
+    },
+    {
+     "from": "worker",
+     "to": "push",
+     "evidence": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/worker/notify.py#L44"
+    },
+    {
+     "from": "push",
+     "to": "worker",
+     "evidence": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/worker/notify.py#L51"
+    },
+    {
+     "from": "worker",
+     "to": "db",
+     "evidence": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/worker/invalidate.py#L9"
+    },
+    {
+     "from": "push",
+     "to": "app",
+     "label": {
+      "en": "notification",
+      "hant": "通知"
+     },
+     "evidence": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/docs/push.md#L3"
+    }
+   ],
+   "zones": [
+    {
+     "id": "be",
+     "name": {
+      "en": "order-relay",
+      "hant": "order-relay"
+     }
+    }
+   ],
+   "pins": [
+    {
+     "n": 1,
+     "at": "db>worker",
+     "tone": "risk",
+     "title": {
+      "en": "The notifier reads the old column",
+      "hant": "通知服務還在讀舊欄位"
+     },
+     "text": {
+      "en": "New phones are missed.",
+      "hant": "新手機收不到。"
+     },
+     "card": "The notifier reads the old token column"
+    },
+    {
+     "n": 2,
+     "at": "worker>push",
+     "tone": "warn",
+     "title": {
+      "en": "A retry sends twice",
+      "hant": "重試會發兩次"
+     },
+     "text": {
+      "en": "A timeout looks like a failure.",
+      "hant": "逾時被當成失敗。"
+     },
+     "card": "A timeout makes the same push go out twice"
+    }
+   ]
+  },
+  {
+   "kind": "architecture",
+   "view": "architecture",
+   "state": "after",
+   "nav": {
+    "en": "Architecture",
+    "hant": "系統架構"
+   },
+   "heading": {
+    "en": "One map, three paths",
+    "hant": "一張圖，三條路"
+   },
+   "caption": {
+    "en": "Pick a path to follow the data.",
+    "hant": "選一條，看資料怎麼走。"
+   },
+   "nodes": [
+    {
+     "id": "app",
+     "name": {
+      "en": "App",
+      "hant": "App"
+     },
+     "col": 0,
+     "row": 1,
+     "icon": "phone",
+     "sub": "v5.2"
+    },
+    {
+     "id": "api",
+     "name": {
+      "en": "Orders API",
+      "hant": "訂單 API"
+     },
+     "col": 1,
+     "row": 0,
+     "icon": "server",
+     "sub": "POST /devices",
+     "zone": "be"
+    },
+    {
+     "id": "db",
+     "name": {
+      "en": "Orders DB",
+      "hant": "訂單資料庫"
+     },
+     "col": 1,
+     "row": 1,
+     "icon": "db",
+     "sub": "push_tokens",
+     "zone": "be"
+    },
+    {
+     "id": "worker",
+     "name": {
+      "en": "Notifier",
+      "hant": "通知服務"
+     },
+     "col": 2,
+     "row": 1,
+     "icon": "send",
+     "sub": "NotifyWorker",
+     "zone": "be"
+    },
+    {
+     "id": "push",
+     "name": {
+      "en": "Push service",
+      "hant": "推播服務"
+     },
+     "col": 3,
+     "row": 1,
+     "icon": "cloud",
+     "sub": "HTTP v1"
+    }
+   ],
+   "edges": [
+    {
+     "from": "app",
+     "to": "api",
+     "evidence": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/api/devices.py#L12"
+    },
+    {
+     "from": "api",
+     "to": "db",
+     "evidence": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/api/devices.py#L30"
+    },
+    {
+     "from": "db",
+     "to": "worker",
+     "evidence": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/worker/notify.py#L18"
+    },
+    {
+     "from": "worker",
+     "to": "push",
+     "evidence": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/worker/notify.py#L44"
+    },
+    {
+     "from": "push",
+     "to": "worker",
+     "evidence": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/worker/notify.py#L51"
+    },
+    {
+     "from": "worker",
+     "to": "db",
+     "evidence": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/worker/invalidate.py#L9"
+    },
+    {
+     "from": "push",
+     "to": "app",
+     "label": {
+      "en": "notification",
+      "hant": "通知"
+     },
+     "evidence": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/docs/push.md#L3"
+    }
+   ],
+   "zones": [
+    {
+     "id": "be",
+     "name": {
+      "en": "order-relay",
+      "hant": "order-relay"
+     }
+    }
+   ],
+   "paths": [
+    {
+     "name": {
+      "en": "Register a phone",
+      "hant": "登記手機"
+     },
+     "edges": [
+      "app>api",
+      "api>db"
+     ],
+     "text": {
+      "en": "The app hands its token to the API.",
+      "hant": "App 把 token 交給後端。"
+     },
+     "more": {
+      "en": "One row per phone.",
+      "hant": "一支手機一行。"
+     }
+    },
+    {
+     "name": {
+      "en": "Send a push",
+      "hant": "發送通知"
+     },
+     "edges": [
+      "db>worker",
+      "worker>push",
+      "push>app"
+     ],
+     "text": {
+      "en": "The notifier reads the token and calls the push service.",
+      "hant": "通知服務讀出 token，再呼叫推播服務。"
+     }
+    },
+    {
+     "name": {
+      "en": "Retire a dead token",
+      "hant": "回收失效 token"
+     },
+     "edges": [
+      "push>worker",
+      "worker>db"
+     ],
+     "text": {
+      "en": "The push service says the token is dead; the row turns `invalid`.",
+      "hant": "推播服務說 token 失效，那一行就改成 `invalid`。"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "sequence",
+   "view": "sequence",
+   "state": "after",
+   "nav": {
+    "en": "Sequence",
+    "hant": "時序圖"
+   },
+   "heading": {
+    "en": "The app never waits for the push service",
+    "hant": "App 不用等推播服務"
+   },
+   "caption": {
+    "en": "Step through it, or click a step.",
+    "hant": "一步一步按，或直接點某一步。"
+   },
+   "nodes": [
+    {
+     "id": "app",
+     "name": {
+      "en": "App",
+      "hant": "App"
+     }
+    },
+    {
+     "id": "api",
+     "name": {
+      "en": "Orders API",
+      "hant": "訂單 API"
+     }
+    },
+    {
+     "id": "db",
+     "name": {
+      "en": "Orders DB",
+      "hant": "訂單資料庫"
+     }
+    },
+    {
+     "id": "worker",
+     "name": {
+      "en": "Notifier",
+      "hant": "通知服務"
+     }
+    },
+    {
+     "id": "push",
+     "name": {
+      "en": "Push service",
+      "hant": "推播服務"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "from": "app",
+     "to": "api",
+     "label": {
+      "en": "Send the token",
+      "hant": "上報 token"
+     },
+     "more": {
+      "en": "Token and language together.",
+      "hant": "token 和語言一起送。"
+     },
+     "ref": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/api/devices.py#L12"
+    },
+    {
+     "from": "api",
+     "to": "db",
+     "label": {
+      "en": "Save it and log it",
+      "hant": "寫入並記 log"
+     },
+     "more": {
+      "en": "Both rows commit together.",
+      "hant": "兩筆一起成功或一起失敗。"
+     },
+     "ref": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/api/devices.py#L30-L38"
+    },
+    {
+     "from": "api",
+     "to": "app",
+     "label": {
+      "en": "Answer the app",
+      "hant": "回應 App"
+     },
+     "ref": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/api/devices.py#L41"
+    },
+    {
+     "from": "worker",
+     "to": "worker",
+     "label": {
+      "en": "Wait for an order event",
+      "hant": "等訂單事件"
+     },
+     "ref": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/worker/notify.py#L11"
+    },
+    {
+     "from": "db",
+     "to": "worker",
+     "label": {
+      "en": "Read active tokens",
+      "hant": "讀有效的 token"
+     },
+     "ref": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/worker/notify.py#L18"
+    },
+    {
+     "from": "worker",
+     "to": "push",
+     "label": {
+      "en": "Send once, with a key",
+      "hant": "帶唯一編號發送"
+     },
+     "more": {
+      "en": "The same key is never sent twice.",
+      "hant": "同一個編號不會發第二次。"
+     },
+     "ref": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/worker/notify.py#L44"
+    },
+    {
+     "from": "push",
+     "to": "app",
+     "label": {
+      "en": "Show the notification",
+      "hant": "顯示通知"
+     },
+     "ref": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/docs/push.md#L3"
+    }
+   ]
+  },
+  {
+   "kind": "lifecycle",
+   "nav": {
+    "en": "DB lifecycle",
+    "hant": "DB 生命週期"
+   },
+   "heading": {
+    "en": "A token has three states in its life",
+    "hant": "一個 token 的一生，只有 3 個狀態"
+   },
+   "caption": {
+    "en": "Click the timeline: the state and the rows change together.",
+    "hant": "點時間軸，狀態和資料列一起變。"
+   },
+   "lives": [
+    {
+     "name": {
+      "en": "Push token",
+      "hant": "推播 token"
+     },
+     "states": [
+      {
+       "id": "pending",
+       "name": "pending",
+       "sub": {
+        "en": "no token yet",
+        "hant": "還沒有 token"
+       },
+       "col": 0,
+       "tone": "warn"
+      },
+      {
+       "id": "active",
+       "name": "active",
+       "sub": {
+        "en": "can send",
+        "hant": "可以發"
+       },
+       "col": 1,
+       "tone": "ok"
+      },
+      {
+       "id": "invalid",
+       "name": "invalid",
+       "sub": {
+        "en": "stopped",
+        "hant": "停止發送"
+       },
+       "col": 2,
+       "tone": "risk"
+      }
+     ],
+     "edges": [
+      {
+       "from": "pending",
+       "to": "active"
+      },
+      {
+       "from": "active",
+       "to": "invalid",
+       "label": {
+        "en": "dead",
+        "hant": "失效"
+       }
+      },
+      {
+       "from": "invalid",
+       "to": "active",
+       "label": {
+        "en": "new token",
+        "hant": "新 token"
+       }
+      }
+     ],
+     "steps": [
+      {
+       "name": {
+        "en": "First launch",
+        "hant": "第一次打開"
+       },
+       "state": "pending",
+       "text": {
+        "en": "A row waits for the token.",
+        "hant": "先建一行等 token。"
+       },
+       "tables": [
+        {
+         "table": "push_tokens",
+         "op": "INSERT",
+         "fields": [
+          {
+           "k": "status",
+           "now": "pending"
+          },
+          {
+           "k": "token",
+           "now": {
+            "en": "empty",
+            "hant": "空"
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "name": {
+        "en": "Token arrives",
+        "hant": "拿到 token"
+       },
+       "state": "active",
+       "edge": "pending>active",
+       "text": {
+        "en": "Pushes start here.",
+        "hant": "從這裡開始收得到通知。"
+       },
+       "tables": [
+        {
+         "table": "push_tokens",
+         "op": "UPDATE",
+         "fields": [
+          {
+           "k": "status",
+           "now": "active",
+           "was": "pending"
+          },
+          {
+           "k": "token",
+           "now": "A",
+           "was": {
+            "en": "empty",
+            "hant": "空"
+           }
+          }
+         ]
+        },
+        {
+         "table": "devices",
+         "op": "UPDATE",
+         "fields": [
+          {
+           "k": "legacy_token",
+           "now": "A",
+           "was": {
+            "en": "empty",
+            "hant": "空"
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "name": {
+        "en": "Token dies",
+        "hant": "token 失效"
+       },
+       "state": "invalid",
+       "edge": "active>invalid",
+       "text": {
+        "en": "The new table stops, the old column still says A.",
+        "hant": "新表停發了，舊欄位還留著 A。"
+       },
+       "ref": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/worker/invalidate.py#L9-L14",
+       "tables": [
+        {
+         "table": "push_tokens",
+         "op": "UPDATE",
+         "fields": [
+          {
+           "k": "status",
+           "now": "invalid",
+           "was": "active"
+          },
+          {
+           "k": "token",
+           "now": "A"
+          }
+         ]
+        },
+        {
+         "table": "devices",
+         "op": "NONE",
+         "fields": [
+          {
+           "k": "legacy_token",
+           "now": {
+            "en": "still A",
+            "hant": "還是 A"
+           },
+           "trap": true
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "name": {
+        "en": "New token",
+        "hant": "換新 token"
+       },
+       "state": "active",
+       "edge": "invalid>active",
+       "text": {
+        "en": "The same row turns active again.",
+        "hant": "同一行改回 active。"
+       },
+       "tables": [
+        {
+         "table": "push_tokens",
+         "op": "UPDATE",
+         "fields": [
+          {
+           "k": "status",
+           "now": "active",
+           "was": "invalid"
+          },
+          {
+           "k": "token",
+           "now": "B",
+           "was": "A"
+          }
+         ]
+        },
+        {
+         "table": "devices",
+         "op": "UPDATE",
+         "fields": [
+          {
+           "k": "legacy_token",
+           "now": "B",
+           "was": "A"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "tables",
+   "nav": {
+    "en": "Tables",
+    "hant": "資料表"
+   },
+   "heading": {
+    "en": "Two new tables hang off devices",
+    "hant": "兩張新表都掛在 devices 下面"
+   },
+   "caption": {
+    "en": "Click a table to see what it is for.",
+    "hant": "點一張表看用途。"
+   },
+   "tables": [
+    {
+     "table": "push_tokens",
+     "col": 0,
+     "row": 0,
+     "columns": [
+      "device_id (unique)",
+      "token, status",
+      "last_seen_at"
+     ],
+     "text": {
+      "en": "Which token to use now.",
+      "hant": "現在該用哪個 token。"
+     }
+    },
+    {
+     "table": "devices",
+     "col": 1,
+     "row": 0,
+     "columns": [
+      "id",
+      "legacy_token",
+      "locale"
+     ],
+     "text": {
+      "en": "The phone itself.",
+      "hant": "手機本體。"
+     },
+     "more": {
+      "en": "`legacy_token` is the old column.",
+      "hant": "`legacy_token` 是舊欄位。"
+     }
+    },
+    {
+     "table": "push_token_logs",
+     "col": 2,
+     "row": 0,
+     "columns": [
+      "device_id",
+      "action",
+      "created_at"
+     ],
+     "text": {
+      "en": "One row per change, never edited.",
+      "hant": "每次變動加一筆，只增不改。"
+     }
+    }
+   ],
+   "links": [
+    {
+     "from": "push_tokens",
+     "to": "devices",
+     "card": "1 : 1"
+    },
+    {
+     "from": "push_token_logs",
+     "to": "devices",
+     "card": "n : 1"
+    }
+   ]
+  },
+  {
+   "kind": "chain",
+   "group": {
+    "en": "Fix before merge",
+    "hant": "合併前要補"
+   },
+   "nav": {
+    "en": "Old column still read",
+    "hant": "讀到舊欄位"
+   },
+   "tone": "risk",
+   "heading": {
+    "en": "The notifier reads the old token column",
+    "hant": "通知服務還在讀舊欄位"
+   },
+   "caption": {
+    "en": "Dead phones get pushes, new phones do not.",
+    "hant": "失效的手機照發，新手機反而漏掉。"
+   },
+   "nodes": [
+    {
+     "id": "db",
+     "name": "Orders DB"
+    },
+    {
+     "id": "worker",
+     "name": "NotifyWorker"
+    },
+    {
+     "id": "push",
+     "name": {
+      "en": "Push service",
+      "hant": "推播服務"
+     }
+    }
+   ],
+   "before": {
+    "hot": [
+     "worker"
+    ],
+    "sub": {
+     "worker": "legacy_token"
+    },
+    "why": {
+     "at": "worker",
+     "text": {
+      "en": "`legacy_token` never learns that a token died.",
+      "hant": "`legacy_token` 不知道 token 已經失效。"
+     }
+    },
+    "outcome": {
+     "en": "Push goes to dead token `A`",
+     "hant": "通知發到失效的 `A`"
+    }
+   },
+   "after": {
+    "hot": [
+     "worker"
+    ],
+    "sub": {
+     "worker": "status = 'active'"
+    },
+    "why": {
+     "at": "worker",
+     "text": {
+      "en": "It reads `push_tokens` and filters on the status.",
+      "hant": "改讀 `push_tokens`，只挑 active。"
+     }
+    },
+    "outcome": {
+     "en": "Push goes to live token `B`",
+     "hant": "通知發到有效的 `B`"
+    }
+   },
+   "proof": [
+    {
+     "type": "test",
+     "label": "test_reads_active",
+     "state": "verified"
+    },
+    {
+     "type": "e2e",
+     "label": {
+      "en": "real phone",
+      "hant": "實機"
+     },
+     "state": "absent"
+    }
+   ]
+  },
+  {
+   "kind": "chain",
+   "nav": {
+    "en": "Sent twice",
+    "hant": "發兩次"
+   },
+   "tone": "warn",
+   "heading": {
+    "en": "A timeout makes the same push go out twice",
+    "hant": "逾時讓同一則通知發兩次"
+   },
+   "caption": {
+    "en": "The customer sees one order twice.",
+    "hant": "客人看到同一張訂單兩次。"
+   },
+   "nodes": [
+    {
+     "id": "db",
+     "name": "Orders DB"
+    },
+    {
+     "id": "worker",
+     "name": "NotifyWorker"
+    },
+    {
+     "id": "push",
+     "name": {
+      "en": "Push service",
+      "hant": "推播服務"
+     }
+    }
+   ],
+   "before": {
+    "hot": [
+     "worker"
+    ],
+    "sub": {
+     "worker": {
+      "en": "retry on timeout",
+      "hant": "逾時就重試"
+     }
+    },
+    "why": {
+     "at": "worker",
+     "text": {
+      "en": "A timeout says nothing about delivery.",
+      "hant": "逾時不代表沒送到。"
+     }
+    },
+    "outcome": {
+     "en": "2 notifications for 1 order",
+     "hant": "1 張訂單 2 則通知"
+    }
+   },
+   "after": {
+    "hot": [
+     "worker"
+    ],
+    "sub": {
+     "worker": "idempotency_key"
+    },
+    "why": {
+     "at": "worker",
+     "text": {
+      "en": "The push service drops a repeated key.",
+      "hant": "推播服務會丟掉重複的編號。"
+     }
+    },
+    "outcome": {
+     "en": "1 notification for 1 order",
+     "hant": "1 張訂單 1 則通知"
+    }
+   },
+   "proof": [
+    {
+     "type": "source",
+     "label": "notify.py:44",
+     "state": "code-only"
+    }
+   ]
+  },
+  {
+   "kind": "compare",
+   "group": {
+    "en": "Next",
+    "hant": "接下來"
+   },
+   "nav": {
+    "en": "What changed",
+    "hant": "改了什麼"
+   },
+   "heading": {
+    "en": "Two decisions changed since the first draft",
+    "hant": "跟初稿比，改了兩個決定"
+   },
+   "caption": {
+    "en": "Open a row for the original wording.",
+    "hant": "點一列看原文。"
+   },
+   "cols": [
+    {
+     "en": "Topic",
+     "hant": "項目"
+    },
+    {
+     "en": "Draft",
+     "hant": "初稿"
+    },
+    {
+     "en": "Now",
+     "hant": "現在"
+    }
+   ],
+   "rows": [
+    [
+     {
+      "en": "Stale tokens",
+      "hant": "過期 token"
+     },
+     {
+      "en": "Stored",
+      "hant": "存進資料庫"
+     },
+     {
+      "en": "Computed",
+      "hant": "查詢時才算"
+     },
+     {
+      "from": {
+       "en": "`stale` is written by a nightly job.",
+       "hant": "每晚排程寫入 `stale`。"
+      },
+      "to": {
+       "en": "Older than 30 days at read time.",
+       "hant": "查詢時看是不是超過 30 天。"
+      }
+     }
+    ],
+    [
+     {
+      "en": "History",
+      "hant": "歷史"
+     },
+     {
+      "en": "Extra rows",
+      "hant": "多行"
+     },
+     {
+      "en": "A log table",
+      "hant": "獨立的 log 表"
+     }
+    ]
+   ]
+  },
+  {
+   "kind": "runbook",
+   "nav": {
+    "en": "When it breaks",
+    "hant": "出事怎麼辦"
+   },
+   "heading": {
+    "en": "Four ways it fails, one without a signal",
+    "hant": "四種出錯方式，一種沒有訊號"
+   },
+   "caption": {
+    "en": "Click a number or a row.",
+    "hant": "點數字或點一列。"
+   },
+   "rows": [
+    {
+     "at": "worker>push",
+     "mode": {
+      "en": "`UNREGISTERED` from the push service",
+      "hant": "推播服務回 `UNREGISTERED`"
+     },
+     "detect": {
+      "en": "count of invalid tokens",
+      "hant": "失效 token 數量"
+     },
+     "impact": {
+      "en": "no push on that phone",
+      "hant": "那支手機收不到"
+     },
+     "action": {
+      "en": "nothing; the row turns invalid",
+      "hant": "不用做，會自動標成 invalid"
+     },
+     "state": "handled",
+     "ref": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/worker/invalidate.py#L9-L14"
+    },
+    {
+     "at": "worker>push",
+     "mode": {
+      "en": "`429` too many requests",
+      "hant": "`429` 太多請求"
+     },
+     "detect": {
+      "en": "rate of 429",
+      "hant": "429 的比例"
+     },
+     "impact": {
+      "en": "pushes arrive late",
+      "hant": "通知晚到"
+     },
+     "action": {
+      "en": "lower the batch size",
+      "hant": "把批次調小"
+     },
+     "state": "detected",
+     "ref": "https://github.com/example/order-relay/blob/0123456789abcdef0123456789abcdef01234567/worker/notify.py#L60"
+    },
+    {
+     "at": "db",
+     "mode": {
+      "en": "Database slow",
+      "hant": "資料庫變慢"
+     },
+     "detect": {
+      "en": "query p99",
+      "hant": "查詢 p99"
+     },
+     "impact": {
+      "en": "pushes arrive late",
+      "hant": "通知晚到"
+     },
+     "action": {
+      "en": "check the index on `status`",
+      "hant": "看 `status` 的索引"
+     },
+     "state": "detected"
+    },
+    {
+     "at": "push",
+     "mode": {
+      "en": "Phone shows nothing",
+      "hant": "手機沒顯示"
+     },
+     "impact": {
+      "en": "the order looks stuck",
+      "hant": "以為訂單卡住"
+     },
+     "action": {
+      "en": "ask for the phone's log",
+      "hant": "請對方給手機 log"
+     },
+     "state": "unhandled"
+    }
+   ]
+  },
+  {
+   "kind": "points",
+   "role": "questions",
+   "nav": {
+    "en": "Questions",
+    "hant": "要問誰"
+   },
+   "heading": {
+    "en": "Two answers are needed before release",
+    "hant": "上線前要先問到兩件事"
+   },
+   "items": [
+    {
+     "tone": "warn",
+     "tag": "mobile",
+     "text": {
+      "en": "Which app version sends the new field?",
+      "hant": "哪個版本的 App 開始送新欄位？"
+     }
+    },
+    {
+     "tone": "warn",
+     "tag": "SRE",
+     "text": {
+      "en": "What push rate can production take?",
+      "hant": "正式環境每秒能發多少？"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "boundary",
+   "nav": {
+    "en": "Boundary check",
+    "hant": "邊界檢查"
+   },
+   "heading": {
+    "en": "Both gaps sit at the notifier",
+    "hant": "兩個洞都在通知服務"
+   },
+   "findings": [
+    {
+     "n": 1,
+     "at": "db>worker",
+     "lens": "coexist",
+     "tone": "risk",
+     "title": {
+      "en": "Old and new columns disagree",
+      "hant": "新舊欄位對不上"
+     },
+     "card": "The notifier reads the old token column"
+    },
+    {
+     "n": 2,
+     "at": "worker>push",
+     "lens": "effect",
+     "tone": "warn",
+     "title": {
+      "en": "A retry repeats the push",
+      "hant": "重試會重複發"
+     },
+     "card": "A timeout makes the same push go out twice"
+    }
+   ]
+  }
+ ],
+ "context": [
+  "# Order pushes (sample)",
+  "If it is not here, say you do not know.",
+  "## Boundary review",
+  "Sample context line 0: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 1: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 2: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 3: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 4: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 5: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 6: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 7: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 8: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 9: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 10: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 11: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 12: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 13: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 14: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 15: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 16: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 17: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 18: the notifier reads `push_tokens` and retires a token when the push service reports it dead.",
+  "Sample context line 19: the notifier reads `push_tokens` and retires a token when the push service reports it dead."
+ ]
+}

@@ -7,10 +7,12 @@ extract.py for that.
 
 Usage: render.py packet.json [-o out.html]
 """
-import argparse, html, json, re, sys
+import argparse, base64, html, json, re, sys
 from pathlib import Path
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "packet.html"
+
+FONTS = TEMPLATE.parent / "fonts"
 
 REFUSAL_MARKERS = ("say you do not know", "say you don't know", "說不知道", "说不知道")
 
@@ -62,6 +64,21 @@ def embed_text(ctx):
     return re.sub(r"<(?=/script|!--)", r"<\\", ctx, flags=re.I)
 
 
+def embed_fonts():
+    """Geist and Geist Mono as data URLs (SIL OFL 1.1, templates/fonts/OFL.txt).
+
+    Embedded so the page looks the same offline and on a machine without them.
+    A missing file is not an error: the CSS falls back to the system font.
+    """
+    css = ["/* Geist, Geist Mono: Copyright The Geist Project Authors, SIL Open Font License 1.1 */"]
+    for family, name in (("Geist", "Geist-Variable"), ("Geist Mono", "GeistMono-Variable")):
+        f = FONTS / f"{name}.woff2"
+        if f.is_file():
+            css.append(f"@font-face{{font-family:'{family}';font-weight:100 900;font-display:swap;src:url(data:font/woff2;base64,"
+                       + base64.b64encode(f.read_bytes()).decode() + ") format('woff2')}")
+    return "\n".join(css)
+
+
 def check(spec, ctx):
     """Refuse to build a packet that would mislead its reader.
 
@@ -74,7 +91,7 @@ def check(spec, ctx):
             "context is missing its refusal declaration; without it a receiving "
             "agent will fill gaps by inference instead of saying it does not know")
     for sec in spec.get("sections", []):
-        if sec.get("kind") != "figure":
+        if sec.get("kind") not in ("figure", "architecture"):
             continue
         for edge in sec.get("edges", []):
             if not edge.get("evidence"):
@@ -137,6 +154,7 @@ def main():
     # One pass over the placeholders, so a payload that happens to contain
     # "{{CONTEXT}}" is never filled in a second time.
     slots = {"TITLE": title, "DATA": embed_json(spec), "CONTEXT": embed_text(ctx)}
+    page = page.replace("/*{{FONTS}}*/", embed_fonts(), 1)
     page = re.sub(r"\{\{(TITLE|DATA|CONTEXT)\}\}", lambda m: slots[m.group(1)], page)
     out.write_text(page)
 
