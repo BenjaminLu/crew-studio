@@ -87,8 +87,10 @@ function exitReason(code: number, stderr: string, resultSeen: boolean, secrets: 
 /** The stream parser (exported for its tests). */
 // secrets: the round's own values (its tool token) that a reason must never carry, beside what redactText knows
 export const claudeParser = (approved?: ApprovedClaudeConfig, tools: ToolSpec[] = [], secrets: string[] = []) => parser(approved, tools, secrets);
+/** Calls in a row to a Studio tool the round does not have, before the round is stopped. */
+const UNKNOWN_TOOL_CALLS = 5;
 function parser(approved?:ApprovedClaudeConfig,tools:ToolSpec[]=[],secrets:string[]=[]): LineParser {
-  let sawDelta = false, text = "",init=false,failed=false,resultSeen=false,locked=false;
+  let sawDelta = false, text = "",init=false,failed=false,resultSeen=false,locked=false,unknown=0;
   const refuse=(code:string,m:any,reason=eventReason(m)):NEvent[]=>{failed=true;if(approved)approved.invalidate(code,m);else nativeClaude.invalidate(code,m);return[{type:'turnEnd',status:'error',code,message:code==='quotaExhausted'?'Claude quota is exhausted; wait for reset. Do not sign in again. / Claude 額度已耗盡；請等待重設，不需重新登入。':code==='modelMismatch'?'Claude actual model differs from the approved model; work stopped.':code==='toolsNotLocked'?'The Claude CLI did not confirm the model has Studio\'s tools only (no init listing them, or another tool or MCP server); work stopped. / Claude CLI 未確認模型只有 Studio 的工具（缺少列出工具的 init，或出現其他工具或 MCP server）；已停止工作。':code==='cliError'?because(reason,secrets)('The Claude CLI reported an error; readiness was invalidated.','Claude CLI 回報錯誤；已撤銷就緒狀態。'):code==='notLoggedIn'?because(reason,secrets)('Claude authentication or execution was refused; readiness was invalidated.','Claude 登入或執行被拒；已撤銷就緒狀態。'):'Claude authentication or execution was refused; readiness was invalidated.'}];};
   return {
     line(m: any): NEvent[] {
@@ -108,7 +110,12 @@ function parser(approved?:ApprovedClaudeConfig,tools:ToolSpec[]=[],secrets:strin
       if(approved&&m.type==='system'&&m.subtype==='init'){if(init||m.model!==approved.model)return refuse('modelMismatch',m);init=true;}
       if(approved&&(m.type==='assistant'&&(!init||m.message?.model!==approved.model)||m.type==='stream_event'&&m.event?.type==='message_start'&&(!init||m.event?.message?.model!==approved.model)))return refuse('modelMismatch',m);
       if(approved&&m.type==='result'&&(!init||!m.modelUsage||Object.keys(m.modelUsage).length!==1||!Object.hasOwn(m.modelUsage,approved.model)))return refuse('modelMismatch',m);
-      {const other=approved&&m.type==='assistant'?m.message.content?.find((c:any)=>c.type==='tool_use'&&!tools.some(t=>c.name===`mcp__studio__${t.name}`)):null;if(other)return refuse('cliError',m,`assistant: a call to ${String(other.name)}, a tool this round was not given`);}
+      // a Studio tool this round was not given (a misspelt name): the CLI refuses the call and runs nothing, and Studio's token
+      // refuses it too, so the model reads the error and goes on. A model that does nothing else is stopped: its own slip, no
+      // refusal by the CLI or the login, so readiness stays. A call to a tool the round has starts the count again
+      if(approved&&m.type==='assistant')for(const c of m.message?.content??[])if(c.type==='tool_use'){
+        if(tools.some(t=>c.name===`mcp__studio__${t.name}`))unknown=0;
+        else if(++unknown>UNKNOWN_TOOL_CALLS){failed=true;const[en,zh]=[`The model called tools this round does not have ${unknown} times in a row, the last ${short(String(c.name)).slice(0,80)}; the round was stopped.`,`模型連續 ${unknown} 次呼叫這一輪沒有的工具，最後一次是 ${short(String(c.name)).slice(0,80)}；已停止這一輪。`];return[{type:'turnEnd',status:'error',code:'unknownTool',message:`${en} / ${zh}`}];}}
       const out: NEvent[] = [];
       if (m.type === "stream_event") {
         const ev = m.event;
