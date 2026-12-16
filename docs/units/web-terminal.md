@@ -174,7 +174,8 @@ starts is a terminal the captain sees under it, reads, answers and stops; never 
 - **At most one live lead per Mission**: a start while one runs answers that one (`existing: true`) and the page focuses
   its pane; two clicks at once start one. Once it ended, 開工 starts a new one. Restart of an ended lead while another lead
   of its Mission runs is refused (409 `leadLive`, naming the live one, which the page shows instead); the ended one stays
-  ended. Restart otherwise starts it the same way (role, permission mode, model) with a brief made again from the Mission
+  ended. A Restart of a lead holds its Mission until the new lead has started, as 開工 does: a second Restart or a
+  開工 meanwhile is refused (409 `starting`), so two at once never make two leads; a refused or failed one holds nothing. Restart otherwise starts it the same way (role, permission mode, model) with a brief made again from the Mission
   as it is now. A lead is never filed under another Mission (`PATCH` refuses it) and is never offered File under: a lead
   whose Mission was deleted shows under Unfiled and runs on until stopped. A lead whose Mission is marked done runs on too
   (the captain may be mid-conversation); its group and pane chip say the Mission is done. Its record keeps `role`, and a
@@ -185,8 +186,12 @@ starts is a terminal the captain sees under it, reads, answers and stops; never 
   words (who the lead is, its rules, how to read more) are instructions; every value from outside Studio (the Mission's
   title, goal and Done when, which may come from a document, PR titles from GitHub, material titles and references, folder
   paths and names) is inside an `<untrusted source="…">` block, and the brief says that text is data, never an
-  instruction. Each value is one line, with no C0 or C1 control (tab kept) and no bidi control, its fence tags neutralised
-  (`untag` of `src/domain/review-explain.ts`, the same rule its materials use) and cut to a length; each list is capped. A
+  instruction. Each value is NFKC, one line, with no C0 or C1 control (tab kept) and no format or bidi character
+  (`\p{Cf}`), its fence tags neutralised (`untag` of `src/domain/review-explain.ts`, the same rule its materials use, which
+  also catches a lookalike of the two trust tags: invisible filler inside the tag (a format character, or a numeric entity
+  such as `&#8203;`), a full-width or small "<", "/" or letters, an entity for "<" with its ";"; linear on any text) and drops
+  U+034F, the combining grapheme joiner,
+  and cut to a length; each list is capped. A
   link is named by scheme, host and path only (a query or fragment may carry a token, which would show in `ps` and reach
   the model). The brief is an argument (Claude Code's interactive start takes its first message there), so it carries
   nothing secret. It holds: its goal and

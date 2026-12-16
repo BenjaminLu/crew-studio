@@ -269,8 +269,28 @@ export function htmlVisible(raw: string): string {
 /** text Studio puts between its own tags, neutralised: the "<" that would open one of Studio's fence tags becomes "‹", in one
  *  linear pass (no tag is removed, so nothing can join into a new one, and no text, however long or nested, costs more than a
  *  read). "trust": only the two tags that say who is trusted (a material's own <question> in code stays). */
-export const untag = (t: unknown, only: "trust" | "all" = "all") =>
-  String(t ?? "").replace(only === "trust" ? /<(\/?)(captain-instructions|untrusted)/gi : /<(\/?)(captain-instructions|untrusted|selection|previous|question)/gi, "‹$1$2");
+export const untag = (t: unknown, only: "trust" | "all" = "all") => {
+  const once = String(t ?? "").replace(TAG_TRUST, "‹$1$2");
+  return only === "trust" ? once : once.replace(TAG_OTHER, "‹$1$2");
+};
+// The two tags that say who is trusted (captain-instructions, untrusted) are also caught as a lookalike a model may read as one:
+// its "<" full-width (＜, ﹤) or an entity with its ";" (&lt; &#60; &#x3c;), invisible filler before or after its "/" or
+// between its letters (a format character, \p{Cf}: zero-width spaces and joiners, the word joiner, the BOM, the soft hyphen;
+// or a numeric entity, so &lt;&#8203;/untrusted&gt; too), its "/" or its letters full-width, any case. The other three
+// (selection, previous, question) only as they are written, "<" then the name, as before: an escaped component name such as
+// &lt;Selection&gt; is text. Only the opening mark changes ("‹"), in place: the text around it (an author's diff, code) is
+// never rewritten.
+// Linear on any text (an author's diff of up to 3 MB passes through it on the event loop): every quantified piece is one
+// unambiguous run (the filler's two alternatives start with different characters, and nothing after a run can start like
+// it), and no two runs sit side by side: the "/" and the filler after it are one optional group.
+const fullWidth = (c: string) => String.fromCharCode(c.charCodeAt(0) + 0xfee0);
+const FILL = "(?:\\p{Cf}|&#(?:x[0-9a-f]{1,6}|[0-9]{1,7});)*";
+const looseName = (name: string) => [...name].map((ch) => {
+  const set = /[a-z]/i.test(ch) ? [ch.toLowerCase(), ch.toUpperCase(), fullWidth(ch.toLowerCase()), fullWidth(ch.toUpperCase())] : ch === "-" ? ["-", "－", "‐", "‑"] : [ch];
+  return `[${[...new Set(set)].map((x) => x.replace(/[-\\\]^]/g, "\\$&")).join("")}]`;
+}).join(FILL);
+const TAG_TRUST = new RegExp(`(?:<|＜|﹤|&(?:lt|#0*60|#x0*3c);)${FILL}(?:([\\/／])${FILL})?(${["captain-instructions", "untrusted"].map(looseName).join("|")})`, "giu");
+const TAG_OTHER = /<(\/?)(selection|previous|question)/gi;
 /** the page "Open in new tab" shows: Studio's own address framing the version's /rrx/ page as the room does (sandbox allow-scripts,
  *  the output CSP, unchanged). It runs nothing itself, and its frame-src keeps a page that navigates its frame inside Studio. */
 export const TAB_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-src 'self'; child-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";

@@ -88,7 +88,8 @@ try {
     await ctx.addInitScript((lang) => { Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" }); try { localStorage.setItem("crew.lang", lang); localStorage.setItem("crew.onboarding.journey.dismissed.v1", "1"); localStorage.setItem("crew.chatOpen", "0"); } catch {} }, lang);
     if (sandbox) {
       // the Mission's workflow Task as the server lists it (tests/mission-lead.ts checks the server's list from a real engine)
-      await ctx.route(/\/api\/terminals$/, async (r) => { if (r.request().method() !== "GET") return r.continue(); const res = await r.fetch(); const j = await res.json(); j.sandboxes = [SB]; await r.fulfill({ response: res, json: j }); });
+      // a request the page dropped meanwhile (a navigation, a newer list read) is already handled: nothing to fulfil then
+      await ctx.route(/\/api\/terminals$/, async (r) => { if (r.request().method() !== "GET") return r.continue().catch(() => {}); try { const res = await r.fetch(); const j = await res.json(); j.sandboxes = [SB]; await r.fulfill({ response: res, json: j }); } catch {} });
       await ctx.route(/\/api\/node-runs\/R-7\/build\/2\/transcript/, (r) => { const after = Number(new URL(r.request().url()).searchParams.get("after")) || 0; r.fulfill({ json: { entries: after ? [] : ROUND, next: ROUND.length, live: true, newest: "prompt.md" } }); });
     }
     if (phone) await ctx.route(/\/api\/remote\/me$/, (r) => r.fulfill({ json: { kind: "phone", device: { name: "test phone" }, allowDrive: false } }));
