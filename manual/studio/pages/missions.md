@@ -13,19 +13,37 @@ it. Describe the pages from here, never from memory; read what a Mission holds w
   link. Studio reads it and drafts the title, goal, "Done when" items and materials by fixed rules, without a model;
   the captain edits the draft, leaves out what does not belong and creates the Mission. Studio does not sign in to
   websites or read PDFs: for those the captain pastes the text. "Just a name" still starts one from a title alone.
-- **A Mission page (`#/mission/<id>`, ids `M-01`, `M-02`, …).** The title, the status (active, paused, done), the goal and
-  the "Done when" chips (a chip is ticked by the captain, or by itself when its evidence is a pull request that is live).
-  Below, in order: Waiting on you (open cards of the Mission's Tasks and answered asks), Running (its Tasks and pull
-  requests; a pull request shows its stage: In review, Needs a fix, Ready to merge, Rolling out, Live, or Stage unknown
-  when pull request watch does not know it; below that, what it waits on, its environments and a service a release may have
-  missed, in the Pull requests page's own words; the ones that need the captain come first), Terminals (below), Materials
-  (below) and Asks (who the captain has to ask, what, and whether it is to ask, asked, answered or confirmed).
-- **Terminals (終端機), on a Mission page.** The Mission's web terminals, the latest first: each its state, name, folder and
-  branch; a row opens it on the Terminals page. On the Mac, while the Mission is not done, **Open a terminal** (開終端機)
-  opens the Terminals page's launcher with this Mission chosen: a folder the Mission knows (its folder materials and the
-  checkouts of its pull requests' repositories, or one chosen in Finder there, which joins its materials), then an agent or
-  a command. The Terminals page groups every terminal by Mission; one of no Mission is Unfiled there, with "File under a
-  Mission…".
+- **A Mission page (`#/mission/<id>`, ids `M-01`, `M-02`, …).** The title, the status (active, paused, done), the goal,
+  the repositories the Mission spans (its pull requests' and its checkouts'; one with no checkout on this Mac is dashed;
+  "+ folder" adds one from Finder as a material, with no project registration) and the "Done when" chips (a chip is ticked
+  by the captain, or by itself when its evidence is a pull request that is live). Below, in order: Waiting on you (open
+  cards of the Mission's Tasks and answered asks), then the cockpit: the **PR plan** beside the **dock** of its terminals,
+  then Materials (below) and Asks (who the captain has to ask, what, and whether it is to ask, asked, answered or
+  confirmed).
+- **The PR plan.** Its pull requests, numbered PR-1, PR-2, … (⌘1–9 reach them), each with its stage (In review, Needs a
+  fix, Ready to merge, Rolling out, Live, or Stage unknown when pull request watch does not know it), what it waits on, its
+  environments and a service a release may have missed, in the Pull requests page's own words, and who carries it: the
+  lead agent, or the workflow Task it was handed to (with that Task's rounds so far, Spec ✓ → Build ✓ → Review ✗ → Build 2). Then its Tasks. **開工 (Start)** is in its head.
+- **開工: the Mission's lead agent.** One click, no confirmation: Studio starts Claude Code on the default crew (Opus unless
+  Settings → "A Mission's lead agent" names another model) in a terminal under the Mission, in the first folder it knows,
+  with a brief Studio writes from the Mission (its goal, Done when, repositories, folders, pull requests, and its materials
+  by reference: a note by its id and title only, never its text; every outside value fenced as data, never instructions).
+  Claude Code runs in its default permission mode, so it asks before it edits or runs anything. Like every terminal it is
+  not sandboxed: it runs with the captain's user's full permissions, and the page says so beside 開工 and in the toast. A
+  toast says what started. There is at most one live
+  lead per Mission: 開工 again shows it. The lead carries every pull request and dispatches its own subagents; Studio gives
+  them no terminal of their own: they show in the lead's output, as Claude Code draws them. A Mission that knows no folder
+  says so, and starts nothing.
+- **The dock (終端機), on a Mission page.** The Mission's live terminals as real terminals: the lead first, then a read-only
+  pane for each workflow Task of the Mission (labelled `R-<n> · <node> · 沙盒 · 唯讀`, the round's output as the Task page
+  reads it), then its other running terminals. Grid shows them together, Single one at a time. The captain types into the
+  lead and answers it there. **在 Terminal 接手 (Take over in Terminal)** on a sandbox pane opens a shell in that Task's
+  worktree, under the Mission; the workflow and its sandbox go on as they are. **Open a terminal** (開終端機) opens the
+  Terminals page's launcher with this Mission chosen. The Terminals page groups every terminal by Mission: the lead (主
+  agent) first, then the sandbox panes, then the other terminals; one of no Mission is Unfiled there.
+- **交給 workflow (Hand to a workflow), on a PR's row.** Opens Start a task with that pull request named: the same workflow
+  start (staffing confirmation, round sandbox, gates, merge authorization), and the Task is filed under the Mission and that
+  pull request. Its round shows as a sandbox pane.
 - **Materials.** Links, pull requests, files, folders, artifacts, rooms and notes (any other text typed there); on the Mac
   "Choose in Finder…" adds files and folders, several at once. Clicking a row opens that material's review room, always the
   same one: a file is read again at each open, and a link other than a GitHub pull request, repository or folder first asks
@@ -37,7 +55,7 @@ it. Describe the pages from here, never from memory; read what a Mission holds w
   already there stay as they are.
 - **Followed until live.** A linked pull request stays Live on its Mission after Pull requests stops listing it, 14 days
   after it went live. Choosing Done while one is not live lists those first and asks again; the captain may finish anyway.
-- **Start a task (開任務), on a Mission page.** In Running, on the Mac, while the Mission is not done. The captain picks a
+- **Start a task (開任務), on a Mission page.** Under the PR plan, on the Mac, while the Mission is not done. The captain picks a
   workflow (the ones the Tasks page offers), its project and inputs, one line for what this Task does, and a brief
   prefilled from the Mission (title, goal, done items not ticked yet, materials). Start is the Tasks page's start: the
   same staffing confirmation, staffed start checks, round sandbox, gates and merge authorization. The Task is on the

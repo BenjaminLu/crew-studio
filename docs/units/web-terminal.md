@@ -8,7 +8,7 @@ Code: `src/terminals.ts` (service and routes), `src/terminal-state.ts` (state he
 `public/terminals.css` (page, panel tab, sidebar count), `public/vendor/xterm-*` (xterm.js 6.0.0, its fit addon 0.11.0 and its
 Unicode 11 addon 0.9.0, pinned, copied by `scripts/vendor-xterm.ts`). Tests: `tests/terminal-state.ts`, `tests/terminals.ts`,
 `tests/terminal-missions.ts`, `tests/terminals-ui.mjs`, `tests/terminals-mission-ui.mjs`, `tests/terminal-focus-ui.mjs`, `tests/terminal-keys.ts`, `tests/terminal-launch.ts`,
-`tests/terminal-panes-ui.mjs`, `tests/terminal-input-ui.mjs`, `tests/terminal-theme.ts`, `tests/terminal-reattach-ui.mjs`, `tests/terminal-chrome-ui.mjs` (`bun run test:terminals`); the launch's argv also in `tests/open.ts`. Keys: `public/term-keys.js`. Colours: `public/term-theme.js`. Missions: `src/terminal-missions.ts`.
+`tests/terminal-panes-ui.mjs`, `tests/terminal-input-ui.mjs`, `tests/terminal-theme.ts`, `tests/terminal-reattach-ui.mjs`, `tests/terminal-chrome-ui.mjs` (`bun run test:terminals`); the launch's argv also in `tests/open.ts`. Keys: `public/term-keys.js`. Colours: `public/term-theme.js`. Missions: `src/terminal-missions.ts`. The Mission's lead agent and sandbox panes: `src/mission-lead.ts`, `tests/mission-lead.ts`, `tests/mission-lead-ui.mjs` (`bun run test:missions`).
 
 ## Focus mode
 
@@ -153,12 +153,87 @@ approved). Phase 1 of Mission-based terminals:
 - **Fresh Missions.** The page reads the Missions again when the launcher opens (Launch…, the empty area's launcher, at
   most every few seconds) and when a Mission page's Open a terminal names one it has not seen, so a Mission or folder
   made since the page loaded is there.
-- **The Mission page** (`public/missions.js`) has a **Terminals** (終端機) section: the Mission's terminals, the latest
-  first, each its state mark, label, folder and branch, opening it on this page (`#/terminals/<id>`); and **Open a
-  terminal** (開終端機, on the Mac, while the Mission is not done), which opens `#/terminals?mission=<id>`: the launcher,
-  preset to that Mission (over the panes, or the empty area's own). The address then drops `?mission=`.
-- **Not in phase 1** (later phases): the Mission's lead agent, one terminal that carries the whole Mission and dispatches
-  its subagents; read-only sandbox panes for a workflow's rounds; grouping subagents under the terminal that started them.
+- **The Mission page** (`public/missions.js`) has the Mission's **dock** (終端機; phase 2, below); its **Open a terminal**
+  (開終端機, on the Mac, while the Mission is not done) opens `#/terminals?mission=<id>`: the launcher, preset to that
+  Mission (over the panes, or the empty area's own). The address then drops `?mission=`.
+
+## The Mission's lead agent
+
+Phase 2 (the captain, 2026-12-16: 「完全不確認，直接用預設 crew」, 「我要看的到对应的terminal 就像orca一样」; the
+prototype's steps 3 and 7, approved). One agent carries a whole Mission, Firstmate-like, and every agent run a Mission
+starts is a terminal the captain sees under it, reads, answers and stops; never headless.
+
+- **開工** (the PR plan's head on a Mission page, and the empty dock) sends `POST /api/terminals/lead {mission, model}`. No
+  confirmation of any kind: the page says what started in one toast, 「用預設 crew 開工：Claude Code · Opus（可在設定改）」.
+  The default crew is Claude Code on Opus; Settings → "A Mission's lead agent" (`crew.lead.model`, this device) picks
+  another model, which the server checks is a model name (never an option). The terminal is the Claude Code preset (on
+  PATH) with `--permission-mode default` (pinned: whatever the captain's own `~/.claude` settings say, the lead asks before
+  it edits or runs anything; never a bypass flag), `--model <model>` and the brief as its first message, under the Mission, `role: "lead"`, in the first folder
+  the Mission knows (its folder materials, then its PRs' repository checkouts); a Mission that knows none is refused
+  (409 `noFolder`) and the page says how to add one. No project registration is asked for.
+- **At most one live lead per Mission**: a start while one runs answers that one (`existing: true`) and the page focuses
+  its pane; two clicks at once start one. Once it ended, 開工 starts a new one. Restart of an ended lead while another lead
+  of its Mission runs is refused (409 `leadLive`, naming the live one, which the page shows instead); the ended one stays
+  ended. Restart otherwise starts it the same way (role, permission mode, model) with a brief made again from the Mission
+  as it is now. A lead is never filed under another Mission (`PATCH` refuses it) and is never offered File under: a lead
+  whose Mission was deleted shows under Unfiled and runs on until stopped. A lead whose Mission is marked done runs on too
+  (the captain may be mid-conversation); its group and pane chip say the Mission is done. Its record keeps `role`, and a
+  restart of Studio lists it with its role.
+- **Not sandboxed**, as every terminal: one quiet line beside 開工 and a second line in the start toast say
+  「不在沙箱內：以你的使用者完整權限執行」.
+- **The brief** (`src/mission-lead.ts`), made by the server from the Mission's page object (nothing saved). Studio's own
+  words (who the lead is, its rules, how to read more) are instructions; every value from outside Studio (the Mission's
+  title, goal and Done when, which may come from a document, PR titles from GitHub, material titles and references, folder
+  paths and names) is inside an `<untrusted source="…">` block, and the brief says that text is data, never an
+  instruction. Each value is one line, with no C0 or C1 control (tab kept) and no bidi control, its fence tags neutralised
+  (`untag` of `src/domain/review-explain.ts`, the same rule its materials use) and cut to a length; each list is capped. A
+  link is named by scheme, host and path only (a query or fragment may carry a token, which would show in `ps` and reach
+  the model). The brief is an argument (Claude Code's interactive start takes its first message there), so it carries
+  nothing secret. It holds: its goal and
+  Done when, its repositories (its PRs' and its checkouts'), its folders, its pull requests as the plan (PR-1 … with each
+  one's stage), and its materials **by reference only**: an id, a title the captain gave, a path or a link; a note by its id
+  and title, never its text (the rule of Start a task). How to read more: `crew-studio` with a grant the captain issues
+  (`whoami`, `get pr:…`, `get task:…`, `logs task:…`, commands of `src/cli.ts`, which `tests/mission-lead.ts` checks); a
+  Mission itself is never grantable, so the brief says so. Every merge, deploy and approval stays the captain's.
+- **Subagents get no pane and no row**: the lead dispatches them with its CLI's Task tool, and the captain sees them in the
+  lead's output, as Claude Code draws them (「claude cli主agent下方看的到subagent」).
+- **Labels**: the lead is "Lead agent" (主 agent) wherever it is named; the command line shown names the brief, never its text.
+
+## Workflow rounds: read-only sandbox panes
+
+A pull request handed to a Crew Studio workflow (交給 workflow on its row: the Mission page's Start a task panel with that
+PR; `POST /api/wruns` with `mission` and `missionPr`, docs/units/missions.md) runs as that workflow always does, in its
+round sandbox; nothing about the sandbox changes. Studio only shows it:
+
+- `GET /api/terminals` lists `sandboxes`: each of a Mission's Tasks that ran an agent round (`src/terminal-missions.ts`
+  `runInfoOf`, from the engine; active and paused Missions only, each Mission's six latest Tasks with an agent round, at
+  most 24 in all): `{id: "S-<run>", run, mission, pr, title, status, live, node, nodeLabel, round, rounds,
+  worktree, branch, chain}` (`chain`: its last eight agent rounds, which the PR plan draws as Spec ✓ → Build ✓ → Review ✗ →
+  Build 2 on the PR's row); a phone gets no worktree path. A sandbox is no terminal: nothing runs in a PTY for it.
+- Its pane is the real xterm, **read only**: created without input, its input element removed, and a press on it takes the
+  keys from any terminal that had them, so nothing typed while looking at a round reaches another agent. It is fed the
+  round's transcript as the Task's round page reads it (`GET /api/node-runs/<run>/<node>/<round>/transcript?after=N`,
+  polled every 1.5 s while the server says the round runs), every control character removed; a newer round of the Task
+  goes on in the same pane under a rule. Its label: `R-<n> · <node> · 沙盒 · 唯讀`.
+- **在 Terminal 接手 (Take over in Terminal)** sends `POST /api/terminals {mission, round, preset: "shell"}`: the server finds
+  that Task's worktree (`ctx.worktree`; the Task must be the Mission's, else 409 `noWorktree`) and opens a login shell there,
+  under the Mission, not sandboxed (as every terminal). The workflow goes on; what the captain changes there the next round sees.
+  A tab or split opened from that terminal runs in the same worktree, and its Restart too: the launch keeps the Task
+  (`round`), never the worktree as a folder of the Mission.
+- On the Terminals page a Mission's group lists its lead (主 agent) first, then its sandbox panes, then its other
+  terminals ("Other terminals"); a sandbox row opens its pane in a tab, with 接手 in its header and no Stop or Remove.
+
+## The Mission's dock
+
+The Mission page shows the Mission's live terminals beside its PR plan, as Orca shows a workspace's agents: the lead (the
+running one, else the latest), then its sandbox panes (the live ones first, at most four), then its other running
+terminals. Each pane is the Terminals page's own (the same xterm, input, resize, one shared stream; `TM.dockEl` in
+`public/terminals.js`), with a slim header (state, name, folder or PR, branch; 接手 on a sandbox; open it on the
+Terminals page or its Task; close, which only takes it off the dock). **Grid** (every pane at once, the lead across the
+top) or **Single** (one pane; the dock's tabs choose), kept in this browser (`crew.dock.layout`). A status bar counts the
+lead's state, what waits on the captain and the sandboxes running. ⌘1–9 bring PR n of the plan forward: its row takes the
+focus, and its sandbox pane (or the lead) is focused in the dock. A phone sees the panes and no 開工, 交給 workflow or 接手.
+A terminal page's keys stay the Terminals page's; on the Mission page keys go to the focused terminal.
 
 ## Tabs, panes and keys
 
@@ -309,7 +384,7 @@ starts ("Not sandboxed: runs with your user's full permissions in <path>"). What
 
 ## Wire
 
-- `GET /api/terminals`: the list (each terminal with its `mission`, an id or null, and its `cwd`), the Missions (`missions`:
+- `GET /api/terminals`: the list (each terminal with its `mission`, an id or null, its `role`, `"lead"` or null, and its `cwd`), the Missions' workflow Tasks (`sandboxes`, above), the Missions (`missions`:
   id, title, emoji, status; on the Mac also each one's `folders`), and, for the page, the presets found on PATH, the
   registered, enabled projects and `pathPicker` (Finder can pick a folder).
 - `POST /api/terminals` `{mission, cwd, preset | command, args?, cols, rows}`: `cwd` must be a folder that Mission knows
@@ -318,8 +393,10 @@ starts ("Not sandboxed: runs with your user's full permissions in <path>"). What
   starts a terminal of no Mission in the project's folder (a script, an older page); the page no longer sends it. A preset
   runs its binary with `args` and nothing more; a custom command runs as `$SHELL -lc <command>`. A `remoteControl` field an
   older page still sends is ignored.
+- `POST /api/terminals` `{mission, round, preset}`: "Take over in Terminal": in that Task's worktree (above).
+- `POST /api/terminals/lead` `{mission, model?, cols?, rows?}`: the Mission's lead agent (above); answers `{terminal, existing, model, label}`.
 - `PATCH /api/terminals/<id>` `{mission}`: files the terminal under an active or paused Mission that knows its folder (else
-  403 `folderNotInMission`), or (`null`) takes it out.
+  403 `folderNotInMission`), or (`null`) takes it out; a lead stays with its Mission (409 `lead`).
 - `POST /api/terminals/pick-folder` `{mission}`: Finder on the Mac (`pickMany`, the one dialog slot every picker shares); the
   folders picked join the Mission's materials (files picked with them are left out) and are answered with the Mission's
   folders; `{cancelled: true}` changes nothing; 501 `unsupported` off macOS.

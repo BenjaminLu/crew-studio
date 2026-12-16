@@ -274,3 +274,90 @@ a.ms-missed:hover{box-shadow:inset 0 0 0 1px var(--warn)}
 .ms-term .ms-row-t{flex:0 1 auto}
 .ms-term-f{font:11.5px var(--f-mono);color:var(--text-3);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 2 auto}
 .ms-term-b{display:inline-flex;align-items:center;gap:4px;font:11px var(--f-mono);color:var(--text-3);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* The cockpit (phase 2, docs/units/web-terminal.md "The Mission's lead agent"): the hero's repositories and lead, the PR plan
+   beside the dock of the Mission's terminals. The dock's panes are the Terminals page's (.wt-pane, .wt-ph, .wt-xterm:
+   public/terminals.css); this only lays them out. */
+.ms-ck-page{max-width:1400px}
+.ms-meta{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin-top:4px;font-size:12px;color:var(--text-2);min-width:0}
+.ms-meta-i{display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:100%}
+.ms-meta-i code{font:11.5px var(--f-mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+button.ms-meta-lead{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;border-radius:5px;padding:0 4px}
+button.ms-meta-lead:hover{background:var(--surface-3);color:var(--text)}
+button.ms-meta-lead:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.ms-wait-w{color:var(--human);font-weight:600}
+.ms-repos{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip.ms-repo{background:var(--surface);gap:5px}
+.chip.ms-repo code{font:600 12px var(--f-mono)}
+.chip.ms-repo.off{border-style:dashed;color:var(--text-3)}
+.chip.ms-repo-add{cursor:pointer;border-style:dashed;background:transparent;color:var(--text-2);gap:4px}
+.chip.ms-repo-add:hover{color:var(--text);background:var(--surface-2)}
+.ms-lead-btn{flex:none;white-space:nowrap}
+.ms-lead-err{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ms-ck{display:grid;grid-template-columns:minmax(360px,.8fr) minmax(0,1.2fr);gap:14px;align-items:start;min-width:0}
+.ms-ck.solo{grid-template-columns:minmax(0,1fr)}
+.ms-ck > .ms-sec{min-width:0}
+.ms-plan-n{font-size:12px;white-space:nowrap}
+.ms-prk{font:650 11px/1.5 var(--f-mono);border-radius:5px;padding:0 6px;background:var(--surface-3);color:var(--text-2);white-space:nowrap;flex:none}
+.ms-pr.cur{background:color-mix(in srgb,var(--surface-2) 85%,var(--surface))}
+.ms-pr.cur .ms-prk{background:var(--ink);color:var(--on-ink, var(--on-accent))}
+.ms-pr:focus{outline:none}
+.ms-pr:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+.ms-pr-acts{display:inline-flex;gap:6px;align-items:center;flex:none;margin-left:auto}
+.ms-who{all:unset;cursor:pointer;display:inline-flex;gap:5px;align-items:center;font-size:11.5px;color:var(--text-2);border-radius:5px;padding:0 6px;background:var(--surface-2);white-space:nowrap;line-height:20px}
+.ms-who.wf{background:none;border:1px dashed var(--border-strong);padding:0 5px}
+.ms-who:hover{color:var(--text);background:var(--surface-3)}
+.ms-who:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.ms-hand{white-space:nowrap}
+/* the dock: a head (its tabs, Grid or Single, Open a terminal), the panes (the lead across the top in a grid), a status bar */
+.ms-dock{display:flex;flex-direction:column;min-width:0;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--term-surface);gap:0}
+.ms-dock-h{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 8px 0 12px;background:var(--surface);border-bottom:1px solid var(--border);min-width:0}
+.ms-dock-h h2{font-size:14px;margin:0;white-space:nowrap}
+.ms-dock-tabs{display:flex;gap:2px;min-width:0;overflow-x:auto;scrollbar-width:none;align-self:stretch}
+.ms-dock-tabs::-webkit-scrollbar{display:none}
+.ms-dtab{display:flex;align-items:center;gap:7px;padding:0 10px;border:0;background:none;color:var(--text-2);font-size:12.5px;white-space:nowrap;position:relative;max-width:240px;cursor:pointer}
+.ms-dtab:hover{color:var(--text);background:var(--surface-2)}
+.ms-dtab[aria-selected="true"]{color:var(--text);font-weight:550}
+.ms-dtab[aria-selected="true"]::before{content:"";position:absolute;left:8px;right:8px;bottom:0;height:2px;border-radius:2px 2px 0 0;background:var(--brand)}
+.ms-dtab:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+.ms-dtab-n{font:500 10.5px var(--f-mono);color:var(--text-3)}
+.ms-dtab .ms-row-t{overflow:hidden;text-overflow:ellipsis}
+.ms-dtab:has(.wt-dot.waiting) .ms-row-t{color:var(--human)}
+.ms-dtab .ms-term-f{display:none}
+.ms-dock-seg button{min-height:24px;padding:2px 9px;font-size:12px}
+.ms-dock-panes{display:grid;height:clamp(360px,62vh,620px);min-height:0}
+.ms-dock-panes.grid{grid-template-columns:repeat(var(--cols),minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:1px;background:var(--border)}
+.ms-dock-panes.one{grid-template-columns:minmax(0,1fr)}
+.ms-dpane{min-height:0}
+.ms-dpane .wt-xterm{flex:1;height:auto;min-height:80px;border:0;border-radius:0;background:var(--term-surface)}
+.ms-dpane .wt-xterm .xterm{padding:6px 10px}
+.ms-dpane .wt-ph{gap:6px}
+.ms-dock-sbar{border-top:1px solid var(--border)}
+.ms-dock-empty{display:grid;place-items:center;text-align:center;padding:36px 20px;min-height:300px;color:var(--text-2);font-size:13px;background:var(--surface)}
+.ms-dock-empty b{display:block;color:var(--text);font-size:15px;margin-bottom:4px}
+.ms-dock-empty p{max-width:440px;margin:4px auto 14px}
+.ms-dock-ill{display:flex;gap:6px;justify-content:center;margin-bottom:14px;opacity:.7}
+.ms-dock-ill i{width:56px;height:38px;border-radius:6px;border:1.5px dashed var(--border-strong)}
+@container main (max-width: 980px){.ms-ck{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:760px){
+  .ms-ck{grid-template-columns:minmax(0,1fr)}
+  .ms-dock-panes{height:min(64vh,520px)}
+  .ms-dock-h{flex-wrap:wrap;padding:6px 8px;row-gap:4px}
+  .ms-dock-h .ms-dock-tabs{order:3;flex:1 1 100%;min-height:32px}
+  .ms-dock-ol{display:none}
+  .ms-pr-acts{flex:1 1 100%;margin-left:26px;flex-wrap:wrap}
+}
+.ms-plan .sec-head{flex-wrap:wrap;row-gap:6px}
+.ms-plan .sec-head h2{white-space:nowrap}
+.ms-plan-acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.ms-dpane .wt-pn{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ms-dpane.ro .wt-pb,.ms-dpane.ro .wt-pw{display:none}
+.ms-chain{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:3px 4px;align-items:center;margin-left:26px;font:11px var(--f-mono);color:var(--text-3);min-width:0}
+.ms-chain-c{border:1px solid var(--border);border-radius:4px;padding:0 5px;line-height:18px;color:var(--text-2);white-space:nowrap}
+.ms-chain-c.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 35%,var(--border))}
+.ms-chain-c.bad{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 35%,var(--border))}
+.ms-chain-c.run{color:var(--text);font-weight:600;border-color:var(--run)}
+/* a plan row's name keeps room: its actions wrap under it before the name is cut short */
+.ms-plan .ms-pr > .ms-row-main{flex:1 1 160px;min-width:140px}
+.ms-unsb{font-size:12px;color:var(--text-3)}
+.ms-lead-note{margin:-4px 0 6px;text-align:right}
+.toast .ms-unsb{color:inherit;opacity:1;font-size:11.5px}

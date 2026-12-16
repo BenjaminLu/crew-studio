@@ -128,7 +128,9 @@ export type RuntimeDeps = {
     /** send Firstmate a gate-repair turn; false when Firstmate is not running */ ask?: (text: string) => boolean; dryTimeoutMs?: number; smokePollMs?: number };
   /** Missions (src/missions.ts missionStart): a start that names one (`mission`) is refused unless the Mission takes work (active or
    *  paused); once the Task exists, onStarted links it there. A throw from onStarted leaves the Task running, unlinked. */
-  missions?: { usable(id: string): boolean; onStarted(runId: string, missionId: string): void };
+  missions?: { usable(id: string): boolean; onStarted(runId: string, missionId: string, pr?: string | null): void;
+    /** "Hand to a workflow" on a PR's row: the Mission's own spelling of that pull request, else null (not one of its PRs) */
+    prOf?(missionId: string, pr: string): string | null };
 };
 
 export function skillTextFor(fmRoot: string) {
@@ -615,6 +617,11 @@ export function createRuntime(d: RuntimeDeps) {
         // It is linked by this request once the Task exists; it never becomes a workflow param.
         const mission = b?.mission === undefined || b?.mission === null ? null : b.mission;
         if (mission !== null && (typeof mission !== "string" || !d.missions?.usable(mission))) return refuse({ error: "This Mission does not take new Tasks: it does not exist or is done / 這個任務目標不存在或已完成，不能再開任務", code: "mission_unavailable", mission }, 409, "invalid-input.params");
+        // "Hand to a workflow" on one of the Mission's pull requests: the Task is filed under that PR too (never a param, as mission)
+        const missionPrAsked = b?.missionPr === undefined || b?.missionPr === null ? null : b.missionPr;
+        if (missionPrAsked !== null && mission === null) return refuse({ error: "missionPr goes with mission: a pull request of that Mission / missionPr 要和 mission 一起送：那個任務目標的 PR", code: "mission_pr_unavailable" }, 400, "invalid-input.params");
+        const missionPr = missionPrAsked === null ? null : typeof missionPrAsked === "string" ? d.missions?.prOf?.(mission, missionPrAsked) ?? null : null;
+        if (missionPrAsked !== null && !missionPr) return refuse({ error: "This pull request is not one of the Mission's / 這個 PR 不屬於這個任務目標", code: "mission_pr_unavailable", missionPr: missionPrAsked }, 409, "invalid-input.params");
         const cls = classifyIntent(defs, text, engine.policies.get("sensitive_paths", { project: b?.params?.project ? String(b.params.project) : b?.project ? String(b.project) : null }).value ?? [], engine.policies.get("intake.one_way_words").value ?? []);
         const wf = b?.workflow || cls.workflow; if (!wf) return refuse({ error: "Choose a workflow below; your request is still saved. / 請從下方選擇流程；你輸入的需求已保留。", code: "workflow_required", classifier: cls }, 409, "invalid-input.params");
         {const held=defs.held(wf);if(held)return refuse({error:`This workflow is ${held.en}. It stays in the catalog for editing. / 此流程${held.zh}，仍可在流程目錄中編輯。`,code:"workflow_held",held},409,"invalid-input.config");}
@@ -651,8 +658,8 @@ export function createRuntime(d: RuntimeDeps) {
         const started=staffedStartRun(chosenDef,()=>ownClaude.start({ workflow: wf, version: b?.version ? Number(b.version) : undefined, title: b?.title, text: ownWorkflow(chosenDef) ? ownBrief(chosenDef, text, params) : text, params, by, classifier: cls },b?.claudeVerification),autoVerified);
         if(!started.ok)return json(started.body,started.status);
         if(mission===null)return json(runView(started.run.id, who));
-        let missionLinked=true;try{d.missions!.onStarted(started.run.id,mission);}catch{missionLinked=false;}
-        return json({...runView(started.run.id, who),mission,missionLinked});
+        let missionLinked=true;try{d.missions!.onStarted(started.run.id,mission,missionPr);}catch{missionLinked=false;}
+        return json({...runView(started.run.id, who),mission,missionLinked,...(missionPr?{missionPr}:{})});
       }
       const recovery=/^\/api\/wruns\/(R-\d+)\/continuation\/(offer|confirm)$/.exec(p);
       const claudeVerification=/^\/api\/wruns\/(R-\d+)\/claude-verification\/(offer|confirm)$/.exec(p);

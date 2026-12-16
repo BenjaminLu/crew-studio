@@ -8,8 +8,9 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 //   folder; ?mission= presets it to the Mission the captain came from; a launch runs in that folder under that Mission, and
 //   its pane's header shows the Mission chip, then folder · branch; a folder the Mission does not know is refused;
 //   search: mission:, folder: and repo: (project: is no filter any more);
-//   the Mission page: a Terminals section (state mark, label, folder; a row opens it on the Terminals page) and Open a
-//   terminal, which opens the launcher preset to that Mission; a done Mission offers none.
+//   the Mission page: a Terminals dock (its running terminals, each a state mark, label and folder; a pane's open button
+//   opens it on the Terminals page) and Open a terminal, which opens the launcher preset to that Mission; a done Mission
+//   offers none.
 // Stub server, temporary data, plain commands and login shells only.
 //   TERMINALS_MISSION_SHOTS=<dir>  also write screenshots there
 import { execFileSync, spawn } from "node:child_process";
@@ -168,13 +169,20 @@ try {
   // ---------- the Mission page ----------
   await p.evaluate(() => { location.hash = "#/mission/M-01"; });
   ok(await seen(p.locator('[data-sec="terminals"] [data-mission-term]'), 15000), "the Mission page has a Terminals section");
-  const sec = await p.evaluate(() => [...document.querySelectorAll('[data-sec="terminals"] [data-mission-term]')].map((r) => ({ id: r.dataset.missionTerm, mark: !!r.querySelector(".wt-dot"), label: r.querySelector(".ms-row-t")?.textContent, folder: r.querySelector(".ms-term-f")?.textContent, href: r.getAttribute("href") })));
-  ok(sec.length === 4 && sec.every((r) => r.mark && r.label && r.folder && r.href === `#/terminals/${r.id}`) && sec.some((r) => r.id === gone) && !sec.some((r) => r.id === s1 || r.id === older),
-    "its terminals only (ended ones too): each a state mark, its label and folder", JSON.stringify(sec));
+  // phase 2: the section is the dock of the Mission's live terminals (each a tab with its state mark, label and folder, and
+  // its pane); an ended terminal stays on the Terminals page (tests/mission-lead-ui.mjs covers the dock itself)
+  const sec = await p.evaluate(() => [...document.querySelectorAll('[data-sec="terminals"] [data-mission-term]')].map((r) => ({ id: r.dataset.missionTerm, mark: !!r.querySelector(".wt-dot"), label: r.querySelector(".ms-row-t")?.textContent, folder: r.querySelector(".ms-term-f")?.textContent })));
+  const liveOnM1 = (await list()).terminals.filter((t) => t.mission === "M-01" && t.running).map((t) => t.id);
+  ok(sec.length === liveOnM1.length && sec.every((r) => r.mark && r.label && r.folder && liveOnM1.includes(r.id)) && !sec.some((r) => r.id === gone || r.id === s1 || r.id === older),
+    "its running terminals only: each a state mark, its label and folder", JSON.stringify({ sec, liveOnM1 }));
+  // the rule changed with the dock (docs/units/missions.md, UI): an ended terminal leaves the Mission page (a lead excepted:
+  // the latest stays) and stays on the Terminals page, in its Mission's group or the Ended fold
+  ok(sec.length === 3 && !sec.some((r) => r.id === gone) && (await list()).terminals.some((t) => t.id === gone && !t.running && t.mission === "M-01"),
+    "an ended terminal of the Mission (exit 3) is not on the Mission page any more: it stays listed for the Terminals page", JSON.stringify(sec.map((r) => r.id)));
   ok(sec[0].id === started?.id, "the latest first", JSON.stringify(sec.map((r) => r.id)));
   await shot(p, "mission-page-1440.png");
-  await p.locator(`[data-mission-term="${a1}"]`).click();
-  ok(await until(async () => p.url().includes(`#/terminals/${a1}`) && (await p.locator(`.wt-pane.focus[data-term-pane="${a1}"]`).count()) === 1, 10000), "a row opens the Terminals page focused on it", p.url());
+  await p.locator(`[data-dock-open="${a1}"]`).click();
+  ok(await until(async () => p.url().includes(`#/terminals/${a1}`) && (await p.locator(`.wt-pane.focus[data-term-pane="${a1}"]`).count()) === 1, 10000), "a pane's open button opens the Terminals page focused on it", p.url());
   await p.evaluate(() => { location.hash = "#/mission/M-02"; }); await seen(p.locator('[data-sec="terminals"] [data-mission-term-open]'), 15000);
   await p.locator("[data-mission-term-open]").click();
   ok(await until(async () => (await p.locator("[data-term-launchpop] #termMission").count()) === 1 && (await L()).mission === "M-02", 10000), "Open a terminal opens the launcher preset to this Mission", JSON.stringify(await L()));
