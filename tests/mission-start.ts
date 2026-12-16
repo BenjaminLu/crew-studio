@@ -8,6 +8,8 @@ import { checkedTempDir } from "./lib/git-hygiene.mjs"; // temp folders only thr
 //   - without `mission` nothing changes; a link that fails (the Mission deleted meanwhile) keeps the Task: missionLinked false
 //   - staffing: an own workflow with agent nodes asks staffing_confirmation_required first, exactly the plan it asks
 //     without `mission`; only the confirmed start allocates the Task and links it (tests/crew-own-run.ts's fixture)
+//   - the round sandbox: the Mission's agent round on a CLI provider is handed the very round sandbox the same start without
+//     a Mission is (the engine's roundSandbox, src/runtime/engine.ts; the stub provider alone is sandboxFree)
 //      bun tests/mission-start.ts
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -25,8 +27,15 @@ const dir = checkedTempDir("mission-start-");
 const store = new MissionStore(dir), hooks = missionStart(store);
 // the Mission is deleted between the check and the link when this is set (a second tab's Delete)
 let deleteBeforeLink = false;
-const rt: any = createRuntime({ dataDir: dir, agents: new Agents(dir, () => ""), provider: () => { throw new Error("no provider"); }, defaultProvider: () => ({ provider: "stub", model: null }), log: new StudioLog(join(dir, "events")), send() {}, fmRoot: join(dir, "fm"), readiness: false,
+// every agent round's request to the agent runner is recorded and ends there: what matters is what the engine asks for
+const agents: any = new Agents(dir, () => ""), rounds: any[] = [];
+agents.run = async (o: any) => { rounds.push({ ref: o.ref, title: o.title, provider: o.provider?.id, sandboxFree: !!o.provider?.sandboxFree, sandbox: o.sandbox }); throw new Error("recorded, not run"); };
+// a CLI provider as Studio's providers are (not the stub, which is sandboxFree): it never runs here
+const cli = (id?: string, model?: string) => ({ id: id || "claude", model: model || "sonnet-5.5", sandboxNeeds: () => ({ reads: [], tmpEnv: [], hosts: [], home: () => ({}), login: () => ({ ok: true, env: {} }) }), start: () => { throw new Error("not run"); } });
+const rt: any = createRuntime({ dataDir: dir, agents, provider: cli, defaultProvider: () => ({ provider: "stub", model: null }), log: new StudioLog(join(dir, "events")), send() {}, fmRoot: join(dir, "fm"), readiness: false,
   missions: { usable: hooks.usable, onStarted: (run: string, m: string) => { if (deleteBeforeLink) store.remove(m); hooks.onStarted(run, m); } } } as any);
+// the deliver mode (src/domain/deliver.ts) needs Studio's stores; a stand-in with the engine's default round folder will do here
+rt.engine.modes.deliver ??= { tools: () => [], system: () => "test", prompt: () => "test", after: () => "ok" };
 const post = async (body: any, who = "desktop") => { const r = await rt.handle(new Request("http://x/api/wruns", { method: "POST", body: JSON.stringify(body) }), new URL("http://x/api/wruns"), { kind: who }, true); return { status: r.status, j: await r.json() }; };
 const ids = () => rt.engine.list().map((r: any) => r.id);
 const num = (id: string) => Number(id.replace(/\D/g, ""));
@@ -96,5 +105,19 @@ try {
   ok(!!rec && ["make", "check"].every((id) => { const r = ask.j.staffing.plan.find((x: any) => x.node === id), n2 = rec.nodes[id]; return n2.provider === r.provider && n2.model === r.model && n2.effort === r.effort; }), "the Task records exactly the crew confirmed, as any start does", JSON.stringify(rec?.nodes));
   ok(rt.engine.get(started.j.id)?.params?._ownStaffing === ask.j.staffing.hash, "and carries the confirmed staffing pin");
   try { rt.engine.cancel(started.j.id, "test", "done"); } catch {}
+
+  // ---- the round sandbox: a Task started on a Mission asks for exactly the round sandbox the same start without one does ----
+  const startOwn = async (mission?: string) => { const q = await post({ workflow: own.id, text: "next week's issue", ...(mission ? { mission } : {}) });
+    return post({ workflow: own.id, text: "next week's issue", ...(mission ? { mission } : {}), staffingConfirm: q.j.staffing.hash, claudeVerification: q.j.staffing.claudeVerification }); };
+  const withM = await startOwn(staffedMission.id), without = await startOwn();
+  ok(withM.status === 200 && without.status === 200 && withM.j.missionLinked === true && !("missionLinked" in without.j), "the same own workflow started with and without a Mission", `${withM.status} ${without.status}`);
+  await until(() => [withM.j.id, without.j.id].every((id) => rounds.some((r) => r.ref === id)));
+  const roundOf = (id: string) => rounds.find((r) => r.ref === id && / Write it/.test(r.title));
+  const a1 = roundOf(withM.j.id), a2 = roundOf(without.j.id);
+  // the round's own scratch folder is named after its Task: the same shape once the Task id is taken out
+  const shape = (r: any, id: string) => JSON.parse(JSON.stringify({ provider: r?.provider, sandboxFree: r?.sandboxFree, sandbox: r?.sandbox }).split(id).join("<task>"));
+  ok(!!a1?.sandbox && Array.isArray(a1.sandbox.writes) && a1.sandboxFree === false, "the Mission's agent round is handed a round sandbox, on a CLI provider (not the sandbox-free stub)", JSON.stringify(a1).slice(0, 300));
+  ok(JSON.stringify(shape(a1, withM.j.id)) === JSON.stringify(shape(a2, without.j.id)), "and it is the very sandbox the same start without a Mission is handed", `${JSON.stringify(shape(a1, withM.j.id))} vs ${JSON.stringify(shape(a2, without.j.id))}`);
+  for (const id of [withM.j.id, without.j.id]) try { rt.engine.cancel(id, "test", "done"); } catch {}
 } catch (e: any) { ok(false, "mission-start threw", e?.stack ?? String(e)); }
 end();
