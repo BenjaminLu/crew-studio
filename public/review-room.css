@@ -93,7 +93,8 @@ body[data-focus="room"] .main { overflow: hidden !important; padding: 0 !importa
 .rr-repo { margin-top: 8px; }
 .rr-repo h4 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-2); overflow-wrap: anywhere; }
 
-/* the room's Mission (public/review-mission.js): the link back, "Got it", and one burst when it is marked */
+/* the room's Mission (public/review-mission.js): the link back, "Got it", and one burst when it is marked (teal, ink and slate:
+   palette A keeps amber for what waits on the captain) */
 .rr-mslot { display: contents; }
 .rr-mission { display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .rr-crumb .rr-mission { color: var(--accent-text); font-weight: 600; }
@@ -102,9 +103,9 @@ body[data-focus="room"] .main { overflow: hidden !important; padding: 0 !importa
 .rr-room.rx-room .rr-mslot > p { flex: none; margin: 0; }
 .rr-firework { position: fixed; z-index: 60; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; pointer-events: none; opacity: 0; animation: rr-burst .8s cubic-bezier(.15,.7,.3,1) 1; }
 @keyframes rr-burst {
-  from { opacity: 1; box-shadow: 0 0 var(--ok), 0 0 var(--accent), 0 0 var(--human), 0 0 var(--warn), 0 0 var(--ok), 0 0 var(--accent), 0 0 var(--human), 0 0 var(--warn); }
+  from { opacity: 1; box-shadow: 0 0 var(--ok), 0 0 var(--accent), 0 0 var(--run), 0 0 var(--ok), 0 0 var(--ok), 0 0 var(--accent), 0 0 var(--run), 0 0 var(--ok); }
   60% { opacity: 1; }
-  to { opacity: 0; box-shadow: 0 -46px var(--ok), 33px -33px var(--accent), 46px 0 var(--human), 33px 33px var(--warn), 0 46px var(--ok), -33px 33px var(--accent), -46px 0 var(--human), -33px -33px var(--warn); }
+  to { opacity: 0; box-shadow: 0 -46px var(--ok), 33px -33px var(--accent), 46px 0 var(--run), 33px 33px var(--ok), 0 46px var(--ok), -33px 33px var(--accent), -46px 0 var(--run), -33px -33px var(--ok); }
 }
 
 /* ---------- a phone (390×844): the header in one line ---------- */
