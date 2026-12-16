@@ -269,8 +269,19 @@ export function htmlVisible(raw: string): string {
 /** text Studio puts between its own tags, neutralised: the "<" that would open one of Studio's fence tags becomes "‹", in one
  *  linear pass (no tag is removed, so nothing can join into a new one, and no text, however long or nested, costs more than a
  *  read). "trust": only the two tags that say who is trusted (a material's own <question> in code stays). */
-export const untag = (t: unknown, only: "trust" | "all" = "all") =>
-  String(t ?? "").replace(only === "trust" ? /<(\/?)(captain-instructions|untrusted)/gi : /<(\/?)(captain-instructions|untrusted|selection|previous|question)/gi, "‹$1$2");
+export const untag = (t: unknown, only: "trust" | "all" = "all") => String(t ?? "").replace(only === "trust" ? TAG_TRUST : TAG_ALL, "‹$1$2");
+// A tag a model may read as one of the fence tags, though it is not byte for byte: its "<" full-width (＜, ﹤) or an entity
+// (&lt;, &#60;, &#x3c;), an invisible format character (\p{Cf}: zero-width spaces and joiners, the word joiner, the BOM, the
+// soft hyphen) before or after its "/" or between its letters, its "/" or its letters full-width, any case. Only the opening
+// mark changes ("‹"), in place: the text around it (an author's diff, code) is never rewritten. Each piece is a fixed
+// character class with an optional run of format characters after it, so the match stays linear.
+const fullWidth = (c: string) => String.fromCharCode(c.charCodeAt(0) + 0xfee0);
+const looseName = (name: string) => [...name].map((ch) => {
+  const set = /[a-z]/i.test(ch) ? [ch.toLowerCase(), ch.toUpperCase(), fullWidth(ch.toLowerCase()), fullWidth(ch.toUpperCase())] : ch === "-" ? ["-", "－", "‐", "‑"] : [ch];
+  return `[${[...new Set(set)].map((x) => x.replace(/[-\\\]^]/g, "\\$&")).join("")}]`;
+}).join("\\p{Cf}*");
+const fenceTags = (names: string[]) => new RegExp(`(?:<|＜|﹤|&(?:lt|#0*60|#x0*3c);?)\\p{Cf}*([\\/／]?)\\p{Cf}*(${names.map(looseName).join("|")})`, "giu");
+const TAG_TRUST = fenceTags(["captain-instructions", "untrusted"]), TAG_ALL = fenceTags(["captain-instructions", "untrusted", "selection", "previous", "question"]);
 /** the page "Open in new tab" shows: Studio's own address framing the version's /rrx/ page as the room does (sandbox allow-scripts,
  *  the output CSP, unchanged). It runs nothing itself, and its frame-src keeps a page that navigates its frame inside Studio. */
 export const TAB_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-src 'self'; child-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";

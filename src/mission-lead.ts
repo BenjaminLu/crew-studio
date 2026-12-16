@@ -40,11 +40,15 @@ export function missionRepos(page: Pick<MissionPage, "mission" | "materials">, f
 const noteTitle = (x: { title: string; ref: string }) => { const t = line(x.title, 120); return t && !line(x.ref, 4000).startsWith(t.replace(/…$/, "")) ? t : null; };
 
 /** Text from outside Studio (a title or goal the captain or a document wrote, a PR title from GitHub, a material's title,
- *  reference or a folder's name), made safe to put in an <untrusted> block: one line, no control character (C0 and C1, tab
- *  kept) and no bidi control (it could show the text in another order), a fence tag in it neutralised (untag: the tag that
- *  would close the block, or open one of Studio's own, loses its "<"), cut to `max`. */
+ *  reference or a folder's name), made safe to put in an <untrusted> block: NFKC, one line, no control character (C0 and C1,
+ *  tab kept) and no format or bidi character (\p{Cf}: invisible, or it could show the text in another order), a fence tag or
+ *  a lookalike of one neutralised (untag: the tag that would close the block, or open one of Studio's own, loses its "<"),
+ *  cut to `max`. */
 export function outside(t: unknown, max = 200): string {
-  const s = untag(String(t ?? "").replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, " ").replace(/\s+/g, " ").trim());
+  // NFKC first (a full-width ＜ or ／ is "<" or "/" then), every invisible format character dropped (\p{Cf}: zero-width
+  // spaces and joiners, the word joiner, the BOM, the soft hyphen, the bidi controls), then untag, which also catches an
+  // entity-written "<" (&lt;, &#60;, &#x3c;): no lookalike of a fence tag is left to read as one
+  const s = untag(String(t ?? "").normalize("NFKC").replace(/\p{Cf}+/gu, "").replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, " ").replace(/\s+/g, " ").trim());
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 /** A link as the brief names it: scheme, host and path only. A query or fragment may carry a token (it would show in `ps`
