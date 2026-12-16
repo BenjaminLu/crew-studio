@@ -19,6 +19,9 @@ writeFileSync(join(home,'.codex/auth.json'),JSON.stringify({auth_mode:'chatgpt',
 const app=spawn('bun',['src/server.ts'],{cwd:root,stdio:['ignore','pipe','pipe'],env:{...env,HOME:home,CODEX_HOME:join(home,'.codex'),CREW_DATA:data,CREW_RUNTIME_DIR:join(dir,'runtime'),CREW_PORT:String(port),CREW_SESSION_TOKEN:token,CREW_GH:'0',CREW_GH_NO_CLI:'1',CREW_CHAT_PROVIDER:'stub',CREW_RETRO_AUTO:'0',CREW_INSTALL_RUNNER:'mock',CREW_NO_REAL_INSTALL:'1',CREW_CLAUDE_BIN:'/nonexistent/claude',CREW_CODEX_BIN:fixture,CREW_HOST_CODEX_BIN:fixture,CREW_HOST_CLAUDE_BIN:'/nonexistent/claude',ACCOUNT_FIXTURE_DRAFT:join(here,'fixture/first-workflow-draft.json')}});
 let appLog='';app.stdout.on('data',b=>appLog+=b);app.stderr.on('data',b=>appLog+=b);let browser,pass=0,fail=0;
 const ok=(value,name,detail='')=>{if(value){pass++;console.log('  ok    '+name);}else{fail++;console.log('  FAIL  '+name+' '+detail);}};
+// the captain opens "Design a custom workflow" with a click, never by setting .open: the page is redrawn once when the first
+// Claude and Cursor status reads land, and a details opened by hand on the old page (or before its toggle is saved) is lost
+const openCustom=async p=>{const d=p.locator('[data-custom-workflow]');if(!(await d.evaluate(e=>e.open)))await d.locator(':scope > summary').click();await p.locator('[data-first-workflow-goal]').waitFor({state:'visible',timeout:8000});};
 try{
  await waitUp(base,app);browser=withSession(await chromium.launch(),base,token);
  // the captain starts the Firstmate primary (an explicit captain action; the fixture is offline)
@@ -26,6 +29,13 @@ try{
  // B3 bundled workflows take per-node provider, model, effort and skills too (agent and loop nodes); a new version applies to new Tasks
  {const ctx=await browser.newContext({viewport:{width:1280,height:900}});const p=await ctx.newPage();await p.goto(base+'/#/workflows/documents/advanced');await p.waitForSelector('[data-editor]',{timeout:8000});const n=p.locator('svg [data-node="draft"]').first();await n.focus();await p.keyboard.press('Enter');await p.locator('[data-node-skills]').first().waitFor({timeout:5000});const cfg=p.locator('[data-node-model-config="draft"]');ok(await cfg.count()===1&&await cfg.locator('[data-node-config-note="saved"]').count()===1&&await cfg.locator('[data-node-config-effort]').count()===1,'B3 bundled workflow editor shows the node\'s provider, model and effort (applies to new Tasks, no Run-staffing note)');
   await revealEditorControl(p, '[data-view-toggle="detail"]'); await p.click('[data-view-toggle="detail"]');await p.waitForSelector('svg.rt-graph[data-view="detail"] [data-node="refine"]',{timeout:8000});await p.locator('svg [data-node="refine"]').first().focus();await p.keyboard.press('Enter');await p.locator('[data-node-model-config="refine"]').waitFor({timeout:5000});ok(await p.locator('[data-node-model-config="refine"] [data-node-config-model]').count()===1&&await p.locator('[data-node-skills]').count()>=1,'B3 a loop node takes its own model, effort and skills too');await ctx.close();}
+ // a redraw between the captain's click on "Design a custom workflow" and its toggle event (where the first Claude or Cursor
+ // status read can land) keeps it open: the open state is saved on the click, not on the toggle the old page receives.
+ // Here, before any draft exists: an unsaved model draft opens it by itself
+ {const ctx=await browser.newContext({viewport:{width:1280,height:900}});const p=await ctx.newPage();await p.goto(base+'/#/first-workflow');await p.waitForSelector('[data-first-workflow]');
+  const kept=await p.evaluate(()=>new Promise(r=>{const d=document.querySelector('[data-custom-workflow]');if(d.open)return r('already open');d.querySelector(':scope > summary').click();render();
+   setTimeout(()=>{const n=document.querySelector('[data-custom-workflow]');r(n!==d&&n.open?'kept':JSON.stringify({open:n.open,redrawn:n!==d}));},300);}));
+  ok(kept==='kept','a page redraw right after the captain opens the custom workflow keeps it open',kept);await ctx.close();}
  const flow=async(width,theme,lang,tag)=>{
   const ctx=await browser.newContext({viewport:{width,height:900},colorScheme:theme});await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/,r=>r.abort());const p=await ctx.newPage();
   const posts=[];p.on('request',r=>{if(r.method()==='POST')posts.push(new URL(r.url()).pathname);});const runPosts=()=>posts.filter(x=>x==='/api/wruns').length;
@@ -40,7 +50,7 @@ try{
   // B2 the first-use journey's "Build my first workflow" closes the journey (without skipping onboarding)
   const entry=p.locator('[data-ob-own-workflow]');let viaJourney=false;try{await entry.waitFor({timeout:8000});viaJourney=true;}catch{}
   if(viaJourney)await entry.click();else await p.goto(base+'/#/first-workflow');
-  await p.waitForSelector('[data-first-workflow]',{timeout:8000});await p.locator('[data-custom-workflow]').evaluate(e=>e.open=true);await p.waitForTimeout(400);
+  await p.waitForSelector('[data-first-workflow]',{timeout:8000});await openCustom(p);
   if(tag==='desktop'){ok(viaJourney,'B2 the first-use journey offers Build my first workflow');
    const covered=await p.evaluate(()=>{const ids=['[data-first-workflow-goal]','[data-first-workflow-preview-button]'];return ids.filter(sel=>{const e=document.querySelector(sel);e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();const top=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !(top===e||e.contains(top));});});
    ok(!covered.length,'B2 nothing covers the goal input or the starter button after the journey link',JSON.stringify(covered));
@@ -120,7 +130,7 @@ try{
  await flow(390,'dark','zh-TW','phone-zh');
  // the node choices list arrives late (the first load fails, the retry is slow): typing, a pause, then ONE click on Save must save what was typed
  {const ctx=await browser.newContext({viewport:{width:1280,height:900}});let mode='abort';await ctx.route(/\/api\/wf\/drafts$/,async r=>{if(mode==='abort')return r.abort();if(mode==='slow')await new Promise(x=>setTimeout(x,1200));return r.continue();});const p=await ctx.newPage();
-  await p.goto(base+'/#/first-workflow');await p.waitForSelector('[data-first-workflow]');await p.locator('[data-custom-workflow]').evaluate(e=>e.open=true);await p.waitForTimeout(1000);mode='normal';
+  await p.goto(base+'/#/first-workflow');await p.waitForSelector('[data-first-workflow]');await openCustom(p);await p.waitForTimeout(1000);mode='normal';
   await p.locator('[data-first-workflow-goal]').fill('Late options check');await p.locator('[data-first-workflow-chat]').click();await p.locator('#chatSend').click();await p.evaluate(()=>window.openChat?.(false));
   await p.waitForFunction(()=>document.querySelector('[data-first-workflow-source="model"]')&&!document.querySelector('[data-first-workflow-open-saved]'),null,{timeout:15000});
   const before=await p.evaluate(async()=>{const j=await (await fetch('/api/wf/drafts')).json();return j.drafts.find(d=>!d.saved).revision;});
