@@ -492,10 +492,10 @@ function sessionBody(ft) {
       h("a", { class: "wt-slink", href: `#/terminals/${encodeURIComponent(t.id)}`, "data-term-row": t.id, "aria-current": ft?.id === t.id ? "true" : null,
         title: `${t.label} · ${stateText(t)}${tabNo.has(t.id) ? "" : T(" · in no tab", " · 沒在分頁裡")}${b ? `\n${b}` : ""}\n${t.command}` },
         markEl(t), glyph(t), h("span", { class: "wt-st" }, t.label), right(t)),
-      b || withProject || t.restored ? h("div", { class: "wt-smeta", "data-sl-branch": b ?? "" }, withProject ? h("span", { class: "wt-sproj-n" }, t.project?.name || "") : null,
-        b ? [icon("branch", "ic xs"), h("span", { class: "wt-sb", title: b }, b)] : null,
+      b || t.restored ? h("div", { class: "wt-smeta", "data-sl-branch": b ?? "" }, b ? [icon("branch", "ic xs"), h("span", { class: "wt-sb", title: b }, b)] : null,
         t.restored ? h("span", { class: "wt-srest", "data-term-row-restored": t.id }, T(t.stopped ? "stopped by Studio's restart" : "before the restart", t.stopped ? "Studio 重啟時停掉" : "重啟前")) : null) : null,
-      pr ? h("div", { class: "wt-smeta wt-spr" }, prChip(pr)) : null); };
+      // the line under the branch: the project (in the Ended group, which mixes projects) and the pull request's chip
+      withProject || pr ? h("div", { class: "wt-smeta wt-spr" }, withProject ? h("span", { class: "wt-sproj-n" }, t.project?.name || "") : null, pr ? prChip(pr) : null) : null); };
   const asks = list.filter(asking);
   const needs = asks.length ? h("div", { class: "wt-needs", "data-sl-needs": String(asks.length) },
     h("div", { class: "wt-sgrp" }, h("i", { class: "wt-dot waiting", "aria-hidden": "true" }), T(`Waiting on you · ${asks.length}`, `等你處理 · ${asks.length}`)),
