@@ -41,7 +41,7 @@ rail and the list.
   metadata, its branch (`git.end`, else `git.start`; a detached head's short id; none outside git) and, when the Pull
   requests page follows a pull request whose head is that branch in that project (`GET /api/prs`: its open rows and merged
   ones, Studio's last read of GitHub; the page asks GitHub nothing), a chip with its number and that page's word for what
-  it waits for, linking to its row there. The focused row carries the vermilion bar; a row in no tab, or ended, has its
+  it waits for, linking to its row there. The focused row carries the ink bar; a row in no tab, or ended, has its
   label in `--text-3` (never an opacity: it stays 4.5:1). Above the projects, **Waiting on you** lists the terminals that
   ask (a question or a permission menu: the tabs' ring), each with its question. A row opens its terminal as Go to does
   (its tab, or a new one) and gives it the keys; a modified click is the browser's. The head has Launch (+) and a Go to
@@ -51,11 +51,11 @@ rail and the list.
   first: working a filled dot, a program that asks (its question or permission menu) a dot in a ring with the tab's name
   tinted, a shell or agent idle at its own prompt a plain grey dot, exited a hollow ring, done a check mark, so it reads
   without the colour; the words are its label and title, each pane's name, state and question in the tab's title; more tabs
-  than fit fade out with a +N count; the selected tab carries the vermilion line), a new tab (+) and the **⋯** menu.
+  than fit fade out with a +N count; the selected tab carries the ink line), a new tab (+) and the **⋯** menu.
 - **A pane's header** (30 px): its mark, agent, label, project (and folder when it differs), branch, state (the question,
   while it asks), "Zoomed" while zoomed, and the pane's actions: split right, split down, zoom (with two panes or more), ⋯
   (the menu, for this pane) and close pane (its terminal keeps running). Never Stop or Remove: those stay the menu's last
-  items, so no single click ends an agent. The focused pane's header carries the vermilion focus line; the other panes'
+  items, so no single click ends an agent. The focused pane's header carries the ink focus line; the other panes'
   headers are dimmed (in colour, not opacity), and their terminals never are, so every ANSI colour keeps 4.5:1. A narrow pane drops the branch, then the folder and the split and zoom buttons.
 - **The status bar** (28 px): how many terminals are working, waiting on you, idle and ended (the bar's one live region,
   `aria-live` polite, changed in place), the reminder that keys go to

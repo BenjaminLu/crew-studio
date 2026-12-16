@@ -36,7 +36,7 @@ What: the sidebar is the approved Mission-centred design (docs/superpowers/specs
 - **Highlighting**: Firstmate, Board, Tasks, a Task, Library and an artifact light Missions; Workflows, a workflow, Crew (`#/team`, `#/crew`), Activity, Skills (`#/skills`, `#/library/skills`), Projects, a project, Doctor and Roadmap light Settings; Unfiled lights Unfiled; Peers lights nothing.
 - **Phone top bar**: the same list without the dividers (the Missions section stays folded away on a phone, as before). The Projects item it had is gone; Settings is its last item.
 - **Collapsed sidebar**: every item a 40 px icon, the Mission rows as marks, + New Mission as a + with its tip, and both dividers as short lines.
-- **Look** (2026-12-16, the warm palette, docs/design/palette.md): the current item is a `--surface-3` fill with a 3 px vermilion bar (`--brand`) at its left edge, in the full sidebar and the rail, and a 2 px bar under it in the phone's top bar; the brand mark is ink with a vermilion dot. Vermilion appears nowhere else in the sidebar: the counts that wait on the captain are amber (`--human`).
+- **Look** (2026-12-16, palette A, ink and amber, docs/design/palette.md): the current item is a `--surface-3` fill with a 3 px ink bar (`--brand`, which is ink) at its left edge, in the full sidebar and the rail, and a 2 px bar under it in the phone's top bar; the brand mark is ink with a paper dot. The one hue in the sidebar is amber: the counts that wait on the captain (`--human`).
 - Labs and the roadmap keep their behaviour (the labs group follows Settings).
 
 Done when (each line is proved by `tests/backbone-ui.mjs`):

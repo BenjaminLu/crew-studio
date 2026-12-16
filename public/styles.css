@@ -1,22 +1,23 @@
 /* Layout: app shell — sidebar nav | scrolling main | resizable firstmate panel. Phone: top nav, chat as full-height sheet.
    Type scale 12/13/14/15/17/22. Spacing 4/8/12/16/24/32. Radius 6 controls, 10 surfaces, 14 dialogs. */
-/* Palette (docs/design/palette.md): warm paper and ink, warm black in dark. Ink, not colour, marks what is primary or
-   selected (--accent is ink); the vermilion --brand is only the focus line, the current-page marker and the brand dot;
-   colour otherwise means a state: --run working, --warn/--human waiting on you, --bad failed, --ok/--live done or live. */
+/* Palette A, ink and amber (docs/design/palette.md): warm paper and ink, warm black in dark. Ink, not colour, marks what is
+   primary, selected or focused (--accent and --brand are ink: the focus line, the current-page marker, the brand dot);
+   colour means a state only: --run (slate) working, --warn/--human (amber) waiting on you, the one hue that stands out,
+   --bad (brick) failed, --ok/--live (deep teal) done or live. */
 :root{
   --bg:#f5f3ee; --surface:#fcfbf8; --surface-2:#efece5; --surface-3:#e6e2d9;
   --border:#e3ded3; --border-strong:#cfc8ba;
   --text:#1c1a17; --text-2:#5a554c; --text-3:#68625a;
   --accent:#1c1a17; --accent-hover:#3a3631; --accent-soft:#e8e3d8; --accent-text:#1c1a17; --on-accent:#faf8f3;
-  --ink:#1c1a17; --on-ink:#faf8f3; --brand:#d64a2b; --brand-soft:#f9e4dc;
-  --run:#386e34; --run-soft:#e2ecd9; --live:#1d6e66; --live-soft:#d9ebe6; --idle:#9a9386;
+  --ink:#1c1a17; --on-ink:#faf8f3; --brand:#1c1a17; --brand-soft:#e3ded3;
+  --run:#4f5b66; --run-soft:#e3e6e8; --live:#2f655e; --live-soft:#dce8e5; --idle:#9a9386;
   --on-bad:#ffffff; --on-ok:#ffffff; --on-warn:#ffffff; --on-human:#ffffff; /* text on a solid status fill (AA in both themes) */
-  --ok:#1d6e66; --ok-soft:#d9ebe6; --warn:#975100; --warn-soft:#f6e7cf; --bad:#b4271c; --bad-soft:#f5dcd6; --human:#975100; --human-soft:#f6e7cf;
+  --ok:#2f655e; --ok-soft:#dce8e5; --warn:#945600; --warn-soft:#f5e6cc; --bad:#a3382a; --bad-soft:#f3ddd7; --human:#945600; --human-soft:#f5e6cc;
   --t-spec:#3c4f5a; --t-diff:#3f5f34; --t-html:#7a5515; --t-video:#82394a; --t-doc:#68625a; --t-audio:#5b5a20;
   --diff-add:#e5efdb; --diff-add-t:#2f5a26; --diff-del:#f7e1db; --diff-del-t:#8b2a1d; --diff-hunk:#5a554c;
   --term-bg:#110f0d; --term-fg:#e5dfd5; --term-dim:#8f877b; --term-ok:#9cc67f; --term-bad:#ef8270; --term-cmd:#8db4d6;
   --term-surface:#fbfaf6; /* the web terminal's own background (public/term-theme.js): warm paper here, warm black in dark */
-  --a1:#efe3cc; --a1t:#7a5515; --a2:#dfe8d6; --a2t:#3f5f34; --a3:#f2ddd3; --a3t:#8a3d22; --a4:#dde3e6; --a4t:#3c4f5a; --a5:#f0dde0; --a5t:#82394a; --a6:#e7e5cf; --a6t:#5b5a20;
+  --a1:#ebe6dc; --a1t:#3d3933; --a2:#ebe6dc; --a2t:#3d3933; --a3:#ebe6dc; --a3t:#3d3933; --a4:#ebe6dc; --a4t:#3d3933; --a5:#ebe6dc; --a5t:#3d3933; --a6:#ebe6dc; --a6t:#3d3933; /* identities are neutral: colour is for states */
   --shadow-1:0 1px 2px rgba(40,30,20,.06); --shadow-2:0 14px 36px rgba(40,30,20,.16),0 2px 6px rgba(40,30,20,.06);
   --scrim:rgba(28,24,20,.34);
   --f-sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif; --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
@@ -27,14 +28,14 @@
   --border:#2f2a25; --border-strong:#433c35;
   --text:#ede8df; --text-2:#b8b0a3; --text-3:#9a9286;
   --accent:#ede8df; --accent-hover:#d6d0c5; --accent-soft:#332e28; --accent-text:#ede8df; --on-accent:#171513;
-  --ink:#ede8df; --on-ink:#171513; --brand:#f06a4a; --brand-soft:#3a2018;
-  --run:#93c47d; --run-soft:#1f2c1c; --live:#6fc2b5; --live-soft:#15302b; --idle:#7a7268;
+  --ink:#ede8df; --on-ink:#171513; --brand:#ede8df; --brand-soft:#433c35;
+  --run:#a9b4be; --run-soft:#252a2e; --live:#86c2b8; --live-soft:#18302c; --idle:#7a7268;
   --on-bad:#1a0b08; --on-ok:#0b1a17; --on-warn:#1a1100; --on-human:#1a1100;
-  --ok:#6fc2b5; --ok-soft:#15302b; --warn:#eaa64c; --warn-soft:#372814; --bad:#f2836f; --bad-soft:#3a1c17; --human:#eaa64c; --human-soft:#372814;
+  --ok:#86c2b8; --ok-soft:#18302c; --warn:#e3a54f; --warn-soft:#372814; --bad:#ec8a78; --bad-soft:#3a1c17; --human:#e3a54f; --human-soft:#372814;
   --t-spec:#b5c6cf; --t-diff:#b4d0a4; --t-html:#e8c88e; --t-video:#eeb0bd; --t-doc:#9a9286; --t-audio:#d2d08f;
   --diff-add:#1c2b19; --diff-add-t:#b4d0a4; --diff-del:#341a16; --diff-del-t:#f0ad93; --diff-hunk:#b8b0a3;
   --term-surface:#110f0d;
-  --a1:#3a2e1a; --a1t:#e8c88e; --a2:#232f1f; --a2t:#b4d0a4; --a3:#3b2219; --a3t:#f0ad93; --a4:#222a2e; --a4t:#b5c6cf; --a5:#3a2026; --a5t:#eeb0bd; --a6:#2f2e19; --a6t:#d2d08f;
+  --a1:#2d2924; --a1t:#d6d0c6; --a2:#2d2924; --a2t:#d6d0c6; --a3:#2d2924; --a3t:#d6d0c6; --a4:#2d2924; --a4t:#d6d0c6; --a5:#2d2924; --a5t:#d6d0c6; --a6:#2d2924; --a6t:#d6d0c6;
   --shadow-1:0 1px 2px rgba(0,0,0,.4); --shadow-2:0 16px 40px rgba(0,0,0,.55),0 2px 8px rgba(0,0,0,.35); --scrim:rgba(0,0,0,.5);
   color-scheme:dark}}
 :root[data-theme="dark"]{
@@ -42,14 +43,14 @@
   --border:#2f2a25; --border-strong:#433c35;
   --text:#ede8df; --text-2:#b8b0a3; --text-3:#9a9286;
   --accent:#ede8df; --accent-hover:#d6d0c5; --accent-soft:#332e28; --accent-text:#ede8df; --on-accent:#171513;
-  --ink:#ede8df; --on-ink:#171513; --brand:#f06a4a; --brand-soft:#3a2018;
-  --run:#93c47d; --run-soft:#1f2c1c; --live:#6fc2b5; --live-soft:#15302b; --idle:#7a7268;
+  --ink:#ede8df; --on-ink:#171513; --brand:#ede8df; --brand-soft:#433c35;
+  --run:#a9b4be; --run-soft:#252a2e; --live:#86c2b8; --live-soft:#18302c; --idle:#7a7268;
   --on-bad:#1a0b08; --on-ok:#0b1a17; --on-warn:#1a1100; --on-human:#1a1100;
-  --ok:#6fc2b5; --ok-soft:#15302b; --warn:#eaa64c; --warn-soft:#372814; --bad:#f2836f; --bad-soft:#3a1c17; --human:#eaa64c; --human-soft:#372814;
+  --ok:#86c2b8; --ok-soft:#18302c; --warn:#e3a54f; --warn-soft:#372814; --bad:#ec8a78; --bad-soft:#3a1c17; --human:#e3a54f; --human-soft:#372814;
   --t-spec:#b5c6cf; --t-diff:#b4d0a4; --t-html:#e8c88e; --t-video:#eeb0bd; --t-doc:#9a9286; --t-audio:#d2d08f;
   --diff-add:#1c2b19; --diff-add-t:#b4d0a4; --diff-del:#341a16; --diff-del-t:#f0ad93; --diff-hunk:#b8b0a3;
   --term-surface:#110f0d;
-  --a1:#3a2e1a; --a1t:#e8c88e; --a2:#232f1f; --a2t:#b4d0a4; --a3:#3b2219; --a3t:#f0ad93; --a4:#222a2e; --a4t:#b5c6cf; --a5:#3a2026; --a5t:#eeb0bd; --a6:#2f2e19; --a6t:#d2d08f;
+  --a1:#2d2924; --a1t:#d6d0c6; --a2:#2d2924; --a2t:#d6d0c6; --a3:#2d2924; --a3t:#d6d0c6; --a4:#2d2924; --a4t:#d6d0c6; --a5:#2d2924; --a5t:#d6d0c6; --a6:#2d2924; --a6t:#d6d0c6;
   --shadow-1:0 1px 2px rgba(0,0,0,.4); --shadow-2:0 16px 40px rgba(0,0,0,.55),0 2px 8px rgba(0,0,0,.35); --scrim:rgba(0,0,0,.5);
   color-scheme:dark}
 *{box-sizing:border-box}
@@ -71,14 +72,14 @@ button{cursor:pointer}
 .side{background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;padding:16px 12px;gap:4px;min-height:0;min-width:0}
 .ws{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
 .ws-mark{width:28px;height:28px;border-radius:7px;background:var(--ink);color:var(--on-ink);display:grid;place-items:center;position:relative}
-.ws-mark::after{content:"";position:absolute;right:4px;top:4px;width:5px;height:5px;border-radius:50%;background:var(--brand)}
+.ws-mark::after{content:"";position:absolute;right:4px;top:4px;width:5px;height:5px;border-radius:50%;background:var(--on-ink)}
 .ws-name{font-weight:600;font-size:15px;line-height:1.2}
 .ws-sub{font-size:12px;color:var(--text-3)}
 .nav{display:flex;flex-direction:column;gap:2px}
 .nav-item{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:6px;border:0;background:none;color:var(--text-2);text-align:left;min-height:36px;width:100%}
 .nav-item:hover{background:var(--surface-2);color:var(--text)}
 .nav-item[aria-current="page"]{background:var(--surface-3);color:var(--text);font-weight:500;position:relative}
-/* the current page: the one vermilion bar in the sidebar (left of the item; under it in the phone's top bar) */
+/* the current page: the one ink bar in the sidebar (left of the item; under it in the phone's top bar) */
 .nav-item[aria-current="page"]::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:0 3px 3px 0;background:var(--brand)}
 .nav-item .count{margin-left:auto;font-size:12px;color:var(--text-3)}
 .nav-item .count.attn{background:var(--human-soft);color:var(--human);border-radius:99px;padding:0 7px;font-weight:600}
