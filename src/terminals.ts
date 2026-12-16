@@ -237,13 +237,13 @@ type Term = TermView & { proc: any; ring: Ring; tail: string; rawTail: string; l
   own: OwnLaunch | null };
 /** A launch Studio makes itself (never taken from a request body): the lead's role, its arguments (the model and the brief,
  *  made by the server) and the command line shown for it. */
-type OwnLaunch = { role: "lead"; args: string[]; shown: string };
+type OwnLaunch = { role: "lead"; model: string; args: string[]; shown: string };
 /** A launch: `mission` and `cwd` (a folder that Mission knows); `from` (a terminal: its Mission and folder, for a new tab or a
  *  split); or the older `project` (its folder, no Mission), still taken from an older page or a script. */
 export type CreateSpec = { mission?: string; cwd?: string; from?: string; project?: string; preset?: string | null; command?: string | null; args?: string[]; cols?: number; rows?: number;
   /** "Take over in Terminal" on a sandbox pane: with `mission`, a Task of that Mission; it runs in that Task's worktree */
   round?: string };
-export class TermError extends Error { constructor(readonly status: number, message: string, readonly code: string) { super(message); } }
+export class TermError extends Error { constructor(readonly status: number, message: string, readonly code: string, readonly extra: Record<string, unknown> = {}) { super(message); } }
 
 export type TerminalsOpts = {
   dataDir: string;
@@ -390,7 +390,7 @@ export class Terminals {
    *   {project}       the older launch: the project's folder, no Mission;
    *   {cwd} alone     Restart only (`own`): a terminal of no Mission starts again where it ran. A page cannot send it.
    */
-  private place(spec: CreateSpec, own = false): { project: TermProject; cwd: string; real: string; mission: string | null } {
+  private place(spec: CreateSpec, own = false): { project: TermProject; cwd: string; real: string; mission: string | null; round?: string } {
     const at = (cwd: string, mission: string | null, project?: TermProject) => {
       const real = realOf(cwd); if (!real) throw new TermError(409, `the folder is missing: ${cwd}`, "folder");
       return { project: project ?? this.projectAt(cwd), cwd, real, mission };
@@ -410,7 +410,7 @@ export class Terminals {
       if (typeof spec.round !== "string" || !/^R-\d{1,9}$/.test(spec.round)) throw new TermError(400, "round: a Task id (R-12)", "round");
       const wt = this.o.missions?.worktree?.(m.id, spec.round) ?? null;
       if (!wt) throw new TermError(409, `${spec.round} has no worktree to take over here: it is not a Task of ${m.id}, or its workflow keeps no Task worktree (yet)`, "noWorktree");
-      return at(wt, m.id);
+      return { ...at(wt, m.id), round: spec.round };
     }
     if (spec.mission !== undefined || (spec.cwd !== undefined && !own)) {
       const m = this.usableMission(spec.mission), c = spec.cwd;
@@ -460,15 +460,20 @@ export class Terminals {
     if (this.leading.has(m.id)) throw new TermError(409, "the lead agent is starting", "starting");
     const folder = m.folders[0]; if (!folder) throw new TermError(409, `${m.id} knows no folder yet: add one to its materials (or choose one in Finder), or link a pull request of a registered repository`, "noFolder");
     if (!this.presets().some((p) => p.id === "claude")) throw new TermError(404, "Claude Code (claude) is not on this Mac's PATH", "preset");
-    const brief = this.o.missions?.brief?.(m.id); if (!brief) throw new TermError(501, "the Mission's brief cannot be made here", "brief");
+    const launch = this.leadLaunch(m.id, mdl);
     this.leading.add(m.id);
     try {
-      const terminal = await this.create({ mission: m.id, cwd: folder.path, preset: "claude", cols: size.cols, rows: size.rows }, by, false,
-        { role: "lead", args: ["--model", mdl, brief], shown: `claude --model ${mdl} "<the brief of ${m.id}>"` });
+      const terminal = await this.create({ mission: m.id, cwd: folder.path, preset: "claude", cols: size.cols, rows: size.rows }, by, false, launch);
       return { terminal, existing: false, model: mdl, label: modelLabel(mdl) };
     } finally { this.leading.delete(m.id); }
   }
   private leading = new Set<string>();
+  /** The lead's arguments: the permission mode pinned to "default" (Claude Code asks before it edits or runs anything,
+   *  whatever the captain's own settings say: never a bypass), the model, and the brief made now from the Mission. */
+  private leadLaunch(mission: string, model: string): OwnLaunch {
+    const brief = this.o.missions?.brief?.(mission); if (!brief) throw new TermError(501, "the Mission's brief cannot be made here", "brief");
+    return { role: "lead", model, args: ["--permission-mode", "default", "--model", model, brief], shown: `claude --permission-mode default --model ${model} "<the brief of ${mission}>"` };
+  }
   /** The Missions' workflow Tasks as read-only panes (a phone gets no worktree path). */
   sandboxes(desktop = true): Sandbox[] { let l: Sandbox[] = []; try { l = this.o.missions?.sandboxes?.() ?? []; } catch {} return desktop ? l : l.map((x) => ({ ...x, worktree: null })); }
 
@@ -476,7 +481,7 @@ export class Terminals {
    *  Studio itself sets on a launch (a lead's role and brief), never taken from a request. */
   async create(spec: CreateSpec, by = "desktop", own = false, launch: OwnLaunch | null = null): Promise<TermView> {
     if ([...this.terms.values()].filter((t) => t.running).length >= this.max) throw new TermError(429, `at most ${this.max} terminals run at once: stop one first`, "tooMany");
-    const { project, cwd, real, mission } = this.place(spec ?? ({} as CreateSpec), own);
+    const { project, cwd, real, mission, round } = this.place(spec ?? ({} as CreateSpec), own);
     try { if (!statSync(real).isDirectory()) throw 0; } catch { throw new TermError(409, `the folder is missing: ${cwd}`, "folder"); }
     const cols = Math.max(20, Math.min(500, Math.floor(Number(spec.cols) || 100))), rows = Math.max(5, Math.min(200, Math.floor(Number(spec.rows) || 30)));
     let argv: string[], kind: AgentKind, label: string, preset: string | null = null;
@@ -501,7 +506,7 @@ export class Terminals {
     const t: Term = { id, mission, role: launch?.role ?? null, own: launch, cwd, project, preset, kind, label, command: shown, by, startedAt: new Date().toISOString(), endedAt: null, exitCode: null, signal: null,
       state: "working", reason: "starting", ask: null, cols, rows, running: true, transcriptTruncated: false, restored: false, stopped: null, git: { start: gitFacts(cwd, project.base), end: null }, review: null, line: "", lineAt: null, inputs: [],
       proc: null, ring: new Ring(this.cap), tail: "", rawTail: "", lastChunk: "", lastOutAt: Date.now(), sawOutput: false, subs: new Set(),
-      decoder: new TextDecoder(), redactor: new SecretWindow(false), tFile: this.keepTranscripts ? join(this.dir, `${id}.log`) : null, tBytes: 0, timer: null, spec: again(spec, { mission, cwd, project }, cols, rows), seen: new Set(), linkSeen: false, transcriptName: null };
+      decoder: new TextDecoder(), redactor: new SecretWindow(false), tFile: this.keepTranscripts ? join(this.dir, `${id}.log`) : null, tBytes: 0, timer: null, spec: { ...again(spec, { mission, cwd, project }, cols, rows), ...(round ? { round } : {}) }, seen: new Set(), linkSeen: false, transcriptName: null };
     if (t.tFile) writeFileSync(t.tFile, "", { mode: 0o600 });
     try {
       // the Claude preset never updates the installed CLI under the captain's other sessions (src/providers/no-self-update.ts)
@@ -720,9 +725,17 @@ export class Terminals {
   async restart(id: string, by = "desktop") {
     const t = this.need(id); if (!t.spec) throw new TermError(409, "this terminal is from before Studio restarted: start a new one", "restored");
     const spec = t.spec; this.place(spec, true);
+    // a lead: never a second live one for its Mission (the running one is named, for the page to show), and its brief is
+    // made again from the Mission as it is now
+    let launch = t.own;
+    if (t.role === "lead" && t.mission) {
+      const live = [...this.terms.values()].find((x) => x !== t && x.running && x.role === "lead" && x.mission === t.mission);
+      if (live) throw new TermError(409, `${t.mission} has a live lead agent already: it is shown instead`, "leadLive", { live: live.id });
+      launch = this.leadLaunch(t.mission, t.own?.model ?? LEAD_MODEL_DEFAULT);
+    }
     if (t.running) { this.kill(id); await Promise.race([t.proc.exited, Bun.sleep(2500)]); }
     this.terms.delete(id);
-    try { return await this.create(spec, by, true, t.own); }
+    try { return await this.create(spec, by, true, launch); }
     catch (e) { if (!this.terms.has(id)) this.terms.set(id, t); this.changed(); throw e; }
   }
   /** Off the list, and off it after a restart too (its record says so); the record and the transcript stay. */
@@ -869,7 +882,7 @@ export async function terminalRoutes(svc: Terminals, req: Request, url: URL, who
     if (op === "review") return json({ terminal: await svc.sendForReview(id, "desktop") });
     return json({ error: "not found" }, 404);
   } catch (e: any) {
-    if (e instanceof TermError) return json({ error: e.message, code: e.code }, e.status);
+    if (e instanceof TermError) return json({ ...e.extra, error: e.message, code: e.code }, e.status);
     return json({ error: String(e?.message ?? e) }, 500);
   }
 }
