@@ -275,8 +275,6 @@ export function insideDir(dir: string, p: unknown, forWrite: boolean): string {
   if (rel.split("/")[0] === ".git") throw new Error(".git is not reachable");
   return abs;
 }
-/** an embedded font is tens of thousands of characters that tell a reader nothing: a read names its size instead */
-const noFontData = (l: string) => l.replace(/(data:font\/[a-z0-9.+-]+;base64,)([A-Za-z0-9+/=]{200,})/gi, (_, head, d) => `${head}[${d.length} characters of font data left out]`);
 /** fs_list, fs_read, fs_search, fs_replace, fs_write over one folder (text files only, no links, no .git). */
 export function folderTools(dir: string, onWrite: (rel: string) => void = () => {}, prefix = "fs"): AgentTool[] {
   const list = () => { const out: any[] = []; const walk = (d: string) => { for (const n of readdirSync(d).sort()) { if (n === ".git") continue; const p = join(d, n); const st = lstatSync(p);
@@ -286,7 +284,7 @@ export function folderTools(dir: string, onWrite: (rel: string) => void = () => 
     { name: `${prefix}_read`, description: "Read a text file by line range (lines from 1; default 400, max 800).", schema: { type: "object", properties: { path: { type: "string" }, start: { type: "number" }, lines: { type: "number" } }, required: ["path"] },
       run: (a) => { const p = insideDir(dir, a.path, false); if (!existsSync(p) || !statSync(p).isFile()) return { error: `no such file: ${a.path}` }; if (!TEXT.has(extname(p).toLowerCase())) return { error: "binary file" };
         const all = readFileSync(p, "utf8").split("\n"); const s = Math.max(1, Number(a.start) || 1), n = Math.min(800, Math.max(1, Number(a.lines) || 400));
-        return { path: a.path, totalLines: all.length, start: s, text: all.slice(s - 1, s - 1 + n).map((l, i) => `${s + i}\t${noFontData(l)}`).join("\n") }; } },
+        return { path: a.path, totalLines: all.length, start: s, text: all.slice(s - 1, s - 1 + n).map((l, i) => `${s + i}\t${l}`).join("\n") }; } },
     { name: `${prefix}_search`, description: "Find lines containing a text (case-insensitive) across the editable files.", schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
       run: (a) => { const q = String(a.text ?? "").toLowerCase(); if (!q) return { error: "text is required" }; const hits: any[] = [];
         for (const f of list().filter((x) => x.editable)) readFileSync(join(dir, f.path), "utf8").split("\n").forEach((l, i) => { if (hits.length < 50 && l.toLowerCase().includes(q)) hits.push({ path: f.path, line: i + 1, text: l.slice(0, 300) }); }); return hits; } },

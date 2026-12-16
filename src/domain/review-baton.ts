@@ -135,11 +135,11 @@ Diagrams
   map are drawn from data (examples/packet.json uses all four): you give the boxes, lines and steps and write no SVG. Draw
   the ones the change touches. A copy of baton without that section is older and cannot draw them: use SVG figures there.
 - An edge's \`evidence\` names the file and lines you read in the materials. A step's \`ref\` is a head-commit permalink like a
-  failure row's (verify.py does not check that a step's link is pinned to the commit: you do). When the code is not in the
+  failure row's (verify.py does not check that a step's link is pinned to the commit, nor a lifecycle step's link at all: you do). When the code is not in the
   materials, the step has no \`ref\`: its \`evidence\`, like the edge's, names what you read instead (lines of diff.txt,
-  pull-request.md, a review). What nothing in the materials shows is not drawn.
-- In a document room a step has no \`ref\`: its \`evidence\` quotes the document's sentence, and so does its \`more\`, since the
-  page shows \`more\` and not \`evidence\`. An edge's \`evidence\` cites the document's heading.
+  pull-request.md, a review), and its \`more\` says so too: the page shows \`more\` and not \`evidence\`. What nothing in the
+  materials shows is not drawn.
+- In a document room a step has no \`ref\`: its \`evidence\` quotes the document's sentence, and so does its \`more\`. An edge's \`evidence\` cites the document's heading.
 - Any other picture is an inline SVG figure. There is no diagram-design skill to invoke: its guidance is
   in this skill's folder, diagram-design/SKILL.md and a subset of its references (a file it names that is not there is
   left out; skip that part). Draw it by those rules and baton's embedding contract (references/diagrams.md): colours as

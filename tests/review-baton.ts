@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { checkedTempDir } from "./lib/git-hygiene.mjs";
 import { folderTools } from "../src/agent";
 import { Skills } from "../src/skills";
+import { withoutFontData } from "../src/domain/review-explain";
 import { BATON_ADAPTER, BATON_PIN, batonUpstreamOf, isPinnedBaton } from "../src/domain/review-baton";
 
 let pass = 0, fail = 0;
@@ -111,11 +112,18 @@ ok(/One page, one conclusion, one picture/.test(BATON_ADAPTER) && /never drop a 
 ok(["templates/fonts/Geist-Variable.woff2", "templates/fonts/GeistMono-Variable.woff2", "templates/fonts/OFL.txt"].every((f) => b?.files.includes(f)) && /SIL Open Font License/.test(notice) && /SIL Open Font License/.test(third),
   "the page's fonts are in the package with their license, credited in NOTICE.md and THIRD_PARTY_NOTICES.md");
 
-// a page with embedded fonts is read by the room's model without the font data
-{ const d = checkedTempDir("baton-read-"), font = "A".repeat(90_000); writeFileSync(join(d, "index.html"), `<style>@font-face{src:url(data:font/woff2;base64,${font})}</style>\n<p>words</p>`);
-  const read = folderTools(d, () => {}, "mat").find((t) => t.name === "mat_read")!, r: any = await read.run({ path: "index.html" }, undefined as any);
-  ok(r.text.length < 400 && /90000 characters of font data left out/.test(r.text) && /<p>words<\/p>/.test(r.text) && readFileSync(join(d, "index.html"), "utf8").includes(font),
-    "reading a page leaves its embedded font data out of the text, and the file as it is", String(r.text).slice(0, 200)); }
+// the room's file tools read a page without its embedded font data, and refuse to write such a reading back over the font; the
+// shared folder tools (a code worker's, a deliverable's) read a file exactly as it is
+{ const d = checkedTempDir("baton-read-"), font = "A".repeat(90_000), page = join(d, "index.html"), src = `<style>@font-face{src:url(data:font/woff2;base64,${font})}</style>\n<p>words</p>`; writeFileSync(page, src);
+  const shared = folderTools(d, () => {}, "out"), room = withoutFontData(shared), call = (ts: typeof room, n: string, a: any): any => ts.find((t) => t.name === n)!.run(a, undefined as any);
+  const r = await call(room, "out_read", { path: "index.html" }), raw = await call(shared, "out_read", { path: "index.html" });
+  ok(r.text.length < 400 && /90000 characters of font data left out/.test(r.text) && /<p>words<\/p>/.test(r.text) && raw.text.includes(font),
+    "the room reads a page without its font data; the shared folder tools read it whole", String(r.text).slice(0, 200));
+  const back = r.text.split("\n").map((l: string) => l.replace(/^\d+\t/, "")).join("\n");
+  const w = await call(room, "out_write", { path: "index.html", content: back }), p = await call(room, "out_replace", { path: "index.html", old: "words", new: back }), kept = readFileSync(page, "utf8") === src;
+  const fine = await call(room, "out_replace", { path: "index.html", old: "words", new: "text" });
+  ok(/would destroy the font/.test(w.error ?? "") && /would destroy the font/.test(p.error ?? "") && kept && fine.ok === true && readFileSync(page, "utf8").includes(font),
+    "writing such a reading back is refused and the file keeps its font; a plain edit still works", JSON.stringify({ w, p, kept, fine })); }
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
