@@ -153,6 +153,54 @@ try {
   const txt = await p.locator('#view').innerText();
   ok(!COST.test(txt), 'no cost words on the Mission page');
   await full(p); await p.screenshot({ path: join(shots, 'mission-1440-light.png'), fullPage: true });
+
+  // ---- Start a task on the Mission (docs/superpowers/specs/2026-12-16-mission-start-task-design.md §4): the Tasks page's start ----
+  { const H = { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base };
+    await fetch(`${base}/api/missions/M-01`, { method: 'POST', headers: H, body: JSON.stringify({ goal: 'Move every account to the new ledger' }) });
+    const unfiledBefore = (await fetch(`${base}/api/missions`, { headers: H }).then((r) => r.json())).unfiled.tasks;
+    const catalog = await fetch(`${base}/api/wf`, { headers: H }).then((r) => r.json());
+    await p.reload(); await pageReady(p, 'M-01');
+    await p.click('[data-mission-start-open]');
+    await p.waitForSelector('[data-mission-start-wf] option[value="hello-crew-studio"]', { state: 'attached' });
+    const opts = await p.locator('[data-mission-start-wf] option').evaluateAll((els) => els.map((e) => e.value).filter(Boolean));
+    ok(opts.length > 0 && JSON.stringify(opts) === JSON.stringify(catalog.workflows.map((w) => w.id)) && !opts.some((id) => catalog.held.some((w) => w.id === id)), 'Start a task offers the workflows the Tasks page offers: selectable, none held', JSON.stringify(opts));
+    const brief = await p.locator('[data-mission-start-brief]').inputValue();
+    ok(/Mission: Payments migration/.test(brief) && /Goal: Move every account to the new ledger/.test(brief) && /- Backfill done/.test(brief) && !/Dual-write on/.test(brief) && /https:\/\/example\.com\/runbook/.test(brief) && /acme\/api#12/.test(brief),
+      'the brief is prefilled from the Mission: title, goal, the done item not ticked yet (not the ticked one), materials and the PR', brief);
+    await p.locator('[data-mission-start-wf]').selectOption('hello-crew-studio');
+    await p.waitForSelector('[data-mission-start] [data-run-param="heading"]');
+    ok(true, "choosing a workflow draws its declared inputs with runtime's own fields (heading)");
+    await p.locator('[data-mission-start-now]').fill('Draft the welcome page');
+    // the server asks for the staffing confirmation (stubbed here, as an own workflow with agent nodes answers): runtime's own dialog
+    let asked = 0; const bodies = [];
+    await p.route('**/api/wruns', async (route) => { const r = route.request(); if (r.method() !== 'POST') return route.continue(); const b = JSON.parse(r.postData() || '{}'); bodies.push(b);
+      if (!b.staffingConfirm) { asked++; return route.fulfill({ status: 409, json: { error: 'Confirm who works on each node before this Task starts', code: 'staffing_confirmation_required', staffing: { hash: 'plan-1', missing: [], plan: [{ node: 'build', label: 'Build', provider: 'stub', model: 'stub-model', effort: null }] } } }); }
+      return route.continue(); });
+    await p.click('[data-mission-start-go]'); await p.waitForSelector('[data-staffing-confirm]');
+    ok(asked === 1 && bodies[0].mission === 'M-01' && bodies[0].workflow === 'hello-crew-studio' && !('mission' in (bodies[0].params || {})) && /^Draft the welcome page\n\nMission: Payments migration/.test(bodies[0].text), 'Start sends the Tasks page\'s start with mission beside the params, never in them; the staffing confirmation appears', JSON.stringify(bodies[0]).slice(0, 300));
+    await p.click('[data-staffing-cancel]'); await p.waitForSelector('[data-staffing-confirm]', { state: 'detached' });
+    ok(await p.locator('[data-mission-start]').count() === 1 && await p.locator('[data-mission-start-now]').inputValue() === 'Draft the welcome page' && bodies.length === 1, 'Cancel in the confirmation starts nothing; the panel keeps what was typed');
+    await p.click('[data-mission-start-go]'); await p.waitForSelector('[data-staffing-confirm]'); await p.click('[data-staffing-approve]');
+    await p.waitForSelector('[data-mission-start]', { state: 'detached', timeout: 10000 });
+    const sent = bodies.at(-1);
+    ok(sent.staffingConfirm === 'plan-1' && sent.mission === 'M-01', 'confirming sends the same start again with the confirmed plan and the Mission', JSON.stringify(sent).slice(0, 300));
+    await p.unroute('**/api/wruns');
+    const after = await fetch(`${base}/api/missions/M-01`, { headers: H }).then((r) => r.json());
+    const fresh = after.tasks.find((t) => t.title === 'Draft the welcome page');
+    ok(!!fresh && after.mission.tasks.includes(fresh.id), 'the new Task is on the Mission at once (linked by the start itself)', JSON.stringify(after.tasks));
+    await p.waitForSelector(`[data-sec="running"] [data-task-row="${fresh?.id}"]`);
+    ok((await p.locator(`[data-task-row="${fresh?.id}"] a`).first().getAttribute('href')) === `#/run/${fresh?.id}`, 'it shows under Running, linked to its page');
+    ok((await fetch(`${base}/api/missions`, { headers: H }).then((r) => r.json())).unfiled.tasks === unfiledBefore, 'Unfiled counts the same Tasks as before', String(unfiledBefore));
+    // the server's refusal shows in the panel (stubbed: a Mission finished in another tab takes no Task)
+    await p.click('[data-mission-start-open]'); await p.waitForSelector('[data-mission-start-wf] option[value="hello-crew-studio"]', { state: 'attached' });
+    await p.locator('[data-mission-start-wf]').selectOption('hello-crew-studio'); await p.waitForSelector('[data-mission-start] [data-run-param="heading"]');
+    await p.route('**/api/wruns', (route) => route.request().method() === 'POST' ? route.fulfill({ status: 409, json: { error: 'This Mission does not take new Tasks: it does not exist or is done', code: 'mission_unavailable' } }) : route.continue());
+    await p.click('[data-mission-start-go]'); await p.waitForSelector('[data-mission-start-err]');
+    ok(/does not take new Tasks/.test(await p.locator('[data-mission-start-err]').innerText()), "the server's refusal shows in the panel, not in a browser dialog");
+    await p.unroute('**/api/wruns');
+    ok(!COST.test(await p.locator('[data-mission-start]').innerText()), 'no cost words in the panel');
+    await p.screenshot({ path: join(shots, 'start-task-1440-light.png'), fullPage: false });
+    await p.click('[data-mission-start-cancel]'); await p.waitForSelector('[data-mission-start]', { state: 'detached' }); }
   await p.goto(`${base}/#/missions`); await p.waitForSelector('[data-mission-row="M-01"]'); await p.waitForTimeout(300);
   ok(!COST.test(await p.locator('#view').innerText()), 'no cost words on the overview');
   await p.screenshot({ path: join(shots, 'overview-1440-light.png'), fullPage: false });
@@ -190,6 +238,10 @@ try {
     ok(await o.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll on the Mission page at ${width} ${theme} ${lang}`);
     ok(!COST.test(await o.p.locator('#view').innerText()), `no cost words at ${width} ${theme} ${lang}`);
     await full(o.p); await o.p.screenshot({ path: join(shots, `mission-${width}-${theme}-${lang}.png`), fullPage: true });
+    if (width === 390) { await o.p.click('[data-mission-start-open]'); await o.p.waitForSelector('[data-mission-start-wf] option[value="hello-crew-studio"]', { state: 'attached' });
+      await o.p.locator('[data-mission-start-wf]').selectOption('hello-crew-studio'); await o.p.waitForSelector('[data-mission-start] [data-run-param="heading"]'); await o.p.waitForTimeout(200);
+      ok(await o.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll with Start a task open at ${width} ${theme} ${lang}`);
+      await o.p.locator('[data-mission-start]').screenshot({ path: join(shots, `start-task-${width}-${theme}-${lang}.png`) }); }
     await o.p.goto(`${base}/#/unfiled`); await o.p.waitForSelector('[data-unfiled]'); await o.p.waitForTimeout(300);
     ok(await o.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll on Unfiled at ${width} ${theme} ${lang}`);
     await o.p.screenshot({ path: join(shots, `unfiled-${width}-${theme}-${lang}.png`), fullPage: false });
@@ -232,7 +284,7 @@ try {
   // ---- a paired phone reads Missions; no write control is drawn (every write is the Mac's: 403 desktopOnly) ----
   { const o = await open(390, 'light'); await o.ctx.route(/\/api\/remote\/me$/, (r) => r.fulfill({ json: { kind: 'phone', device: { name: 'test phone' }, allowDrive: false } }));
     await o.p.goto(`${base}/#/mission/M-01`); await pageReady(o.p, 'M-01'); await o.p.waitForSelector('[data-mission-readonly]');
-    const writes = await o.p.evaluate(() => ['[data-done-add]', '[data-done-remove]', '[data-link-ref]', '[data-material-ref]', '[data-ask-who]', '[data-ask-remove]', '[data-ask-confirm]', '.ms-x', '[data-mission-add]', '[data-mission-delete]']
+    const writes = await o.p.evaluate(() => ['[data-done-add]', '[data-done-remove]', '[data-link-ref]', '[data-material-ref]', '[data-ask-who]', '[data-ask-remove]', '[data-ask-confirm]', '.ms-x', '[data-mission-add]', '[data-mission-delete]', '[data-mission-start-open]']
       .filter((sel) => document.querySelector(sel)));
     const locked = await o.p.evaluate(() => [...document.querySelectorAll('[data-done-chip], [data-mission-status], [data-ask-status]')].every((e) => e.disabled) && document.querySelector('[data-mission-title]').readOnly && document.querySelector('[data-mission-goal]').readOnly);
     ok(!writes.length && locked && await o.p.locator('[data-done-chip]').count() === 2, 'phone: the Mission page reads, with no write control (chips, status and fields locked)', JSON.stringify({ writes, locked }));

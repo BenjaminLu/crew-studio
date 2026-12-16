@@ -225,3 +225,16 @@ a.ms-missed:hover{box-shadow:inset 0 0 0 1px var(--warn)}
 }
 @media (max-width:760px){.ms-cols{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion: reduce){.ms-in,.ms-track i.at,.ms-page .d.pulse{animation:none}.ms-card,a.ms-card:hover{transition:none;transform:none}}
+/* Start a task on this Mission: the Tasks page's start (window.crewStart), in the Running section */
+.ms-start{display:grid;gap:10px;padding:14px 16px;margin:8px 0 10px;min-width:0;border-color:var(--accent-soft)}
+.ms-start-h{display:grid;gap:2px;font-size:14px}
+.ms-start-h .faint{font-size:12px}
+.ms-start-f{display:grid;gap:4px;min-width:0}
+.ms-start-l{font-size:12px;color:var(--text-2)}
+.ms-start-f > .input{width:100%;min-width:0;box-sizing:border-box}
+.ms-start-brief{resize:vertical;font-size:13px;line-height:1.5;font-family:var(--f-mono)}
+.ms-start-about{margin:-4px 0 0;font-size:12px;overflow-wrap:anywhere}
+.ms-start-fields{display:grid;gap:4px;min-width:0}
+.ms-start-fields .rt-row,.ms-start-fields .rt-field{margin:0}
+.ms-start-fields .rt-crew{overflow-wrap:anywhere;font-size:12px}
+.ms-start-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
