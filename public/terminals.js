@@ -1,17 +1,19 @@
 // Web terminals (docs/units/web-terminal.md): #/terminals[/<id>], a "Terminals" tab in the Firstmate panel, and a
-// "waiting for you" count on the sidebar's Firstmate item. Any agent CLI (or a command) runs in a real PTY in a project's
-// folder, NOT sandboxed: with this user's full permissions, as in the captain's own Terminal. xterm.js
+// "waiting for you" count on the sidebar's Firstmate item. Any agent CLI (or a command) runs in a real PTY in a folder its
+// Mission knows (the list groups by Mission; a terminal of no Mission is Unfiled), NOT sandboxed: with this user's full permissions, as in the captain's own Terminal. xterm.js
 // (public/vendor, pinned, loaded on first use) draws it. The Mac's page types, resizes, starts and stops; a phone only
 // watches: its terminal has no input element and the page offers no control. Output arrives over one SSE stream per
 // open terminal (GET /api/terminals/<id>/stream: a replay, then live); the list's changes come on the page's own stream
 // ("terminals"). Loaded before backbone.js.
 (() => {
 const XV = "6.0.0", FITV = "0.11.0", U11V = "0.9.0";
-const TM = { refused: new Map(), list: null, presets: [], projects: [], canWrite: false, err: null, panes: new Map(), prev: new Map(), busy: false, cmd: "", args: "", showNew: false, slQ: "",
-  project: store.get("crew.term.project", ""), tab: store.get("crew.chat.tab", "chat") };
+const TM = { refused: new Map(), list: null, presets: [], missions: [], canWrite: false, err: null, panes: new Map(), prev: new Map(), busy: false, cmd: "", args: "", showNew: false, slQ: "",
+  // the launcher's Mission and folder: the Mission the captain came from (?mission=), else the last one used
+  mission: store.get("crew.term.mission", ""), cwd: store.get("crew.term.cwd", ""), pathPicker: false, picking: false, assign: null, tab: store.get("crew.chat.tab", "chat") };
 window.crewTerminals = TM;
 const getJ = async (u) => { const r = await fetch(u); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j; };
-const postJ = async (u, b) => { const r = await fetch(u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b ?? {}) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j; };
+const sendJ = (method) => async (u, b) => { const r = await fetch(u, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(b ?? {}) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j; };
+const postJ = sendJ("POST"), patchJ = sendJ("PATCH");
 const STATE = { working: ["run", () => T("Working", "執行中")], waiting: ["human", () => T("Waiting for you", "等你")], done: ["ok", () => T("Done", "完成")], exited: ["bad", () => T("Exited", "已結束")] };
 const badge = (t) => { const [c, l] = STATE[t.state] || STATE.working; const code = t.state === "exited" ? (t.signal ? ` ${t.signal}` : t.exitCode != null ? ` ${t.exitCode}` : "") : "";
   return h("span", { class: `badge ${c}`, "data-term-state": t.state, title: t.ask || "" }, h("span", { class: "d" }), l() + code); };
@@ -23,17 +25,82 @@ const onScreen = (id) => cur() === id || panesOf(curTab()?.root).some((p) => p.t
 
 // ---------- data ----------
 async function load() {
-  try { const j = await getJ("/api/terminals"); TM.err = null; TM.canWrite = !!j.canWrite; TM.presets = j.presets || []; TM.projects = j.projects || []; apply(j.terminals || []); restarted(j.boot, j.restartEnded); }
+  try { const j = await getJ("/api/terminals"); TM.err = null; TM.canWrite = !!j.canWrite; TM.presets = j.presets || []; TM.missions = Array.isArray(j.missions) ? j.missions : []; TM.pathPicker = !!j.pathPicker; apply(j.terminals || []); restarted(j.boot, j.restartEnded); }
   catch (e) { TM.err = String(e.message || e); if (TM.list === null) TM.list = []; }
-  if (!TM.project || !TM.projects.some((p) => p.id === TM.project)) TM.project = TM.projects[0]?.id || "";
+  pickDefaults();
   redraw();
 }
+TM.load = load;
+// ---------- Missions: a terminal belongs to one (docs/units/web-terminal.md, "Missions") ----------
+// the launcher's Mission is one that takes terminals (active or paused); its folder one that Mission knows
+const usable = (id) => TM.missions.find((m) => m.id === id && m.status !== "done") || null;
+function pickDefaults() {
+  if (!usable(TM.mission)) TM.mission = TM.missions.find((m) => m.status !== "done")?.id || "";
+  const fs = usable(TM.mission)?.folders || [];
+  if (!fs.some((f) => f.path === TM.cwd)) TM.cwd = fs[0]?.path || "";
+}
+const missionOf = (t) => (t?.mission && TM.missions.find((m) => m.id === t.mission)) || null;
+const baseName = (p) => String(p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
+// the folder's name as its Mission lists it (a repository's owner/repo, a folder material's title), else the folder's own
+const folderName = (t) => { const cwd = String(t?.cwd || t?.project?.path || ""), own = missionOf(t);
+  for (const m of own ? [own, ...TM.missions] : TM.missions) for (const f of m.folders || []) if (f.path === cwd) return f.label;
+  return baseName(cwd) || t?.project?.name || ""; };
+// where a terminal is, in a line: its Mission (or Unfiled) and folder
+const placeText = (t) => `${missionOf(t)?.title || T("Unfiled", "未歸檔")} · ${folderName(t)}`;
+// a Mission's mark: its emoji or initial on a neutral tile (the Missions pages' own, public/missions.css)
+const hueOf = (id) => { const n = parseInt(String(id).replace(/\D/g, ""), 10); return `ms-c${Number.isFinite(n) && n > 0 ? ((n - 1) % 6) + 1 : 1}`; };
+const missionMark = (m, cls = "") => h("span", { class: `pmark ms-mark wt-mm ${hueOf(m.id)} ${cls}`.trim(), "aria-hidden": "true" }, m.emoji || (m.title || "?").trim().slice(0, 1).toUpperCase());
+// the Mission the captain came from: #/terminals?mission=M-01 (a Mission page's "Open a terminal") presets the launcher
+// once, opens it, and leaves the address
+function cameFrom() {
+  const q = new URLSearchParams(location.hash.split("?")[1] || ""), id = q.get("mission"); if (!id) return false;
+  q.delete("mission"); const rest = q.toString(); history.replaceState(null, "", location.hash.split("?")[0] + (rest ? `?${rest}` : ""));
+  const pick = () => { TM.mission = id; TM.cwd = ""; pickDefaults(); };
+  if (usable(id)) { pick(); freshMissions().then((ch) => { if (ch) relaunchAny(); }); return true; }
+  // a Mission made (or reopened) since this page read the list: read the Missions again, then open the launcher on it
+  freshMissions().then(() => { if (!usable(id)) { toast(T(`${id} takes no terminals now (done, or gone)`, `${id} 現在不能開終端機（已完成或不存在）`)); return; } pick(); showLauncher(); });
+  return false;
+}
+// the Missions and their folders, read again (a Mission or a folder material added since the page loaded): answers whether
+// anything changed; the launcher's choice is kept when it still holds
+let missionsAt = 0;
+async function freshMissions(force = true) {
+  if (!force && Date.now() - missionsAt < 3000) return false; missionsAt = Date.now();
+  try { const j = await getJ("/api/terminals"), was = JSON.stringify(TM.missions); TM.missions = Array.isArray(j.missions) ? j.missions : []; TM.pathPicker = !!j.pathPicker; pickDefaults();
+    return JSON.stringify(TM.missions) !== was; } catch { return false; }
+}
+// the launcher, drawn again where it is (over the panes, or the empty area's own); not while the captain types a command
+function relaunchAny() { const a = document.activeElement, nw = document.querySelector(".wt-new"); if (!nw || (nw.contains(a) && a?.tagName === "INPUT")) return;
+  relaunch(!!document.querySelector(".wt-launchpop .wt-new"), nw.contains(a) && a?.id ? `#${a.id}` : null); }
+// open the launcher: over the panes when one is open, else the empty area's own (its Mission select focused)
+function showLauncher() {
+  if (!TM.canWrite || !onPage()) return;
+  if (!document.querySelector("[data-term-detail]")) { relaunch(false, "#termMission"); return; }
+  TM.showNew = true; TM.openIn = "tab"; TM.popIn = false; render(); document.getElementById("termCmd")?.focus();
+}
+// file a terminal under a Mission (PATCH): it runs on, and moves from Unfiled to that Mission's group
+async function fileUnder(id, mid) {
+  try { await patchJ(`/api/terminals/${encodeURIComponent(id)}`, { mission: mid }); TM.assign = null; const m = TM.missions.find((x) => x.id === mid);
+    toast(T(`Filed under ${m?.title || mid}`, `已加到「${m?.title || mid}」`)); await load(); }
+  catch (e) { toast(String(e.message || e)); }
+}
+// the launcher's "Choose folder…": Finder, on the Mac; what is picked joins the Mission's materials and is chosen
+async function pickFolder(pop) {
+  if (TM.picking || !usable(TM.mission)) return; TM.picking = true; relaunch(pop);
+  try { const j = await postJ("/api/terminals/pick-folder", { mission: TM.mission });
+    if (!j.cancelled && j.mission) { TM.missions = TM.missions.map((m) => (m.id === j.mission.id ? j.mission : m)); TM.cwd = j.folders?.[0] || TM.cwd; store.set("crew.term.cwd", TM.cwd);
+      toast(T(`Added to the Mission's materials: ${baseName(TM.cwd)}`, `已加進任務目標的資料：${baseName(TM.cwd)}`)); } }
+  catch (e) { toast(String(e.message || e)); }
+  finally { TM.picking = false; relaunch(pop, "#termFolder"); }
+}
+// the launcher drawn again in place (a Mission or folder chosen): the command typed so far is TM.cmd, kept
+function relaunch(pop, focus) { const old = document.querySelector(pop ? ".wt-launchpop .wt-new" : ".wt-void .wt-new"); if (!old) return; const nw = launcher(pop); old.replaceWith(nw); if (focus) nw.querySelector(focus)?.focus(); }
 function apply(list) {
   // "waiting for you": a toast here, a system notification when the page is in the background (the captain allowed it)
   for (const t of list) {
     const was = TM.prev.get(t.id);
     if (was && was !== "waiting" && t.state === "waiting" && t.running && !(onPage() && onScreen(t.id) && !document.hidden)) {
-      const msg = T(`${t.label} in ${t.project.name} is waiting for you${t.ask ? `: ${t.ask}` : ""}`, `${t.project.name} 的 ${t.label} 在等你${t.ask ? `：${t.ask}` : ""}`);
+      const msg = T(`${t.label} (${placeText(t)}) is waiting for you${t.ask ? `: ${t.ask}` : ""}`, `${placeText(t)} 的 ${t.label} 在等你${t.ask ? `：${t.ask}` : ""}`);
       toast(msg);
       try { if (document.hidden && window.Notification?.permission === "granted") new Notification("Crew Studio", { body: msg, tag: `term-${t.id}` }); } catch {}
     }
@@ -78,7 +145,11 @@ function redraw() {
   // (the command field, the terminal), and a state change, an exit or a review row must not wait for a blur (live bug)
   if (onPage()) { clearTimeout(redrawT); redrawT = setTimeout(() => (document.querySelector("[data-term-detail]") ? patchPage() : soft()), 0); }
 }
-window.liveListen?.("terminals", (m) => { try { const d = JSON.parse(m.data); apply(d.terminals || []); redraw(); } catch {} });
+// the page's stream carries the phone-safe list (a folder by its name only): on the Mac each terminal keeps the folder this
+// page already read from GET /api/terminals, and a terminal it has not read yet makes it read the list again
+window.liveListen?.("terminals", (m) => { try { const d = JSON.parse(m.data), had = new Map((TM.list || []).map((t) => [t.id, t])); let fresh = false;
+  const list = (d.terminals || []).map((t) => { const o = had.get(t.id); if (!TM.canWrite) return t; if (!o) { fresh = true; return t; } return { ...t, cwd: o.cwd, project: { ...t.project, path: o.project?.path ?? t.project?.path } }; });
+  apply(list); redraw(); if (fresh) load(); } catch {} });
 window.liveListen?.("hello", () => load());
 addEventListener("focus", () => { if (TM.list) load(); });
 
@@ -104,7 +175,7 @@ function drawTab() {
   pane.hidden = TM.tab !== "terms";
   if (TM.tab !== "terms") return;
   const rows = (TM.list || []).map((t) => h("a", { class: "ct-row", href: `#/terminals/${encodeURIComponent(t.id)}`, "data-term-row": t.id },
-    h("span", { class: "ct-name" }, t.label, h("span", { class: "faint" }, ` · ${t.project.name}`)), badge(t), t.ask ? h("span", { class: "ct-ask" }, t.ask) : null));
+    h("span", { class: "ct-name" }, t.label, h("span", { class: "faint" }, ` · ${placeText(t)}`)), badge(t), t.ask ? h("span", { class: "ct-ask" }, t.ask) : null));
   pane.replaceChildren(
     h("div", { class: "ct-head" }, h("b", {}, T("Terminals", "終端機")), h("a", { class: "btn sm", href: "#/terminals" }, TM.canWrite ? T("Open · new", "開啟 · 新增") : T("Open", "開啟"))),
     rows.length ? h("div", { class: "ct-list" }, rows) : h("p", { class: "faint" }, TM.canWrite ? T("No terminals yet. Start an agent from the Terminals page.", "還沒有終端機。到「終端機」頁啟動一個 agent。") : T("No terminals running.", "沒有執行中的終端機。")),
@@ -171,7 +242,9 @@ function pane(t) {
     try { fit.fit(); } catch {}
     // everything the shared stream brought for it so far, a tab drawn later or a pane unzoomed included
     const f = FEED.get(t.id); if (f) { if (f.trimmed) term.write(dropNote()); for (const c of f.log) term.write(c); }
-    if (TM.canWrite && focusPane()?.term === t.id && !sheetOpen() && !inField() && !document.activeElement?.matches?.("[data-lt-q], [data-lt-fq], [data-sl-q]")) term.focus(); // never from the list search being typed in
+    // never from the list search being typed in, nor from the launcher over the panes (opened from a Mission's page while
+    // this terminal was still loading)
+    if (TM.canWrite && focusPane()?.term === t.id && !sheetOpen() && !inField() && !(TM.showNew && document.querySelector(".wt-launchpop")) && !document.activeElement?.matches?.("[data-lt-q], [data-lt-fq], [data-sl-q]")) term.focus();
   }).catch((e) => { p.err = String(e.message || e); p.host.replaceChildren(h("p", { class: "faint" }, T(`The terminal view could not load: ${p.err}`, `終端機畫面無法載入：${p.err}`))); });
   return p;
 }
@@ -253,7 +326,7 @@ async function start(body, place = {}) {
   if (TM.busy) return; TM.busy = true; redraw();
   try { if (window.Notification?.permission === "default") Notification.requestPermission().catch?.(() => {}); } catch {}
   const size = (() => { const p = [...TM.panes.values()].find((x) => x.term); return p ? { cols: p.term.cols, rows: p.term.rows } : { cols: 120, rows: 32 }; })();
-  try { const j = await postJ("/api/terminals", { project: TM.project, ...size, ...body }), id = j.terminal.id; TM.showNew = false; await load();
+  try { const j = await postJ("/api/terminals", { ...size, ...body }), id = j.terminal.id; TM.showNew = false; if (body.mission) store.set("crew.term.mission", body.mission); await load();
     // beside the focused pane (a split), else in a tab of its own
     const tab = curTab(), pn = focusPane(tab);
     if (place.split && tab && pn) { const nw = leaf(id), sp = { t: "split", id: nid("s"), dir: place.split, a: pn, b: nw, ratio: 0.5 }, par = parentOf(tab.root, pn);
@@ -344,8 +417,12 @@ function resizeSplit(dir) {
   if (!s) return false; const r = Math.min(0.85, Math.max(0.15, s.ratio + (dir === "l" || dir === "j" ? 0.05 : -0.05)));
   if (r === s.ratio) return false; s.ratio = r; return true;
 }
-// a new tab or split runs a login shell in the focused terminal's project, as a terminal app opens one in its folder
-const startShell = (split) => start({ project: termOf(focusPane())?.project?.id || TM.project, preset: "shell" }, split ? { split } : {});
+// a new tab or split runs a login shell where the focused terminal runs (its Mission and folder), as a terminal app opens one
+// in its folder; with none focused, in the launcher's Mission and folder; with neither, the launcher opens
+const startShell = (split) => { const t = termOf(focusPane()), place = split ? { split } : {};
+  if (t) return start({ from: t.id, preset: "shell" }, place);
+  if (usable(TM.mission) && TM.cwd) return start({ mission: TM.mission, cwd: TM.cwd, preset: "shell" }, place);
+  return run("launch"); };
 /** What a key (or a toolbar button) asks; false: not on this page (copy mode, workspaces), or nothing to do (one pane, no
  * such tab), so the key goes to the terminal. */
 function run(act, arg) {
@@ -356,7 +433,7 @@ function run(act, arg) {
     // with a pane open: the launcher as a popover over the panes, and again closes it; with none: the empty area's own
     // launcher, its command field focused
     case "launch": { if (!TM.canWrite) return false; if (!document.querySelector("[data-term-detail]")) { TM.showNew = false; document.getElementById("termCmd")?.focus(); return true; }
-      TM.showNew = !TM.showNew; if (TM.showNew) { TM.openIn = "tab"; TM.popIn = false; } render(); if (TM.showNew) document.getElementById("termCmd")?.focus(); else focusTerm(); return true; }
+      TM.showNew = !TM.showNew; if (TM.showNew) { TM.openIn = "tab"; TM.popIn = false; } render(); if (TM.showNew) { document.getElementById("termCmd")?.focus(); freshMissions().then((ch) => { if (ch) relaunchAny(); }); } else focusTerm(); return true; }
     case "kill": if (!TM.canWrite || !t?.running) return false; termOp(t.id, "kill"); return true;
     // a terminal from before Studio restarted has no command to run again here: start a new one
     case "restart": if (!TM.canWrite || !t || t.restored) return false; termOp(t.id, "restart"); return true;
@@ -385,8 +462,10 @@ function run(act, arg) {
   redo(); return true;
 }
 TM.run = run;
+// the Mission page's Terminals section draws its rows with these (public/missions.js)
+Object.assign(TM, { markEl: (t) => markEl(t), stateText: (t) => stateText(t), folderName, branchOf: (t) => branchOf(t) });
 const pickRows = () => { const q = (TM.ui.picker?.q || "").toLowerCase();
-  return (TM.list || []).filter((t) => !q || `${t.label} ${t.project.name} ${t.command}`.toLowerCase().includes(q)); };
+  return (TM.list || []).filter((t) => !q || `${t.label} ${missionOf(t)?.title || ""} ${folderName(t)} ${t.command}`.toLowerCase().includes(q)); };
 const choose = (id) => { TM.ui.picker = null; reveal(id); redo(); };
 // the keys: in the capture phase, ahead of xterm, so a chord that is Studio's never also reaches the shell; anything else
 // (plain keys, Ctrl+C, an unmapped chord) is left alone and goes to the terminal or the field
@@ -431,8 +510,8 @@ const asking = (t) => !!t && t.running && t.state === "waiting" && (!!t.ask || t
 const stateText = (t) => { if (t.running && t.state === "waiting" && !asking(t)) return T("Idle at its prompt", "在提示字元閒置");
   const [, l] = STATE[t.state] || STATE.working; return l() + (t.state === "exited" ? (t.signal ? ` ${t.signal}` : t.exitCode != null ? ` ${t.exitCode}` : "") : ""); };
 // ---------- the session list, the panes' headers and the status bar (docs/units/web-terminal.md, "The page") ----------
-// Every terminal, grouped by project (for now: the list will group by Mission once a terminal carries its Mission), each row
-// with its branch as small metadata; "waiting on you" first.
+// Every terminal, grouped by Mission (the Unfiled ones, of no Mission, after them), each row with its folder and branch as
+// small metadata; "waiting on you" first, the ended ones in no tab folded at the foot.
 P.splitR ??= '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>';
 P.splitD ??= '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/>';
 P.dots ??= '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>';
@@ -443,7 +522,6 @@ const markEl = (t) => h("i", { class: `wt-dot ${markOf(t)}`, role: "img", "aria-
 const AGENT = { claude: ["✻", "Claude Code"], codex: ["◎", "Codex"], cursor: ["◇", "Cursor Agent"], aider: ["a", "aider"], opencode: ["o", "opencode"], gemini: ["✦", "Gemini CLI"], amp: ["≫", "Amp"], shell: ["$", "Shell"] };
 const glyph = (t) => { const a = AGENT[t.kind]; return h("span", { class: `wt-ag ag-${a ? t.kind : "custom"}`, title: a ? a[1] : T("Command", "指令"), "aria-hidden": "true" }, a ? a[0] : "▸"); };
 const gitOf = (t) => t.git?.end || t.git?.start || null;
-const folderOf = (t) => String(t.project?.path || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || t.project?.name || "";
 // the branch, or a detached head's short id; null outside a git checkout
 const branchOf = (t) => { const g = gitOf(t); return !g ? null : g.branch || (g.head ? String(g.head).slice(0, 7) : null); };
 const ageOf = (iso) => { const ms = Date.now() - Date.parse(iso || ""); if (!(ms >= 0)) return ""; const m = Math.floor(ms / 60000);
@@ -456,7 +534,7 @@ async function loadPrs(force = false) {
   try { const r = await fetch("/api/prs"); if (!r.ok) return; const j = await r.json(); TM.prs = [...(j.rows || []), ...(j.merged || [])]; if (onPage()) redraw(); } catch {}
 }
 window.liveListen?.("prs", () => { if (onPage()) loadPrs(true); });
-const prOf = (t, branch) => (!branch || !TM.prs ? null : TM.prs.find((r) => r.project?.id === t.project?.id && r.headRef === branch) || null);
+const prOf = (t, branch) => (!branch || !TM.prs ? null : TM.prs.find((r) => !!t.project?.id && r.project?.id === t.project.id && r.headRef === branch) || null);
 function prChip(r) {
   const V = window.crewPrView, open = !!r.next, word = open ? V?.nextWord?.(r.next) || "" : r.tab === "live" ? T("Live", "已上線") : T("Merged", "已合併");
   const tone = open ? V?.tone?.(r.next.kind) || "" : r.tab === "live" ? "ok" : "";
@@ -465,51 +543,86 @@ function prChip(r) {
 }
 // a row of the list opens its terminal as Go to does (its tab, or a new one), and the keys go to it; a modified click is the browser's
 const openRow = (t) => (e) => { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); choose(t.id); };
-// the list's search: free words over a terminal's name, id, project, command, branch and question; state:… and project:…
-// filter as the old list's facets did (the value matches from its start, in either Chinese script)
+// the list's search: free words over a terminal's name, id, Mission, folder, command, branch and question; state:…,
+// mission:… (its title or id; "unfiled" for none) and repo:… / folder:… (the folder's name) filter as the old list's facets
+// did (the value matches from its start, in either Chinese script)
 const STATE_WORDS = { working: ["working", "執行中"], waiting: ["waiting for you", "等你"], idle: ["idle", "閒置"], done: ["done", "完成", "ended", "已結束"], exited: ["exited", "已結束", "ended"] };
+const UNFILED_WORDS = ["unfiled", "未歸檔", "none"];
 function matches(t, q) {
   const LT = window.crewListTools; if (!q.trim() || !LT) return true;
-  const { free, tok } = LT.parse(q, ["state", "project"]), n = LT.norm, m = markOf(t);
-  const hay = n([t.label, t.id, t.project?.name, t.command, branchOf(t), t.ask].filter(Boolean).join("\n"));
+  const { free, tok } = LT.parse(q, ["state", "mission", "repo", "folder"]), n = LT.norm, m = markOf(t), ms = missionOf(t), fld = folderName(t);
+  const hay = n([t.label, t.id, ms?.title, ms?.id, fld, baseName(t.cwd), t.command, branchOf(t), t.ask].filter(Boolean).join("\n"));
   const st = [t.state, m, ...(STATE_WORDS[m] || []), ...(STATE_WORDS[t.state] || [])].map(n);
-  return free.every((w) => hay.includes(w)) && (tok.state || []).every((w) => st.some((v) => v.startsWith(w))) && (tok.project || []).every((w) => n(t.project?.name || "").startsWith(w));
+  const mis = (ms ? [ms.title, ms.id] : UNFILED_WORDS).map(n), where = [fld, baseName(t.cwd), fld.split("/").pop()].filter(Boolean).map(n);
+  return free.every((w) => hay.includes(w)) && (tok.state || []).every((w) => st.some((v) => v.startsWith(w))) && (tok.mission || []).every((w) => mis.some((v) => v.startsWith(w)))
+    && [...(tok.repo || []), ...(tok.folder || [])].every((w) => where.some((v) => v.startsWith(w)));
 }
 // the ended terminals in no tab fold into one group at the foot of the list (open or folded, this browser's choice), so a
-// long tail of ended shells never buries the live ones; one in a tab stays with its project, dimmed with its mark
+// long tail of ended shells never buries the live ones; one in a tab stays with its Mission, dimmed with its mark
 const ENDK = "crew.term.ended";
 TM.showEnded = (() => { try { return localStorage.getItem(ENDK) === "1"; } catch { return false; } })();
+// "File under a Mission…" on an Unfiled row: the Missions that take terminals, each a button; Esc or a click elsewhere closes
+function assignPop(t) {
+  const ms = TM.missions.filter((m) => m.status !== "done");
+  const close = () => { TM.assign = null; patchList(); document.querySelector(`[data-sl-assign="${CSS.escape(t.id)}"]`)?.focus(); };
+  return h("div", { class: "wt-assign-pop", role: "menu", tabindex: "-1", "data-sl-assign-pop": t.id, "aria-label": T(`File ${t.label} under a Mission`, `把 ${t.label} 歸到任務目標`),
+    onclick: (e) => e.stopPropagation(),
+    onkeydown: (e) => { const xs = [...e.currentTarget.querySelectorAll("[role=menuitem]:not([disabled])")], i = xs.indexOf(document.activeElement);
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+      else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && xs.length) { e.preventDefault(); xs[(i + (e.key === "ArrowDown" ? 1 : -1) + xs.length) % xs.length]?.focus(); } } },
+    h("div", { class: "wt-assign-h" }, T(`File “${t.label}” under which Mission?`, `「${t.label}」歸到哪個任務目標？`)),
+    // only a Mission that knows this terminal's folder takes it (the server checks it again); the others say why
+    ms.length ? ms.map((m) => { const knows = (m.folders || []).some((f) => f.path === t.cwd);
+      return h("button", { type: "button", role: "menuitem", class: "wt-assign-m", "data-sl-assign-to": m.id, disabled: knows ? null : true,
+        title: knows ? m.title : T(`${m.title} does not know ${folderName(t)}: add the folder to its materials first`, `${m.title} 還不認得 ${folderName(t)}：先把資料夾加到它的資料`), onclick: () => fileUnder(t.id, m.id) },
+        missionMark(m), h("span", {}, m.title), knows ? null : h("small", { class: "wt-assign-no" }, T("not its folder", "不是它的資料夾"))); })
+      : h("p", { class: "faint" }, T("No Mission yet. ", "還沒有任務目標。"), h("a", { href: "#/missions" }, T("Start one", "建立一個"))),
+    h("p", { class: "faint wt-assign-f" }, T("It keeps running; it only moves from Unfiled to that Mission.", "terminal 照常執行，只是從「未歸檔」搬到任務目標底下。")));
+}
+addEventListener("pointerdown", (e) => { if (TM.assign && !e.target.closest?.("[data-sl-assign-pop], [data-sl-assign]")) { TM.assign = null; patchList(); } }, true);
 function sessionBody(ft) {
   const all = TM.list || [], q = TM.slQ || "", list = all.filter((t) => matches(t, q)), tabNo = new Map(), shown = new Set(panesOf(curTab()?.root).map((pn) => pn.term));
   TM.lay.tabs.forEach((x, i) => panesOf(x.root).forEach((pn) => { if (!tabNo.has(pn.term)) tabNo.set(pn.term, i + 1); }));
   const right = (t) => (tabNo.has(t.id) && !shown.has(t.id) ? h("span", { class: "wt-tabno", title: T(`In tab ${tabNo.get(t.id)}`, `在第 ${tabNo.get(t.id)} 個分頁`) }, String(tabNo.get(t.id)))
     : h("span", { class: "wt-sr" }, t.running ? (tabNo.has(t.id) ? ageOf(t.startedAt) : T("not shown", "未顯示")) : stateText(t)));
   // a row is a block, not a link: its link is the top line (the keyboard's stop; Enter opens), and the line under it holds the
-  // branch and the pull request's own link, so no link sits in another; a click anywhere on the row but that chip opens
-  const row = (t, withProject) => { const b = branchOf(t), pr = prOf(t, gitOf(t)?.branch);
-    return h("div", { class: `wt-srow${ft?.id === t.id ? " cur" : ""}${tabNo.has(t.id) ? "" : " off"}${t.running ? "" : " ended"}${asking(t) ? " asks" : ""}`, "data-sl-row": t.id,
-      onclick: (e) => { if (e.target.closest?.(".wt-prchip")) return; openRow(t)(e); } },
+  // folder and branch (an Unfiled row's "File under a Mission…" too), the one under that the pull request's own link, so no
+  // link sits in another; a click anywhere on the row but those opens
+  const row = (t, withMission) => { const b = branchOf(t), pr = prOf(t, gitOf(t)?.branch), fld = folderName(t), unf = !missionOf(t) && TM.canWrite;
+    return h("div", { class: `wt-srow${unf ? " unf" : ""}${ft?.id === t.id ? " cur" : ""}${tabNo.has(t.id) ? "" : " off"}${t.running ? "" : " ended"}${asking(t) ? " asks" : ""}`, "data-sl-row": t.id,
+      onclick: (e) => { if (e.target.closest?.(".wt-prchip, .wt-assign, .wt-assign-pop")) return; openRow(t)(e); } },
       h("a", { class: "wt-slink", href: `#/terminals/${encodeURIComponent(t.id)}`, "data-term-row": t.id, "aria-current": ft?.id === t.id ? "true" : null,
-        title: `${t.label} · ${stateText(t)}${tabNo.has(t.id) ? "" : T(" · in no tab", " · 沒在分頁裡")}${b ? `\n${b}` : ""}\n${t.command}` },
+        title: `${t.label} · ${stateText(t)}${tabNo.has(t.id) ? "" : T(" · in no tab", " · 沒在分頁裡")}\n${t.cwd || ""}${b ? ` · ${b}` : ""}\n${t.command}` },
         markEl(t), glyph(t), h("span", { class: "wt-st" }, t.label), right(t)),
-      b || t.restored ? h("div", { class: "wt-smeta", "data-sl-branch": b ?? "" }, b ? [icon("branch", "ic xs"), h("span", { class: "wt-sb", title: b }, b)] : null,
-        t.restored ? h("span", { class: "wt-srest", "data-term-row-restored": t.id }, T(t.stopped ? "stopped by Studio's restart" : "before the restart", t.stopped ? "Studio 重啟時停掉" : "重啟前")) : null) : null,
-      // the line under the branch: the project (in the Ended group, which mixes projects) and the pull request's chip
-      withProject || pr ? h("div", { class: "wt-smeta wt-spr" }, withProject ? h("span", { class: "wt-sproj-n" }, t.project?.name || "") : null, pr ? prChip(pr) : null) : null); };
+      unf ? h("button", { type: "button", class: "wt-assign", "data-sl-assign": t.id, "aria-expanded": String(TM.assign === t.id), "aria-label": T(`File ${t.label} under a Mission…`, `把 ${t.label} 加到任務目標…`), title: T("File this terminal under a Mission", "把這個 terminal 歸到一個任務目標"),
+        onclick: (e) => { e.stopPropagation(); TM.assign = TM.assign === t.id ? null : t.id; patchList(); if (TM.assign) (document.querySelector("[data-sl-assign-pop] [role=menuitem]:not([disabled])") || document.querySelector("[data-sl-assign-pop]"))?.focus(); } }, T("File under…", "加到任務目標…")) : null,
+      h("div", { class: "wt-smeta", "data-sl-branch": b ?? "", "data-sl-folder": fld },
+        fld ? h("span", { class: "wt-sf", title: t.cwd || "" }, fld) : null,
+        b ? [fld ? h("span", { class: "wt-sdot", "aria-hidden": "true" }, "·") : null, icon("branch", "ic xs"), h("span", { class: "wt-sb", title: b }, b)] : null,
+        t.restored ? h("span", { class: "wt-srest", "data-term-row-restored": t.id }, T(t.stopped ? "stopped by Studio's restart" : "before the restart", t.stopped ? "Studio 重啟時停掉" : "重啟前")) : null),
+      unf && TM.assign === t.id ? assignPop(t) : null,
+      // the line under it: the Mission (in the Ended group, which mixes Missions) and the pull request's chip
+      withMission || pr ? h("div", { class: "wt-smeta wt-spr" }, withMission ? h("span", { class: "wt-sproj-n", "data-sl-row-mission": t.mission || "" }, missionOf(t)?.title || T("Unfiled", "未歸檔")) : null, pr ? prChip(pr) : null) : null); };
   const asks = list.filter(asking);
   const needs = asks.length ? h("div", { class: "wt-needs", "data-sl-needs": String(asks.length) },
     h("div", { class: "wt-sgrp" }, h("i", { class: "wt-dot waiting", "aria-hidden": "true" }), T(`Waiting on you · ${asks.length}`, `等你處理 · ${asks.length}`)),
     asks.map((t) => h("a", { class: "wt-nrow", href: `#/terminals/${encodeURIComponent(t.id)}`, "data-sl-ask": t.id, title: t.ask || "", onclick: openRow(t) },
-      glyph(t), h("b", {}, t.label), h("span", { class: "wt-q" }, t.ask || T("Waiting for your answer", "等你回覆"))))) : null;
+      glyph(t), h("b", {}, `${missionOf(t)?.title || T("Unfiled", "未歸檔")} · ${t.label}`), h("span", { class: "wt-q" }, t.ask || T("Waiting for your answer", "等你回覆"))))) : null;
   // a search shows every match where it belongs; without one, the ended terminals in no tab are the folded group
   const folds = (t) => !q.trim() && !t.running && !tabNo.has(t.id), main = list.filter((t) => !folds(t)), ended = list.filter(folds);
-  // projects in the order Studio lists them, then any other a terminal names; terminals in the list's order
-  const groups = new Map(), order = TM.projects.map((x) => x.id);
-  for (const t of main) { const pid = t.project?.id ?? ""; if (!groups.has(pid)) groups.set(pid, { p: t.project || {}, terms: [] }); groups.get(pid).terms.push(t); }
-  const rank = (pid) => { const i = order.indexOf(pid); return i < 0 ? order.length : i; };
-  const projs = [...groups.entries()].sort((a, b) => rank(a[0]) - rank(b[0])).map(([pid, g]) => h("div", { class: "wt-sproj", "data-sl-project": pid },
-    h("div", { class: "wt-pj" }, icon("folder", "ic sm"), h("span", {}, g.p.name || pid), h("span", { class: "faint" }, ` · ${g.terms.length}`)),
-    g.terms.map((t) => row(t))));
+  // a group per Mission, in the Missions' own order (active, paused, done; the latest first), its terminals the latest first;
+  // a terminal of no Mission (or of one that is gone) is Unfiled
+  const recent = (a, b) => String(b.startedAt || "").localeCompare(String(a.startedAt || ""));
+  const groups = new Map(), unfiled = [];
+  for (const t of main) { const m = missionOf(t); if (!m) { unfiled.push(t); continue; } if (!groups.has(m.id)) groups.set(m.id, []); groups.get(m.id).push(t); }
+  const mgroups = TM.missions.filter((m) => groups.has(m.id)).map((m) => { const ts = groups.get(m.id).sort(recent);
+    return h("div", { class: "wt-mgrp", "data-sl-mission": m.id },
+      h("div", { class: "wt-mh" }, missionMark(m), h("span", { class: "wt-mt", title: m.title }, m.title), h("span", { class: "faint wt-mn" }, `· ${ts.length}`),
+        h("a", { class: "wt-mgo", href: `#/mission/${encodeURIComponent(m.id)}`, "data-sl-mission-link": m.id, title: T(`Open the Mission: ${m.title}`, `打開任務目標：${m.title}`) }, T("Mission", "任務目標"), icon("chev", "ic xs"))),
+      ts.map((t) => row(t))); });
+  const unf = unfiled.length ? h("div", { class: "wt-unf", "data-sl-unfiled": String(unfiled.length) },
+    h("div", { class: "wt-uh" }, icon("box", "ic sm"), T(`Unfiled · ${unfiled.length}`, `未歸檔 · ${unfiled.length}`)),
+    unfiled.sort(recent).map((t) => row(t))) : null;
   const endGroup = ended.length ? h("div", { class: "wt-sended", "data-sl-ended-group": String(ended.length) },
     h("button", { type: "button", class: "wt-sgrp wt-sended-t", "data-sl-ended": "1", "aria-expanded": String(TM.showEnded),
       onclick: (e) => { e.stopPropagation(); TM.showEnded = !TM.showEnded; try { localStorage.setItem(ENDK, TM.showEnded ? "1" : "0"); } catch {} patchList(); } },
@@ -517,16 +630,17 @@ function sessionBody(ft) {
     TM.showEnded ? ended.map((t) => row(t, true)) : null) : null;
   const none = !all.length ? h("p", { class: "faint wt-snone" }, T("No terminals yet.", "還沒有終端機。"))
     : !list.length ? h("p", { class: "faint wt-snone", "data-sl-nomatch": "1" }, T("No terminal matches.", "沒有符合的終端機。")) : null;
-  return [needs, ...projs, endGroup, none];
+  return [needs, ...mgroups, unf, endGroup, none];
 }
 // the list's rows again, in place (the search box and the scroll stay)
 function patchList() { const old = document.querySelector(".wt-sl-body"); if (!old) return; const nw = h("div", { class: "wt-sl-body" }, sessionBody(termOf(focusPane()))), top = old.scrollTop;
   old.replaceWith(nw); nw.scrollTop = top; }
 function sessionList(ft) {
   const n = (TM.list || []).length, ended = (TM.list || []).filter((t) => !t.running).length, p = plat(), inT = inTab();
-  // the search box: it filters the list as it is typed (state:, project:); Enter opens the first match, Esc clears it
+  // the search box: it filters the list as it is typed (state:, mission:, repo: or folder:); Enter opens the first match, Esc clears it
   const q = h("input", { type: "text", role: "searchbox", class: "wt-sl-q", "data-sl-q": "1", value: TM.slQ, autocomplete: "off", spellcheck: "false",
-    "aria-label": T("Search terminals", "搜尋終端機"), placeholder: T("Search… state: project:", "搜尋…  state: project:"),
+    "aria-label": T("Search terminals", "搜尋終端機"), placeholder: T("Search… state: mission: folder:", "搜尋…  state: mission: folder:"),
+    title: T("Free words, or state:waiting, mission:<title>, repo:<name>, folder:<name>", "自由文字，或 state:waiting、mission:<任務目標>、repo:<名稱>、folder:<名稱>"),
     oninput: (e) => { if (!composing(e)) typed(e.target); },
     onkeydown: (e) => { if (composing(e)) return;
       if (e.key === "Escape" && TM.slQ) { e.preventDefault(); e.stopPropagation(); TM.slQ = ""; e.target.value = ""; patchList(); }
@@ -539,7 +653,7 @@ function sessionList(ft) {
   q.addEventListener("compositionend", (e) => { composingNow = false; typed(e.target); });
   q.addEventListener("blur", () => { composingNow = false; });
   return h("aside", { class: "wt-sl", "aria-label": T("Terminal sessions", "終端機 session") },
-    h("div", { class: "wt-sl-h" }, h("h1", {}, T("Terminals", "終端機")),
+    h("div", { class: "wt-sl-h" }, h("h1", {}, T("Terminals", "終端機"), h("span", { class: "wt-sl-sub" }, T("by Mission", "依任務目標"))),
       h("button", { type: "button", class: "wt-tbtn", "data-sl-goto": "1", "aria-label": T("Go to any terminal", "跳到任一終端機"),
         title: `${T("Go to any terminal", "跳到任一終端機")} (${K.useNow("goto", p, inT)})`, onclick: () => run("goto") }, icon("search")),
       TM.canWrite ? h("button", { type: "button", class: "wt-tbtn", "data-sl-launch": "1", "aria-label": T("Launch an agent or a command", "啟動 agent 或指令"),
@@ -555,7 +669,8 @@ function toggleList() { TM.listOpen = !TM.listOpen; try { localStorage.setItem(L
   document.querySelector(".wt-full")?.classList.toggle("no-list", !TM.listOpen); document.querySelector("[data-term-list]")?.setAttribute("aria-pressed", String(TM.listOpen)); }
 const listButton = () => h("button", { type: "button", class: "wt-tbtn wt-ltog", "data-term-list": "1", "aria-pressed": String(TM.listOpen), "aria-label": T("Session list", "Session 列表"),
   title: T("Show / hide the session list", "顯示 / 隱藏 session 列表"), onclick: (e) => { e.stopPropagation(); toggleList(); focusTerm(); } }, icon("sidebar"));
-// a pane's slim header: the agent, its name, where it runs (project / checkout, branch), its state, and the pane's actions.
+// a pane's slim header: the agent, its name, its Mission (a chip that opens the Mission), where it runs (folder · branch), its
+// state, and the pane's actions.
 // Its buttons are the ⋯ menu's harmless items (split, zoom, close pane: never Stop or Remove, which stay in the menu)
 function paneHead(t, n, tab) {
   const b = branchOf(t), p = plat(), inT = inTab(), many = panesOf(tab.root).length > 1;
@@ -565,8 +680,9 @@ function paneHead(t, n, tab) {
   const says = asking(t) && t.ask ? t.ask : stateText(t);
   return h("div", { class: "wt-ph", "data-pane-head": t.id },
     markEl(t), glyph(t), h("span", { class: "wt-pn" }, t.label),
-    h("span", { class: "wt-pw" }, folderOf(t) && folderOf(t) !== t.project?.name ? `${t.project?.name ?? ""} / ${folderOf(t)}` : t.project?.name ?? ""),
-    b ? h("span", { class: "wt-pb" }, icon("branch", "ic xs"), b) : null,
+    missionChip(t),
+    h("span", { class: "wt-pw", title: t.cwd || "" }, folderName(t)),
+    b ? h("span", { class: "wt-pb" }, h("span", { class: "wt-sdot", "aria-hidden": "true" }, "·"), icon("branch", "ic xs"), b) : null,
     h("span", { class: `wt-ps ${markOf(t)}`, title: says }, says),
     !t.running && TM.canWrite ? h("span", { class: "wt-pend", "data-pane-ended": t.id }, [!t.restored ? `${K.useNow("restart", plat(), inTab())} ${T("restart", "重新啟動")}` : null, `${K.useNow("dismiss", plat(), inTab())} ${T("remove", "移除")}`].filter(Boolean).join(" · ")) : null,
     tab.zoom === n.id ? h("span", { class: "wt-ptag" }, T("Zoomed", "已放大")) : null,
@@ -575,6 +691,13 @@ function paneHead(t, n, tab) {
       TM.canWrite ? act("splitRight", "splitR", "Split right", "向右分割") : null, TM.canWrite ? act("splitDown", "splitD", "Split down", "向下分割") : null,
       many || tab.zoom ? act("zoom", tab.zoom ? "collapse" : "expand", tab.zoom ? "Restore" : "Zoom", tab.zoom ? "還原" : "放大") : null,
       act("menu", "dots", "Terminal menu", "終端機選單"), act("closePane", "x", "Close pane (its terminal keeps running)", "關閉窗格（終端機照常執行）")));
+}
+// the pane's Mission: its mark and title, a link to its page; a terminal of no Mission says Unfiled
+function missionChip(t) {
+  const m = missionOf(t);
+  if (!m) return h("span", { class: "wt-pm none", "data-pane-mission": "" }, T("Unfiled", "未歸檔"));
+  return h("a", { class: "wt-pm", href: `#/mission/${encodeURIComponent(m.id)}`, "data-pane-mission": m.id, title: T(`Mission: ${m.title}`, `任務目標：${m.title}`),
+    onclick: (e) => e.stopPropagation(), onmousedown: (e) => e.stopPropagation() }, missionMark(m), h("span", {}, m.title));
 }
 // the status bar: how many terminals are in each state, and the key table
 function statusBar() {
@@ -594,7 +717,7 @@ function tabEls() {
   return TM.lay.tabs.map((x, i) => { const ts = panesOf(x.root).map(termOf).filter(Boolean), ft = termOf(focusPane(x));
     const st = ts.map((t) => (t.running || t.state !== "waiting" ? t.state : "done")).sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b))[0] || "working";
     const asks = ts.some(asking), mark = st === "waiting" ? (asks ? "waiting" : "idle") : st;
-    const says = ts.map((t) => `${t.label} · ${t.project.name} · ${stateText(t)}${t.ask && t.state === "waiting" ? `: ${t.ask}` : ""}`).join("\n");
+    const says = ts.map((t) => `${t.label} · ${placeText(t)} · ${stateText(t)}${t.ask && t.state === "waiting" ? `: ${t.ask}` : ""}`).join("\n");
     return h("div", { class: "wt-tab", role: "tab", "data-term-tab": x.id, "aria-selected": String(i === TM.lay.cur), title: says,
       onclick: () => { TM.lay.cur = i; redo(); }, ondblclick: () => { TM.ui.naming = { tab: x.id }; redo(); } },
       h("i", { class: `wt-dot ${mark}`, "data-term-state": st, "data-term-asks": asks ? "1" : null, role: "img", "aria-label": ts.map(stateText).join(", "), title: ts.map(stateText).join(", ") }), h("span", { class: "wt-tname" }, x.name || ft?.label || "…"),
@@ -638,8 +761,8 @@ function menuInfo(t) {
   if (!t) return null;
   const rv = reviewState(t);
   return h("div", { class: "wt-minfo" },
-    h("div", { class: "wt-mtitle" }, h("b", {}, t.label), h("span", { class: "faint" }, ` · ${t.project.name}`), badge(t)),
-    h("div", { class: "faint wt-cmd", title: `${t.command}\n${t.project.path}` }, h("code", {}, t.command), T(` in ${t.project.path}`, ` 於 ${t.project.path}`)),
+    h("div", { class: "wt-mtitle" }, h("b", {}, t.label), h("span", { class: "faint" }, ` · ${missionOf(t)?.title || T("Unfiled", "未歸檔")}`), badge(t)),
+    h("div", { class: "faint wt-cmd", title: `${t.command}\n${t.cwd}` }, h("code", {}, t.command), T(` in ${t.cwd}`, ` 於 ${t.cwd}`)),
     restoredNote(t),
     t.ask && t.state === "waiting" ? h("div", { class: "wt-ask", "data-term-ask": "1" }, T("Asks: ", "問你："), t.ask) : null,
     rv ? h("div", { class: "faint wt-review", "data-term-review": t.id }, rv.where, rv.why ? h("span", {}, rv.why) : null) : null,
@@ -717,10 +840,10 @@ function pickerSheet() {
   setTimeout(() => { const q = document.getElementById("termPickQ"); if (q && document.activeElement !== q) q.focus(); }, 0);
   return h("div", { class: "wt-veil", "data-term-picker": "1", onclick: (e) => { if (e.target === e.currentTarget) { TM.ui.picker = null; redo(); } } },
     h("div", { class: "card wt-sheet", role: "dialog", "aria-label": T("Go to a terminal", "跳到終端機") },
-      h("div", { class: "wt-sh" }, h("input", { id: "termPickQ", type: "text", autocomplete: "off", spellcheck: "false", value: TM.ui.picker.q, placeholder: T("Find a terminal: agent, project, command", "找終端機：agent、專案、指令"),
+      h("div", { class: "wt-sh" }, h("input", { id: "termPickQ", type: "text", autocomplete: "off", spellcheck: "false", value: TM.ui.picker.q, placeholder: T("Find a terminal: agent, Mission, folder, command", "找終端機：agent、任務目標、資料夾、指令"),
         oninput: (e) => { TM.ui.picker.q = e.target.value; TM.ui.picker.sel = 0; render(); } })),
       h("div", { class: "wt-pick" }, list.length ? list.map((t, i) => h("div", { class: `wt-prow${i === sel ? " sel" : ""}`, "data-pick": t.id, onclick: () => choose(t.id) },
-        h("b", {}, t.label), h("span", { class: "faint" }, t.project.name), badge(t))) : h("p", { class: "faint" }, T("No terminal matches.", "沒有符合的終端機。")))));
+        h("b", {}, t.label), h("span", { class: "faint" }, placeText(t)), badge(t))) : h("p", { class: "faint" }, T("No terminal matches.", "沒有符合的終端機。")))));
 }
 function namingSheet() {
   const tab = TM.lay.tabs.find((x) => x.id === TM.ui.naming.tab); if (!tab) { TM.ui.naming = null; return null; }
@@ -738,8 +861,13 @@ function focusView(arg) {
   if (!TM.lay.tabs.length && !TM.autoOpened && !arg) TM.list.filter((t) => t.running).forEach((t) => openTab(t.id));
   TM.autoOpened = true;
   const tab = gone ? null : curTab(), t = termOf(focusPane(tab)), open = !!(tab && t);
+  // from a Mission's page (?mission=): the launcher, preset to that Mission (over the panes, or the empty area's own)
+  const came = TM.canWrite && cameFrom();
+  if (came) { if (open) { TM.showNew = true; TM.openIn = "tab"; TM.popIn = false; } setTimeout(() => document.getElementById(open ? "termCmd" : "termMission")?.focus(), 0); }
   if (!gone) queueMicrotask(syncHash);
   if (!open) TM.showNew = false;
+  // the empty area's launcher is open: the Missions read again (at most every few seconds), so one made since shows
+  if (!open && TM.canWrite) freshMissions(false).then((ch) => { if (ch) relaunchAny(); });
   queueMicrotask(tabsOver);
   queueMicrotask(() => loadPrs());
   // one layout in every state: the session list beside the work area (the strip: the list's button, the tabs, a new tab,
@@ -778,32 +906,42 @@ function voidArea(gone) {
 }
 
 // ---------- the page ----------
-const warnText = (proj) => T(`Not sandboxed: runs with your user's full permissions in ${proj.path}`, `不在沙箱內：以你的使用者完整權限在 ${proj.path} 執行`);
-// The launcher (the prototype's new-session flow, as far as Studio has the data): the agent presets as one compact row, the
-// project, the sandbox warning as one quiet line, and a command of the captain's own. Inline in the empty pane area, and the
-// same as a popover over the panes (Launch…, ⌥⌘N)
+const warnText = (path) => T(`Not sandboxed: runs with your user's full permissions in ${path}`, `不在沙箱內：以你的使用者完整權限在 ${path} 執行`);
+// The launcher (the prototype's new-session flow, as far as Studio has the data): the Mission first (a terminal belongs to
+// one), then the folder (one the Mission knows: its folders and its PRs' repository checkouts, or one chosen in Finder now,
+// which joins its materials), the agent presets as one compact row, the sandbox warning naming the folder as one quiet line,
+// and a command of the captain's own. Inline in the empty pane area, and the same as a popover over the panes (Launch…, ⌥⌘N)
 function launcher(pop) {
   if (!TM.canWrite) return h("div", { class: "card x-pad wt-ro", "data-term-readonly": "1" }, h("b", {}, T("View only", "只能檢視")),
     h("p", { class: "faint" }, T("On a phone you can watch terminals and their state. Typing, starting and stopping happen on the Mac.", "手機上可以看終端機與狀態；輸入、啟動和停止要在 Mac 上做。")));
-  const proj = TM.projects.find((p) => p.id === TM.project);
-  const sel = h("select", { id: "termProject", "aria-label": T("Project", "專案"), onchange: (e) => { TM.project = e.target.value; store.set("crew.term.project", TM.project);
-      // the warning follows the project in place: a re-render now would replace a command field the captain is typing in
-      const w = document.querySelector("[data-term-warning]"), pj = TM.projects.find((x) => x.id === TM.project); if (w && pj) { w.textContent = warnText(pj); w.title = warnText(pj); } } },
-    TM.projects.map((p) => h("option", { value: p.id, selected: p.id === TM.project }, p.name)));
+  const ms = TM.missions.filter((m) => m.status !== "done"), m = usable(TM.mission), fs = m?.folders || [], ready = !!(m && TM.cwd && fs.some((f) => f.path === TM.cwd));
+  const msel = h("select", { id: "termMission", "aria-label": T("Mission", "任務目標"), onchange: (e) => { TM.mission = e.target.value; store.set("crew.term.mission", TM.mission); TM.cwd = ""; pickDefaults(); relaunch(pop, "#termMission"); } },
+    ms.map((x) => h("option", { value: x.id, selected: x.id === TM.mission }, `${x.emoji ? `${x.emoji} ` : ""}${x.title}`)));
+  const fsel = h("select", { id: "termFolder", "aria-label": T("Folder", "資料夾"), disabled: !fs.length, onchange: (e) => { TM.cwd = e.target.value; store.set("crew.term.cwd", TM.cwd);
+      // the warning follows the folder in place: a re-render now would replace a command field the captain is typing in
+      const w = document.querySelector("[data-term-warning]"); if (w) { w.textContent = warnText(TM.cwd); w.title = warnText(TM.cwd); } } },
+    fs.length ? fs.map((f) => h("option", { value: f.path, selected: f.path === TM.cwd, title: f.path, "data-folder-kind": f.kind }, f.kind === "repo" ? `${f.label} · ${baseName(f.path)}` : f.label))
+      : h("option", { value: "" }, T("No folder yet", "還沒有資料夾")));
+  const pick = TM.pathPicker && m ? h("button", { type: "button", class: "btn", "data-term-pick": "1", disabled: TM.picking || null, title: T("Choose a folder in Finder: it joins the Mission's materials", "在 Finder 選資料夾：它會加進任務目標的資料"),
+    onclick: () => pickFolder(pop) }, icon("folder", "ic sm"), TM.picking ? T("Choosing…", "選擇中…") : T("Choose folder…", "選資料夾…")) : null;
   const cmd = h("input", { id: "termCmd", type: "text", placeholder: T("Custom command, e.g. npm run dev", "自訂指令，例如 npm run dev"), value: TM.cmd, autocomplete: "off", spellcheck: "false",
-    oninput: (e) => { TM.cmd = e.target.value; }, onkeydown: (e) => { if (e.key === "Enter" && TM.cmd.trim()) { e.preventDefault(); start({ command: TM.cmd }, placeOf(pop)); } } });
+    oninput: (e) => { TM.cmd = e.target.value; }, onkeydown: (e) => { if (e.key === "Enter" && TM.cmd.trim() && ready) { e.preventDefault(); start({ mission: TM.mission, cwd: TM.cwd, command: TM.cmd }, placeOf(pop)); } } });
   const lbl = (en, zh, f) => h(f ? "label" : "div", { class: "wt-lab", for: f || null }, T(en, zh));
   return h("div", { class: `card wt-new${pop ? " wt-popped" : ""}`, "aria-label": T("Launch an agent or a command", "啟動 agent 或指令") },
     h("div", { class: "wt-new-h" }, icon("play", "ic sm"), h("b", {}, T("Launch an agent or a command", "啟動 agent 或指令")), h("kbd", {}, K.useNow("launch", plat(), inTab()))),
+    lbl("Mission", "任務目標", ms.length ? "termMission" : null),
+    ms.length ? h("div", { class: "wt-row" }, m ? missionMark(m) : null, msel)
+      : h("p", { class: "wt-hint", "data-term-nomission": "1" }, T("A terminal belongs to a Mission. Start one first: ", "終端機屬於任務目標，先建立一個："), h("a", { href: "#/missions" }, T("New Mission", "新任務目標"))),
+    m ? [lbl("Folder", "資料夾", "termFolder"), h("div", { class: "wt-row" }, fsel, pick),
+      fs.length ? null : h("p", { class: "wt-hint", "data-term-nofolder": "1" }, pick ? T("This Mission knows no folder yet: choose one in Finder, or add one to its materials.", "這個任務目標還沒有資料夾：在 Finder 選一個，或加到它的資料。")
+        : [T("This Mission knows no folder yet: add one to its ", "這個任務目標還沒有資料夾：加一個到它的"), h("a", { href: `#/mission/${encodeURIComponent(m.id)}` }, T("materials", "資料")), T(" (a path ending in /).", "（以 / 結尾的路徑）。")])] : null,
     lbl("Agent", "Agent"),
     h("div", { class: "wt-presets" }, TM.presets.map((p) => { const a = AGENT[p.kind] || AGENT[p.id] || AGENT[String(p.id).split("-")[0]];
-      return h("button", { type: "button", class: "wt-preset", "data-preset": p.id, disabled: TM.busy || !proj, title: p.path, onclick: () => start({ preset: p.id }, placeOf(pop)) },
+      return h("button", { type: "button", class: "wt-preset", "data-preset": p.id, disabled: TM.busy || !ready, title: p.path, onclick: () => start({ mission: TM.mission, cwd: TM.cwd, preset: p.id }, placeOf(pop)) },
         h("span", { class: "wt-ag", "aria-hidden": "true" }, a ? a[0] : "▸"), p.label); })),
-    lbl("Project", "專案", "termProject"),
-    h("div", { class: "wt-row" }, TM.projects.length ? sel : h("span", { class: "faint" }, T("Register a project first (Projects).", "請先註冊專案（專案頁）。"))),
-    proj ? h("p", { class: "wt-warn", "data-term-warning": "1", title: warnText(proj) }, warnText(proj)) : null,
+    ready ? h("p", { class: "wt-warn", "data-term-warning": "1", title: warnText(TM.cwd) }, warnText(TM.cwd)) : null,
     lbl("Command", "指令", "termCmd"),
-    h("div", { class: "wt-row" }, cmd, h("button", { type: "button", class: "btn primary", "data-term-run": "1", disabled: TM.busy || !proj, onclick: () => TM.cmd.trim() && start({ command: TM.cmd }, placeOf(pop)) }, T("Run", "執行"))),
+    h("div", { class: "wt-row" }, cmd, h("button", { type: "button", class: "btn primary", "data-term-run": "1", disabled: TM.busy || !ready, onclick: () => TM.cmd.trim() && start({ mission: TM.mission, cwd: TM.cwd, command: TM.cmd }, placeOf(pop)) }, T("Run", "執行"))),
     pop ? [lbl("Open in", "開在"), h("div", { class: "seg wt-openin", role: "group", "aria-label": T("Open in", "開在") },
       [["tab", "New tab", "新分頁"], ["right", "Split right", "向右分割"], ["down", "Split down", "向下分割"]].map(([k, en, zh]) => h("button", { type: "button", "data-open-in": k, "aria-pressed": String(TM.openIn === k),
         onclick: (e) => { TM.openIn = k; e.currentTarget.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.openIn === k))); } }, T(en, zh)))),

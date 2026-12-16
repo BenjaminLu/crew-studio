@@ -18,8 +18,14 @@ it. Describe the pages from here, never from memory; read what a Mission holds w
   Below, in order: Waiting on you (open cards of the Mission's Tasks and answered asks), Running (its Tasks and pull
   requests; a pull request shows its stage: In review, Needs a fix, Ready to merge, Rolling out, Live, or Stage unknown
   when pull request watch does not know it; below that, what it waits on, its environments and a service a release may have
-  missed, in the Pull requests page's own words; the ones that need the captain come first), Materials (below) and Asks (who the captain has to ask, what, and whether it
-  is to ask, asked, answered or confirmed).
+  missed, in the Pull requests page's own words; the ones that need the captain come first), Terminals (below), Materials
+  (below) and Asks (who the captain has to ask, what, and whether it is to ask, asked, answered or confirmed).
+- **Terminals (終端機), on a Mission page.** The Mission's web terminals, the latest first: each its state, name, folder and
+  branch; a row opens it on the Terminals page. On the Mac, while the Mission is not done, **Open a terminal** (開終端機)
+  opens the Terminals page's launcher with this Mission chosen: a folder the Mission knows (its folder materials and the
+  checkouts of its pull requests' repositories, or one chosen in Finder there, which joins its materials), then an agent or
+  a command. The Terminals page groups every terminal by Mission; one of no Mission is Unfiled there, with "File under a
+  Mission…".
 - **Materials.** Links, pull requests, files, folders, artifacts, rooms and notes (any other text typed there); on the Mac
   "Choose in Finder…" adds files and folders, several at once. Clicking a row opens that material's review room, always the
   same one: a file is read again at each open, and a link other than a GitHub pull request, repository or folder first asks

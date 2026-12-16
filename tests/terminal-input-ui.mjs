@@ -21,6 +21,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { freePort, waitUp, withSession } from "./boot.mjs";
+import { seedMission } from "./lib/terminal-mission.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), root = join(here, ".."), tmp = mkdtempSync(join(tmpdir(), "crew-terminal-input-ui-"));
 const home = join(tmp, "home"), proj = join(tmp, "proj"), state = join(tmp, "state"), data = join(tmp, "data");
@@ -30,6 +31,8 @@ const ok = (v, n, extra = "") => { if (v) { pass++; console.log("ok " + n); } el
 const until = async (f, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = await f(); if (v) return v; await new Promise((r) => setTimeout(r, 80)); } return null; };
 
 writeFileSync(join(data, "projects.json"), JSON.stringify([{ id: "demo", name: "Demo", path: proj, base: "main", sensitive: [], proposed: null, proposedAt: null, approvedAt: null, enabled: true }]));
+// terminals are Mission-based: the launcher starts in a folder of a Mission (docs/units/web-terminal.md, "Missions")
+seedMission(data, { folders: [proj] });
 writeFileSync(join(home, ".bashrc"), "PS1='$ '\n");
 writeFileSync(join(home, ".zshrc"), "PS1='%% '\n");
 const BUN = process.versions.bun ? process.execPath : execFileSync("which", ["bun"], { encoding: "utf8" }).trim();

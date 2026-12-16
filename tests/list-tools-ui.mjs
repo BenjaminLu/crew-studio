@@ -73,7 +73,7 @@ const open = async (lang, width = 1440) => {
   await ctx.route((u) => Object.hasOwn(API, u.pathname), (r) => r.fulfill({ json: API[new URL(r.request().url()).pathname] }));
   const p = await ctx.newPage(); p.on("pageerror", (e) => errors.push(e.message)); return { p, ctx };
 };
-// the terminals page has no list toolbar: its session list has its own search (state:, project:), checked by
+// the terminals page has no list toolbar: its session list has its own search (state:, mission:, repo:, folder:), checked by
 // tests/terminal-chrome-ui.mjs
 const go = async (p, hash, list) => { await p.goto(`${base}/${hash}`);
   await p.waitForSelector(`[data-lt-count="${list}"]`, { timeout: 20000 }); await p.waitForTimeout(150); };

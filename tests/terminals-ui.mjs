@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { freePort, waitUp, withSession } from "./boot.mjs";
+import { seedMission } from "./lib/terminal-mission.mjs";
 import { checkedTempDir } from "./lib/git-hygiene.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), root = join(here, ".."), tmp = mkdtempSync(join(tmpdir(), "crew-terminals-ui-"));
@@ -47,6 +48,8 @@ execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", 
 execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "init"], { cwd: repoDir });
 writeFileSync(join(data, "projects.json"), JSON.stringify([{ id: "demo", name: "Demo", path: proj, base: "main", sensitive: [], proposed: null, proposedAt: null, approvedAt: null, enabled: true },
   { id: "repo", name: "Repo", path: repoDir, base: "main", sensitive: [], proposed: null, proposedAt: null, approvedAt: null, enabled: true }]));
+// a Mission whose folders are both projects' (terminals are Mission-based: the launcher starts in one of its folders)
+seedMission(data, { folders: [proj, repoDir] });
 // a terminal that ended before Studio (re)started: its record alone, as a redeploy leaves it
 const seededHead = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoDir, encoding: "utf8" }).trim();
 mkdirSync(join(data, "terminals"), { recursive: true, mode: 0o700 });
@@ -83,7 +86,7 @@ try {
   const p = await ctx.newPage(); p.on("pageerror", (e) => errors.push(`desktop: ${e}`));
   await p.goto(base + "/#/terminals");
   ok(await seen(p.locator("[data-term-warning]")), "the Terminals page opens on the desktop");
-  ok((await p.locator("[data-term-warning]").innerText()).includes(`full permissions in ${proj}`) && /Not sandboxed/.test(await p.locator("[data-term-warning]").innerText()), "it says, before anything starts: not sandboxed, full permissions, in the project's path");
+  ok((await p.locator("[data-term-warning]").innerText()).includes(`full permissions in ${proj}`) && /Not sandboxed/.test(await p.locator("[data-term-warning]").innerText()), "it says, before anything starts: not sandboxed, full permissions, in the folder's path");
   ok(await p.locator('[data-preset="claude"]').count() === 1 && await p.locator('[data-preset="shell"]').count() === 1 && await p.locator('[data-preset="aider"]').count() === 0, "presets: the CLIs on PATH and the shell");
   ok(await p.locator("#termRc, .wt-rc").count() === 0 && !/Remote Control/i.test(await p.locator(".wt-new").innerText()), "the launcher has no Remote Control toggle or wording");
   // a terminal that ended before Studio started is listed from its record, marked, and can still be sent for review
@@ -134,7 +137,7 @@ try {
 
   // ---------- Send for review: a finished terminal whose branch has commits ----------
   await launch(p);
-  await p.locator("#termProject").selectOption("repo");
+  await p.locator("#termFolder").selectOption(repoDir);
   const G = "git -c user.name=A -c user.email=a@example.invalid";
   // run from the command field with Enter, as the captain does, and keep a field focused while the command ends by itself
   // (live bug: the review row came only after a reload, because the page is not rebuilt while a field has the focus)

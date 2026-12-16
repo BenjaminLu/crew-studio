@@ -8,12 +8,12 @@ import { registerKind, type Entity, type Sources } from "../registry";
 const termsOf = (s: Sources) => { try { return s.terminals?.() ?? null; } catch { return null; } };
 /** A terminal as an agent reads it: the Terminals page's row without its screen (no ask, no remote-control link). */
 export function terminalRow(t: any) {
-  return { id: t.id, project: t.project?.id ?? null, preset: t.preset ?? null, kind: t.kind, label: t.label, command: t.command, by: t.by, startedAt: t.startedAt, endedAt: t.endedAt ?? null,
+  return { id: t.id, project: t.project?.id || null, preset: t.preset ?? null, kind: t.kind, label: t.label, command: t.command, by: t.by, startedAt: t.startedAt, endedAt: t.endedAt ?? null,
     exitCode: t.exitCode ?? null, signal: t.signal ?? null, state: t.state, reason: t.reason, waitsForInput: t.state === "waiting" && (t.reason === "question" || t.reason === "prompt"), running: !!t.running,
     git: t.git ? { start: t.git.start ? { branch: t.git.start.branch, head: t.git.start.head } : null, end: t.git.end ? { branch: t.git.end.branch, head: t.git.end.head, commits: t.git.end.commits } : null } : null,
     review: t.review ?? null, restored: !!t.restored, stopped: t.stopped ?? null };
 }
-const entity = (t: any): Entity => ({ id: t.id, title: `${t.id} ${t.preset ?? t.kind} (${t.state})`, updatedAt: t.endedAt ?? t.startedAt ?? null, project: t.project?.id ?? null, data: terminalRow(t) });
+const entity = (t: any): Entity => ({ id: t.id, title: `${t.id} ${t.preset ?? t.kind} (${t.state})`, updatedAt: t.endedAt ?? t.startedAt ?? null, project: t.project?.id || null, data: terminalRow(t) });
 const rows = (s: Sources): any[] => { try { return termsOf(s)?.list(true) ?? []; } catch { return []; } };
 const TAIL_MAX = 80;
 /** Did the captain's own message ask to see a terminal's output? It names a terminal and its output or screen. Studio
