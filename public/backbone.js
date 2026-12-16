@@ -111,9 +111,17 @@ const langPicker = () => h("div", { class: "bb-set bb-lang", "data-settings-lang
     h("div", { class: "seg", role: "radiogroup", "aria-labelledby": "settingsLangH", id: "settingsLang" }, window.crewI18n.LANGS.map((l) =>
       h("button", { type: "button", role: "radio", "data-lang-set": l, lang: l, "aria-checked": String(lang === l), "aria-pressed": String(lang === l), onclick: () => setLang(l) },
         h("span", { class: "keep" }, window.crewI18n.NAMES[l]))))));
+// a Mission's lead agent: Claude Code on this model when 開工 starts it (public/missions.js; docs/units/web-terminal.md "The
+// Mission's lead agent"), Opus by default, kept on this device. No confirmation asks for it: this is where it changes.
+const LEAD_MODELS = [["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]];
+const leadPicker = () => { const cur = store.get("crew.lead.model", "opus") || "opus";
+  return h("div", { class: "bb-set bb-lead", "data-settings-lead": "1" }, icon("terminal"),
+    h("span", {}, h("b", { id: "settingsLeadH" }, T("A Mission's lead agent", "任務目標的主 agent")), h("span", { class: "faint" }, T("開工 starts it on this crew, with no confirmation: Claude Code on this model.", "開工時直接用這個 crew，不再確認：Claude Code 加這個模型。")),
+      h("div", { class: "seg", role: "radiogroup", "aria-labelledby": "settingsLeadH" }, LEAD_MODELS.map(([k, l]) => h("button", { type: "button", role: "radio", "data-lead-model": k, "aria-checked": String(cur === k), "aria-pressed": String(cur === k),
+        onclick: (e) => { store.set("crew.lead.model", k); e.currentTarget.parentElement.querySelectorAll("button").forEach((b) => { const on = b.dataset.leadModel === k; b.setAttribute("aria-checked", String(on)); b.setAttribute("aria-pressed", String(on)); }); toast(T(`A Mission's lead agent now starts on Claude Code · ${l}`, `任務目標的主 agent 之後用 Claude Code · ${l} 開工`)); } }, l))))); };
 routes.settings = () => page(T("Settings", "設定"), T("Studio's workflows, crew, skills, projects and Doctor; language, phone pairing, the labs switch, and the operating rules every job gets.", "Studio 的流程、船員、技能、專案和健康檢查；語言、手機配對、實驗功能開關，以及每個工作都會收到的作業規則。"),
   studioSection(),
-  h("div", { class: "card x-pad bb-settings" }, langPicker(),
+  h("div", { class: "card x-pad bb-settings" }, langPicker(), leadPicker(),
     h("a", { class: "bb-set", href: "#/remote" }, icon("monitor"), h("span", {}, h("b", {}, T("Phone pairing", "手機配對")), h("span", { class: "faint" }, T("Planned (labs).", "規劃中（實驗功能）。")))),
     h("a", { class: "bb-set", href: "#/roadmap" }, icon("target"), h("span", {}, h("b", {}, T("Roadmap", "路線圖")), h("span", { class: "faint" }, T("What is planned next, by milestone.", "接下來的規劃，依里程碑。")))),
     h("label", { class: "bb-set" }, h("input", { type: "checkbox", id: "labsToggle", checked: labsOn(), onchange: (e) => { store.set("crew.labs", e.target.checked ? "1" : null); showLabs(); } }),

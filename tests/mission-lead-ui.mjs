@@ -1,0 +1,223 @@
+import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
+// The Mission cockpit in a real browser (public/missions.js, public/terminals.js; docs/units/web-terminal.md "The Mission's
+// lead agent" and "Workflow rounds"), against a stub Studio on temporary data with a stand-in `claude` (a shell script that
+// prints what Claude Code draws for a lead with its subagents, Task(...) lines, and echoes what is typed; no model is called;
+// HOME is a temporary folder, so nothing reaches the real ~/.claude or ~/.codex):
+//   the hero: the Mission's repositories (one with no checkout here marked) and 開工; the PR plan: PR-1…, who carries each
+//   one, 交給 workflow; the dock, empty, offers 開工;
+//   開工: no dialog and no confirmation, one toast 「用預設 crew 開工：Claude Code · Opus（可在設定改）」, exactly one lead
+//   terminal (role lead, on the Mission), its pane first in the dock with the real xterm showing its Task(...) output; the
+//   captain types into it and it answers; a second 開工 focuses the same lead (still one); the model chosen in Settings is
+//   the one started; a Mission that knows no folder says so and starts nothing;
+//   the dock: lead first, then the sandbox pane, then other terminals; Grid and Single; ⌘1–9 reach PR n of the plan;
+//   a workflow Task of the Mission (its round's output: the transcript route, fed a fixture here, as the Task page reads
+//   it): a read-only pane labelled R-<n> · <node> · 沙盒 · 唯讀 (no input element: typing reaches nothing), and 在 Terminal
+//   接手 sends {mission, round} and the new terminal shows in the dock; 交給 workflow opens the same Start panel with the
+//   PR and sends mission and missionPr;
+//   the Terminals page: in the Mission's group the lead (主 agent) first, then the sandbox, then other terminals;
+//   a phone gets no 開工; 390 px has no sideways scroll; light and dark; no page errors; no cost words.
+//   MISSION_LEAD_SHOTS=<dir>  also write screenshots there
+import { execFileSync, spawn } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { freePort, waitUp, withSession } from "./boot.mjs";
+import { checkedTempDir } from "./lib/git-hygiene.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url)), root = join(here, ".."), tmp = realpathSync(mkdtempSync(join(tmpdir(), "crew-mission-lead-ui-")));
+const home = join(tmp, "home"), state = join(tmp, "state"), data = join(tmp, "data"), runtime = join(tmp, "runtime"), bin = join(tmp, "bin");
+for (const d of [home, state, data, bin, join(home, ".codex"), join(home, ".claude")]) mkdirSync(d, { recursive: true });
+writeFileSync(join(home, ".profile"), "PS1='\\W$ '\n");
+let pass = 0, fail = 0, browser, app; const errors = [], shots = process.env.MISSION_LEAD_SHOTS, dialogs = [];
+if (shots) mkdirSync(shots, { recursive: true });
+const ok = (v, n, extra = "") => { if (v) { pass++; console.log("ok " + n); } else { fail++; console.log(("FAIL " + n + " " + extra).trimEnd()); } };
+const seen = async (loc, timeout = 8000) => { try { await loc.first().waitFor({ timeout }); return true; } catch { return false; } };
+const until = async (f, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = await f(); if (v) return v; await new Promise((r) => setTimeout(r, 80)); } return null; };
+const shot = async (p, name) => { if (shots) await p.screenshot({ path: join(shots, name) }); };
+const COST = /\$\s?\d|\bcost\b|\bUSD\b|\bprice\b|\btokens?\b|成本|費用|花費|付費|計費|價格/i;
+
+// the stand-in Claude Code: what the CLI draws for a lead dispatching two subagents, then its prompt; it echoes a line typed
+const E = "\\033";
+writeFileSync(join(bin, "claude"), [
+  "#!/bin/sh",
+  `printf '${E}[38;5;173m✻${E}[0m ${E}[1mWelcome to Claude Code${E}[0m (stand-in)\\n\\n'`,
+  `printf '${E}[2m> You are the lead agent of a Crew Studio Mission…${E}[0m\\n\\n'`,
+  `printf '${E}[38;5;173m●${E}[0m I will carry Payments migration: 2 pull requests in acme/ledger and acme/app.\\n\\n'`,
+  `printf '${E}[32m●${E}[0m ${E}[1mTask${E}[0m(PR-1 Ledger schema · acme/ledger)\\n  ⎿  Read(src/schema.sql)\\n     Bash(git -C ledger switch -c crew/M-01-1-ledger-schema)\\n     ${E}[2m+3 more tool uses${E}[0m\\n'`,
+  `printf '${E}[32m●${E}[0m ${E}[1mTask${E}[0m(PR-2 App checkout v2 · acme/app)\\n  ⎿  Search(pattern: \"/v1/charge\", path: \"src\")\\n     ${E}[2m讀 charge 路徑… (2s)${E}[0m\\n\\n'`,
+  `printf '${E}[38;5;173m✻${E}[0m 2 Tasks running… ${E}[2m(7s · esc to interrupt)${E}[0m\\n\\n'`,
+  `printf '> '`,
+  "while read line; do printf 'You said: %s\\n> ' \"$line\"; done",
+].join("\n") + "\n");
+chmodSync(join(bin, "claude"), 0o755);
+
+// a repository with a github.com origin (a PR of the Mission is in it), and a plain folder
+const ck = checkedTempDir("crew-mission-lead-ui-repo-"), G = ["-c", "user.name=T", "-c", "user.email=t@example.invalid"];
+const ledger = join(ck, "ledger"); mkdirSync(ledger, { recursive: true }); execFileSync("git", ["init", "-q", "-b", "main", ledger]); writeFileSync(join(ledger, "README.md"), "ledger\n");
+execFileSync("git", [...G, "add", "README.md"], { cwd: ledger }); execFileSync("git", [...G, "commit", "-q", "-m", "init"], { cwd: ledger }); execFileSync("git", ["remote", "add", "origin", "https://github.com/acme/ledger.git"], { cwd: ledger });
+const notes = join(tmp, "notes"), wt = join(tmp, "wt-R-7"); for (const d of [notes, wt]) mkdirSync(d, { recursive: true });
+const P = (id, path) => ({ id, name: id, path, base: "main", sensitive: [], proposed: null, proposedAt: null, approvedAt: null, enabled: true });
+writeFileSync(join(data, "projects.json"), JSON.stringify([P("ledger", ledger)]));
+const at = "2026-12-16T00:00:00.000Z";
+const mission = (o) => { mkdirSync(join(data, "missions"), { recursive: true }); writeFileSync(join(data, "missions", `${o.id}.json`), JSON.stringify({ schema: 1, goal: "", status: "active", emoji: null, done: [], materials: [], tasks: [], prs: [], asks: [], createdAt: at, updatedAt: at, ...o })); };
+mission({ id: "M-01", title: "付款系統遷移", goal: "所有付款寫入切到新 ledger，App 改走 /v2，對帳一週零差異。", tasks: ["R-7"], taskPr: { "R-7": "acme/app#1408" }, prs: ["acme/ledger#212", "acme/app#1408"],
+  done: [{ id: "d1", text: "新 ledger 表上線", checked: false, evidence: null }, { id: "d2", text: "App 結帳走 /v2", checked: false, evidence: null }],
+  materials: [{ id: "m1", kind: "link", title: "acme/ledger#88", ref: "https://github.com/acme/ledger/issues/88", source: "manual", addedAt: at }, { id: "m2", kind: "folder", title: "notes", ref: notes, source: "manual", addedAt: at },
+    { id: "m3", kind: "note", title: "Cut-over finding", ref: "SECRET-NOTE-BODY the key is hunter2", source: "manual", addedAt: at }], materialSeq: 3 });
+mission({ id: "M-02", title: "Search revamp" });
+const BUN = process.versions.bun ? process.execPath : execFileSync("which", ["bun"], { encoding: "utf8" }).trim();
+const TOKEN = "mission-lead-ui-session";
+const env = { ...process.env }; for (const k of ["GITHUB_TOKEN", "GH_TOKEN", "CREW_GITHUB_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "CREW_BROWSER", "CREW_APP_WINDOW"]) delete env[k];
+// the round the sandbox pane shows: what GET /api/node-runs/R-7/build/2/transcript answers (a fixture: no workflow runs here)
+const SB = { id: "S-R-7", run: "R-7", mission: "M-01", pr: "acme/app#1408", title: "App checkout v2", status: "running", live: true, node: "build", nodeLabel: "Build", round: 2, rounds: 4, worktree: wt, branch: "crew/R-7-checkout-v2", startedAt: "2026-12-16T01:00:00.000Z", endedAt: null };
+const ROUND = [{ kind: "text", t: null, text: "照 review 改：flag TTL 縮短、加切回演練" }, { kind: "tool", t: null, name: "Bash", args: { command: "bun test src/checkout" } },
+  { kind: "toolResult", t: null, body: "✓ 42 pass\n0 fail", isError: false }, { kind: "text", t: null, text: "\u001b[2Jbuild round 2 done" }];
+try {
+  const port = await freePort(), base = `http://127.0.0.1:${port}`;
+  app = spawn(BUN, ["src/server.ts"], { cwd: root, stdio: ["ignore", "pipe", "pipe"], env: { ...env, HOME: home, CODEX_HOME: join(home, ".codex"), PATH: `${bin}:${dirname(BUN)}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: "/bin/sh",
+    CREW_SESSION_TOKEN: TOKEN, CREW_PORT: String(port), CREW_DATA: data, CREW_FM_STATE: state, CREW_MAIN_PROJECT: ledger, CREW_GH: "0", CREW_GH_NO_CLI: "1", CREW_CHAT_PROVIDER: "stub",
+    CREW_INSTALL_RUNNER: "mock", CREW_NO_REAL_INSTALL: "1", CREW_SANDBOX: "0", CREW_TERMINAL_IDLE_MS: "400", CREW_TERMINAL_MAX: "30", CREW_RUNTIME_DIR: runtime, CREW_OPEN_TOOL: "/usr/bin/true", CREW_DEFAULTS_TOOL: "/nonexistent/defaults",
+    CREW_HOST_CODEX_BIN: join(here, "stub-host-codex.mjs"), CREW_HOST_CLAUDE_BIN: join(here, "stub-host-claude.mjs"), CREW_HOST_CLAUDE_PROJECTS: join(home, ".claude/projects") } });
+  app.stdout.resume(); app.stderr.resume(); await waitUp(base, app);
+  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
+  browser = withSession(await chromium.launch({ headless: true }), base, TOKEN);
+  const context = async ({ width = 1440, height = 900, lang = "zh-TW", theme = "light", sandbox = false, phone = false } = {}) => {
+    const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: theme });
+    await ctx.addInitScript((lang) => { Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" }); try { localStorage.setItem("crew.lang", lang); localStorage.setItem("crew.onboarding.journey.dismissed.v1", "1"); localStorage.setItem("crew.chatOpen", "0"); } catch {} }, lang);
+    if (sandbox) {
+      // the Mission's workflow Task as the server lists it (tests/mission-lead.ts checks the server's list from a real engine)
+      await ctx.route(/\/api\/terminals$/, async (r) => { if (r.request().method() !== "GET") return r.continue(); const res = await r.fetch(); const j = await res.json(); j.sandboxes = [SB]; await r.fulfill({ response: res, json: j }); });
+      await ctx.route(/\/api\/node-runs\/R-7\/build\/2\/transcript/, (r) => { const after = Number(new URL(r.request().url()).searchParams.get("after")) || 0; r.fulfill({ json: { entries: after ? [] : ROUND, next: ROUND.length, live: true, newest: "prompt.md" } }); });
+    }
+    if (phone) await ctx.route(/\/api\/remote\/me$/, (r) => r.fulfill({ json: { kind: "phone", device: { name: "test phone" }, allowDrive: false } }));
+    return ctx; };
+  const termText = (p, sel) => p.evaluate((sel) => { const el = document.querySelector(sel); return el ? [...el.querySelectorAll(".xterm-rows > div")].map((d) => d.textContent).join("\n") : null; }, sel);
+  const list = (p) => p.evaluate(() => fetch("/api/terminals").then((r) => r.json()));
+  const leads = async (p, m = "M-01") => (await list(p)).terminals.filter((t) => t.role === "lead" && t.mission === m);
+
+  const ctx = await context({ sandbox: true }), p = await ctx.newPage(); p.on("pageerror", (e) => errors.push(`mac: ${e}`)); p.on("dialog", (d) => { dialogs.push(d.message()); d.dismiss(); });
+  await p.goto(`${base}/?window=studio#/mission/M-01`); await seen(p.locator("[data-mission-dock]"), 20000); await p.waitForTimeout(400);
+  // ---------- before 開工 ----------
+  const repos = await p.locator("[data-repo]").evaluateAll((es) => es.map((e) => ({ name: e.dataset.repo, off: e.classList.contains("off") })));
+  ok(repos.some((r) => r.name === "acme/ledger" && !r.off) && repos.some((r) => r.name === "acme/app" && r.off), "the hero lists the Mission's repositories; one with no checkout here is marked", JSON.stringify(repos));
+  const plan = await p.locator("[data-plan-pr]").evaluateAll((es) => es.map((e) => ({ id: e.dataset.planPr, k: e.querySelector(".ms-prk")?.textContent, hand: !!e.querySelector("[data-pr-hand]"), who: e.querySelector("[data-pr-who]")?.textContent || "" })));
+  ok(plan.length === 2 && plan[0].k === "PR-1" && plan[1].k === "PR-2" && plan.every((x) => x.hand), "the PR plan numbers each PR and offers 交給 workflow on each", JSON.stringify(plan));
+  ok(/workflow R-7/.test(plan[1].who), "a PR handed to a workflow Task says so (workflow R-7)", JSON.stringify(plan[1]));
+  ok(await p.locator('[data-dock-pane="S-R-7"]').count() === 1 && await p.locator("[data-mission-start-lead]").count() >= 1, "before 開工 the dock shows the workflow Task's pane, and 開工 is offered");
+  await shot(p, "mission-before-1440-light.png");
+
+  // ---------- 開工 ----------
+  await p.locator('[data-mission-start-lead="plan"]').click();
+  const toastT = await until(async () => { const t = await p.locator(".toast").allInnerTexts(); return t.find((x) => /開工/.test(x)); });
+  ok(toastT === "用預設 crew 開工：Claude Code · Opus（可在設定改）", "開工 says it in one toast, with no dialog", JSON.stringify([toastT, dialogs]));
+  ok(dialogs.length === 0 && await p.locator(".modal, [role=dialog][aria-modal=true]").count() === 0, "no confirmation of any kind");
+  const ls = await until(async () => { const l = await leads(p); return l.length === 1 && l; });
+  ok(ls && ls[0].kind === "claude" && ls[0].cwd === notes && /^claude --model opus/.test(ls[0].command), "exactly one lead terminal: Claude Code on Opus, in the Mission's first folder, under the Mission", JSON.stringify(ls));
+  const leadId = ls?.[0]?.id;
+  const first = await until(() => p.evaluate(() => document.querySelector("[data-dock-pane]")?.dataset.dockPane));
+  ok(first === leadId, "the lead is the dock's first pane", `${first} vs ${leadId}`);
+  const out = await until(async () => { const t = await termText(p, `[data-dock-pane="${leadId}"]`); return t && /Task\(PR-1 Ledger schema/.test(t) && /Task\(PR-2/.test(t) && t; }, 10000);
+  ok(!!out, "its xterm shows the lead's output, its subagents as Task(...) lines (no pane of their own)", String(await termText(p, `[data-dock-pane="${leadId}"]`)).slice(0, 300));
+  ok(await p.locator('[data-dock-pane]').count() === 2 && !(await p.locator("[data-dock-pane]").evaluateAll((es) => es.some((e) => /Task\(/.test(e.querySelector(".wt-pn")?.textContent || "")))), "subagents get no pane or row: the dock holds the lead and the sandbox only");
+  await p.locator(`[data-dock-pane="${leadId}"] .xterm`).click(); await p.keyboard.type("keep the old path\r", { delay: 10 });
+  ok(await until(async () => /You said: keep the old path/.test(await termText(p, `[data-dock-pane="${leadId}"]`) || "")), "the captain answers it in its pane: the keys reach the lead");
+  await shot(p, "mission-lead-1440-light.png");
+  // a second 開工: the same lead, focused
+  await p.evaluate(() => { document.querySelectorAll(".toast").forEach((t) => t.remove()); document.activeElement?.blur(); });
+  await p.locator('[data-mission-start-lead="plan"]').click();
+  const again = await until(async () => { const t = await p.locator(".toast").allInnerTexts(); return t.find((x) => /已經在跑/.test(x)); });
+  ok(!!again && (await leads(p)).length === 1, "a second 開工 starts nothing: still one lead", JSON.stringify(await leads(p)));
+  ok(await until(() => p.evaluate((id) => document.querySelector(`[data-dock-pane="${id}"]`)?.classList.contains("focus") && document.querySelector(`[data-dock-tab="${id}"]`)?.getAttribute("aria-selected") === "true", leadId)), "and the lead's pane has the focus");
+
+  // ---------- the sandbox pane ----------
+  const sbPane = p.locator('[data-dock-pane="S-R-7"]');
+  ok((await sbPane.locator(".wt-pn").innerText()) + (await sbPane.locator(".wt-rotag").innerText()) === "R-7 · Build沙盒 · 唯讀", "the workflow Task's pane is labelled R-7 · Build · 沙盒 · 唯讀", await sbPane.locator(".wt-ph").innerText());
+  const sbt = await until(async () => { const t = await termText(p, '[data-dock-pane="S-R-7"]'); return t && /\[Build\] 照 review 改/.test(t) && /Bash\(bun test src\/checkout\)/.test(t) && /42 pass/.test(t) && t; });
+  ok(!!sbt, "it streams the round's output as the Task page reads it", String(await termText(p, '[data-dock-pane="S-R-7"]')).slice(0, 400));
+  ok(/build round 2 done/.test(sbt || "") && !/\u001b/.test(sbt || ""), "an escape in the round's text is not obeyed (no screen clear)");
+  ok(await sbPane.locator("textarea, input").count() === 0, "read only: the pane has no input element");
+  const before = await termText(p, '[data-dock-pane="S-R-7"]'); await sbPane.locator(".xterm").click(); await p.keyboard.type("rm -rf\r"); await p.waitForTimeout(300);
+  ok(await termText(p, '[data-dock-pane="S-R-7"]') === before && (await list(p)).terminals.every((t) => t.id !== "S-R-7"), "typing in it reaches nothing");
+  ok(!/rm -rf/.test(await termText(p, `[data-dock-pane="${leadId}"]`) || ""), "nor the lead, which had the keys before: a press on the sandbox takes them away", await termText(p, `[data-dock-pane="${leadId}"]`));
+  let taken = null; await p.route(/\/api\/terminals$/, async (r) => { if (r.request().method() !== "POST") return r.fallback(); const b = JSON.parse(r.request().postData() || "{}");
+    if (b.round) { taken = b; return r.continue({ postData: JSON.stringify({ mission: b.mission, cwd: notes, preset: "shell", cols: b.cols, rows: b.rows }) }); } return r.continue(); });
+  await sbPane.locator("[data-sb-takeover]").click();
+  const newT = await until(async () => (await list(p)).terminals.find((t) => t.kind === "shell" && t.mission === "M-01"));
+  ok(taken?.mission === "M-01" && taken?.round === "R-7" && taken?.preset === "shell" && !("cwd" in taken), "在 Terminal 接手 asks for a shell in the Task's worktree: {mission, round}, the server finds the folder", JSON.stringify(taken));
+  ok(!!newT && await until(() => p.locator(`[data-dock-pane="${newT.id}"]`).count()), "the new terminal shows in the dock, focused", JSON.stringify(newT));
+  await p.unroute(/\/api\/terminals$/);
+  const order = await p.locator("[data-dock-pane]").evaluateAll((es) => es.map((e) => e.dataset.dockPane));
+  ok(order[0] === leadId && order[1] === "S-R-7" && order[2] === newT?.id, "the dock's order: the lead, the sandbox, the other terminals", JSON.stringify(order));
+  ok(await p.evaluate(() => getComputedStyle(document.querySelector(".ms-dock-panes")).gridTemplateColumns.split(" ").length === 2 && document.querySelector("[data-dock-pane]").style.gridColumn.includes("span 2")), "Grid: the lead across the top, the others two by two");
+  await shot(p, "mission-dock-grid-1440-light.png");
+  await p.locator('[data-dock-layout="one"]').click(); await p.waitForTimeout(200);
+  ok(await p.locator("[data-dock-pane]").count() === 1, "Single: one pane at a time");
+  await p.locator('[data-dock-tab="S-R-7"]').click(); await p.waitForTimeout(200);
+  ok(await p.locator('[data-dock-pane="S-R-7"]').count() === 1 && await p.locator("[data-dock-pane]").count() === 1, "its tabs choose the pane");
+  await p.locator('[data-dock-layout="grid"]').click(); await p.waitForTimeout(200);
+  // ⌘1–9: PR n of the plan
+  await p.evaluate(() => document.activeElement?.blur());
+  await p.keyboard.press("Meta+2");
+  ok(await until(() => p.evaluate(() => document.activeElement?.dataset?.planPr === "acme/app#1408" && document.activeElement.classList.contains("cur"))), "⌘2 brings PR-2 of the plan forward");
+  ok(await p.evaluate(() => document.querySelector('[data-dock-pane="S-R-7"]')?.classList.contains("focus")), "and its workflow Task's pane in the dock");
+
+  // ---------- 交給 workflow ----------
+  let handBody = null; await p.route(/\/api\/wruns$/, async (r) => { if (r.request().method() !== "POST") return r.fallback(); handBody = JSON.parse(r.request().postData() || "{}"); await r.fulfill({ json: { id: "R-9", mission: "M-01", missionLinked: true, missionPr: "acme/app#1408" } }); });
+  await p.locator('[data-pr-hand="acme/app#1408"]').click();
+  ok(await seen(p.locator('[data-mission-start-pr="acme/app#1408"]')), "交給 workflow opens the Start panel for that PR");
+  ok(/acme\/app#1408/.test(await p.locator("[data-mission-start-now]").inputValue()) && /Pull request：acme\/app#1408/.test(await p.locator("[data-mission-start-brief]").inputValue()) && !/SECRET-NOTE-BODY/.test(await p.locator("[data-mission-start-brief]").inputValue()), "its line and brief name the PR (a note by reference only)");
+  await p.waitForSelector('[data-mission-start-wf] option[value="hello-crew-studio"]', { state: "attached", timeout: 15000 });
+  const wfv = "hello-crew-studio"; await p.locator("[data-mission-start-wf]").selectOption(wfv); await p.waitForSelector("[data-mission-start] [data-run-param]", { timeout: 15000 }); await p.waitForTimeout(300);
+  await shot(p, "mission-hand-1440-light.png");
+  await p.locator("[data-mission-start-go]").click();
+  ok(await until(() => handBody) && handBody.mission === "M-01" && handBody.missionPr === "acme/app#1408" && handBody.workflow === wfv, "Start sends the workflow start with mission and missionPr (POST /api/wruns, the sandbox as is)", JSON.stringify(handBody));
+  await p.unroute(/\/api\/wruns$/);
+
+  // ---------- Settings: the lead's model ----------
+  await p.goto(`${base}/?window=studio#/settings`); await seen(p.locator('[data-lead-model="sonnet"]'), 15000);
+  await p.locator('[data-lead-model="sonnet"]').click();
+  await p.evaluate((id) => fetch(`/api/terminals/${id}/kill`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), leadId);
+  await until(async () => (await list(p)).terminals.find((t) => t.id === leadId)?.running === false, 8000);
+  await p.goto(`${base}/?window=studio#/mission/M-01`); await seen(p.locator('[data-mission-start-lead="plan"]'), 15000); await p.waitForTimeout(400);
+  await p.locator('[data-mission-start-lead="plan"]').click();
+  const sonnet = await until(async () => { const t = await p.locator(".toast").allInnerTexts(); return t.find((x) => /Sonnet/.test(x)); });
+  ok(sonnet === "用預設 crew 開工：Claude Code · Sonnet（可在設定改）" && (await until(async () => (await leads(p)).find((t) => t.running && /--model sonnet/.test(t.command)))), "the model chosen in Settings is the one 開工 starts", JSON.stringify(sonnet));
+
+  // ---------- a Mission with no folder ----------
+  await p.goto(`${base}/?window=studio#/mission/M-02`); await seen(p.locator('[data-mission-start-lead="plan"]'), 15000);
+  await p.locator('[data-mission-start-lead="plan"]').click();
+  ok(await seen(p.locator("[data-mission-lead-err]")) && /還沒有資料夾/.test(await p.locator("[data-mission-lead-err]").innerText()) && (await leads(p, "M-02")).length === 0, "a Mission that knows no folder says so; nothing starts");
+
+  // ---------- the Terminals page ----------
+  await p.goto(`${base}/?window=studio#/terminals`); await seen(p.locator('[data-sl-mission="M-01"]'), 20000); await p.waitForTimeout(500);
+  const grp = await p.evaluate(() => [...document.querySelectorAll('[data-sl-mission="M-01"] [data-sl-row]')].map((r) => ({ id: r.dataset.slRow, t: r.querySelector(".wt-st")?.textContent })));
+  const live = (await list(p)).terminals.filter((t) => t.mission === "M-01" && t.running);
+  const liveLead = live.find((t) => t.role === "lead");
+  ok(grp[0]?.t === "主 agent" && grp[0]?.id === liveLead?.id, "in the Mission's group the lead comes first, labelled 主 agent", JSON.stringify(grp));
+  ok(grp[1]?.id === "S-R-7" && grp[1]?.t === "R-7 · Build · 沙盒 · 唯讀", "then the sandbox pane, R-7 · Build · 沙盒 · 唯讀", JSON.stringify(grp));
+  ok(grp.slice(2).some((r) => r.id === newT?.id) && grp.findIndex((r) => r.id === newT?.id) > 1, "then the other terminals", JSON.stringify(grp));
+  await p.locator('[data-sl-row="S-R-7"] .wt-slink').click(); await p.waitForTimeout(400);
+  ok(await seen(p.locator('.wt-pane.ro [data-sb-takeover="R-7"]')) && await p.locator('.wt-pane.ro textarea').count() === 0, "opened there, it is the same read-only pane with 在 Terminal 接手");
+  await shot(p, "terminals-1440-light.png");
+  ok(!COST.test(await p.locator(".wt-sl").innerText()), "no cost words on the Terminals page", (await p.locator(".wt-sl").innerText()).match(COST)?.[0]);
+  await ctx.close();
+
+  // ---------- widths, themes, a phone ----------
+  for (const [width, theme, ph] of [[1440, "dark", false], [390, "light", false], [390, "dark", false], [390, "light", true]]) {
+    const c = await context({ width, height: width === 390 ? 844 : 900, theme, sandbox: true, phone: ph }), q = await c.newPage(); q.on("pageerror", (e) => errors.push(`${width} ${theme}: ${e}`));
+    await q.goto(`${base}/?window=studio#/mission/M-01`); await seen(q.locator("[data-mission-dock]"), 20000); await q.waitForTimeout(900);
+    const tag = `${width} ${theme}${ph ? " phone" : ""}`;
+    ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll on the Mission page at ${tag}`);
+    ok(!COST.test(await q.locator("[data-mission-page]").innerText()), `no cost words at ${tag}`, (await q.locator("[data-mission-page]").innerText()).match(COST)?.[0]);
+    if (ph) ok(await q.locator("[data-mission-start-lead]").count() === 0 && await q.locator("[data-pr-hand]").count() === 0 && await q.locator("[data-sb-takeover]").count() === 0, "a phone gets no 開工, no 交給 workflow, no 接手");
+    await shot(q, `mission-${width}-${theme}${ph ? "-phone" : ""}.png`);
+    if (!ph) { await q.goto(`${base}/?window=studio#/terminals`); await q.waitForTimeout(900); await shot(q, `terminals-${width}-${theme}.png`); }
+    await c.close();
+  }
+  ok(!readdirSync(join(home, ".claude")).length, "the stand-in wrote nothing to the (temporary) ~/.claude");
+  ok(errors.length === 0, "no page errors", errors.join("\n"));
+} catch (e) { ok(false, "mission-lead-ui threw", e?.stack ?? String(e)); }
+finally { try { await browser?.close(); } catch {} try { app?.kill("SIGTERM"); } catch {} }
+console.log(`\nmission-lead-ui: ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

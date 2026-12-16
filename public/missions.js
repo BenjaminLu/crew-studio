@@ -1,9 +1,11 @@
 // Missions (phase 1): a goal the captain is driving, with the Tasks, PRs, materials and asks that serve it. Studio opens here.
 //   #/missions         the overview: one row per Mission, done ones folded; the Unfiled notice; the new-Mission card (from a
 //                      document by default: read, edit the draft, create; or just a name)
-//   #/mission/<id>     one Mission: title, status and done chips; Waiting on you first; Running (Tasks, PRs with their
-//                      stage, what each waits on, its environments, a service a release may have missed); Terminals (its
-//                      web terminals, and Open a terminal); Materials; Asks
+//   #/mission/<id>     one Mission: title, status, its repositories and done chips, and 開工 (its lead agent, no
+//                      confirmation); Waiting on you first; then the cockpit: the PR plan (PRs with their stage, what each
+//                      waits on, its environments, a service a release may have missed, who carries it, 交給 workflow;
+//                      its Tasks) beside the dock (the Mission's live terminals: the lead, its workflow Tasks' read-only
+//                      sandbox panes, its other terminals; public/terminals.js TM.dockEl); Materials; Asks
 //   #/unfiled          the work no active or paused Mission claims, each with an "Add to Mission" picker
 // A PR's words and chips are the Pull requests page's own (public/prs.js window.crewPrView), from the same PR watch row.
 // Also the sidebar's Missions section (under the Missions item) and the Unfiled count. Data: GET /api/missions, /api/missions/<id>, /api/missions/unfiled
@@ -349,8 +351,9 @@ function hero(m, id) {
   const add = r ? null : h("form", { class: "ms-cond-add", onsubmit: (e) => { e.preventDefault(); const el = e.target.querySelector("input"), v = el.value.trim(); if (!v) return; act(id, "done", { add: v }, "done", "[data-done-add]"); } },
     h("input", { type: "text", maxlength: 200, autocomplete: "off", "data-done-add": "1", placeholder: T("+ Done when…", "+ 完成條件…"), "aria-label": T("Add a done item", "加一個完成條件") }));
   const d = m.done.length ? `${m.done.filter((x) => x.checked).length}/${m.done.length}` : null;
+  const page = MS.pages.get(id)?.data;
   return h("header", { class: `ms-hero ${hue(m.id)}` },
-    h("div", { class: "ms-hero-row" }, markOf(m, "xl"), h("div", { class: "ms-hero-t" }, title, goal), status,
+    h("div", { class: "ms-hero-row" }, markOf(m, "xl"), h("div", { class: "ms-hero-t" }, title, goal, page ? heroMeta(page, id) : null, page ? reposRow(page, id) : null), status,
       r ? null : h("button", { type: "button", class: "btn ghost icon ms-del", "data-mission-delete": "1", title: T("Delete this Mission", "刪除這個任務目標"), "aria-label": T("Delete this Mission", "刪除這個任務目標"),
         onclick: () => { MS.deleting = id; release(); own(); refocus("[data-delete-cancel]"); } }, icon("trash", "ic sm"))), r ? roNote() : null,
     h("div", { class: "ms-conds", "aria-label": T("Done when", "完成條件") }, h("span", { class: "ms-conds-h" }, T("Done when", "完成條件"), d ? h("b", {}, ` ${d}`) : null), chips, add),
@@ -448,7 +451,17 @@ function runningSec(d, id) {
     return h("div", { class: "ms-row", "data-task-row": t.id }, icon("play", "ic sm"),
       h("a", { class: "ms-row-main", href: `#/run/${enc(t.id)}` }, h("span", { class: "ms-row-t" }, t.title), h("code", { class: "ms-id" }, t.id)),
       h("span", { class: `badge ${w[2]}`.trim() }, w[2] === "run" ? h("span", { class: "d pulse" }) : null, T(w[0], w[1])), unlink("task", t.id)); };
-  const prRow = (p) => prRowView(p, unlink("pr", p.id), id);
+  // the plan: each PR numbered (⌘1–9 reach it), who carries it (the lead agent, or the workflow Task it was handed to: its
+  // sandbox pane), and 交給 workflow, the same start as Start a task, with this PR
+  const handed = (p) => Object.entries(d.mission.taskPr || {}).filter(([, pr]) => pr.toLowerCase() === p.id.toLowerCase()).map(([r]) => r);
+  const lead = liveLead(id), TM = window.crewTerminals;
+  const prRow = (p, i) => { const runs = handed(p), last = runs.at(-1), sb = last && (TM?.sandboxes || []).find((x) => x.run === last);
+    const who = last ? h("button", { type: "button", class: "ms-who wf", "data-pr-who": "workflow", title: T(`Handed to the workflow Task ${last}: its sandbox pane`, `交給 workflow 任務 ${last}：看它的沙盒窗格`), onclick: (e) => { e.stopPropagation(); if (sb) TM.dockFocus(sb.id, false); else location.hash = `#/run/${enc(last)}`; } }, icon("shield", "ic xs"), `workflow ${last}`)
+      : lead ? h("button", { type: "button", class: "ms-who", "data-pr-who": "lead", title: T("The lead agent carries it", "主 agent 帶"), onclick: (e) => { e.stopPropagation(); TM?.dockFocus?.(lead.id, false); } }, icon("terminal", "ic xs"), T("Lead agent", "主 agent")) : null;
+    const hand = ro() || d.mission.status === "done" || !window.crewStart ? null : h("button", { type: "button", class: "btn ghost sm ms-hand", "data-pr-hand": p.id, title: T("Start a workflow Task on this PR: the same start as Start a task, its round in the workflow's sandbox", "在這個 PR 開 workflow 任務：跟「開任務」同一個開始，回合在 workflow 的沙盒裡跑"),
+      onclick: (e) => { e.stopPropagation(); openStart(d, id, p); } }, icon("shield", "ic xs"), T("Hand to a workflow", "交給 workflow"));
+    const el = prRowView(p, h("span", { class: "ms-pr-acts" }, who, hand, unlink("pr", p.id)), id, { "data-plan-pr": p.id, tabindex: "-1" });
+    el.prepend(h("span", { class: "ms-prk", title: window.crewTermKeys?.platformOf?.(navigator) === "mac" && i < 9 ? `⌘${i + 1}` : "" }, `PR-${i + 1}`)); return el; };
   const link = ro() ? null : h("form", { class: "ms-inline", onsubmit: (e) => {
     e.preventDefault(); const v = e.target.querySelector("input").value.trim(); if (!v) return;
     const gh = /github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/i.exec(v);
@@ -458,11 +471,14 @@ function runningSec(d, id) {
   } }, h("input", { class: "input", type: "text", autocomplete: "off", "data-link-ref": "1", placeholder: T("Add a Task (R-12) or a PR (owner/repo#12)", "加任務（R-12）或 PR（owner/repo#12）"), "aria-label": T("Task or pull request", "任務或 PR") }),
     h("button", { class: "btn", type: "submit" }, T("Add", "加入")));
   const empty = !d.tasks.length && !d.prs.length;
-  return h("section", { class: "ms-sec", "data-sec": "running", "aria-labelledby": "msRun" },
-    h("div", { class: "sec-head" }, h("h2", { id: "msRun" }, T("Running", "進行中")), h("span", { class: "x-grow" }), startButton(d, id), h("a", { class: "btn ghost sm", href: "#/unfiled" }, T("From Unfiled", "從未歸檔加入"))),
-    startPanel(d, id),
+  const repos = new Set(d.prs.map((p) => /^([\w.-]+\/[\w.-]+)#/.exec(p.id)?.[1]?.toLowerCase()).filter(Boolean)), live = d.prs.filter((p) => p.stage === "live").length;
+  return h("section", { class: "ms-sec ms-plan", "data-sec": "running", "aria-labelledby": "msRun" },
+    h("div", { class: "sec-head" }, h("h2", { id: "msRun" }, T("PR plan", "PR 計畫")),
+      d.prs.length ? h("span", { class: "faint ms-plan-n" }, T(`${d.prs.length} · ${repos.size} repo${repos.size === 1 ? "" : "s"} · ${live} live`, `${d.prs.length} 個 · ${repos.size} 個 repo · ${live} 已上線`)) : null,
+      h("span", { class: "x-grow" }), leadButton(d.mission, id)),
+    leadErr(id), startPanel(d, id),
     h("div", { class: "card ms-list" }, empty ? h("div", { class: "ms-empty-row" }, T("No Tasks or PRs yet. Add one below, or file it from Unfiled.", "還沒有任務或 PR。在下面加，或從未歸檔加入。")) : null,
-      d.tasks.map(taskRow), d.prs.map(prRow), h("div", { class: "ms-foot" }, link, errBox(id, "running"))));
+      d.prs.map(prRow), d.tasks.map(taskRow), h("div", { class: "ms-foot" }, link, h("div", { class: "ms-plan-acts" }, startButton(d, id), h("a", { class: "btn ghost sm", href: "#/unfiled" }, T("From Unfiled", "從未歸檔加入"))), errBox(id, "running"))));
 }
 /** the built-in baton's name carries "(built in)" beside the captain's own baton: a chip has no room for it */
 const pageSkill = (name) => String(name || "").replace(/ \(built in\)$/, "");
@@ -581,7 +597,7 @@ function roomDefaultBox(m, id) {
 // so the staffing confirmation shows as it does everywhere and nothing here decides who works or where. The start carries
 // `mission`: the server links the Task in the same request (POST /api/wruns), so it never lands in Unfiled. The brief is the
 // Mission's title, goal, done items not ticked yet and materials, the captain's to change. No control on a phone.
-const freshStart = (id) => ({ id, open: false, wfs: null, wfErr: null, wf: "", now: "", brief: "", busy: false, err: null });
+const freshStart = (id) => ({ id, open: false, wfs: null, wfErr: null, wf: "", now: "", brief: "", busy: false, err: null, pr: null });
 MS.start = freshStart(null);
 function missionBrief(d) {
   // only Studio's labels go through T(): the captain's words reach the agent as typed (no 简体 conversion of a title or goal)
@@ -609,8 +625,11 @@ function startRedraw() {
 }
 /** the panel closes: runtime's helpers no longer redraw this page */
 const closeStart = () => { MS.start.open = false; window.crewStart?.release(); };
-async function openStart(d, id) {
-  const st = MS.start.id === id ? MS.start : (MS.start = freshStart(id));
+async function openStart(d, id, pr = null) {
+  // 交給 workflow on a PR's row: the same panel and start, with that PR named (the Task is filed under it: missionPr)
+  const fresh = MS.start.id !== id || (pr ? MS.start.pr !== pr.id : !!MS.start.pr);
+  const st = fresh ? (MS.start = freshStart(id)) : MS.start;
+  if (pr && fresh) { st.pr = pr.id; st.now = `${pr.id}${pr.title && pr.title !== pr.id ? `: ${pr.title}` : ""}`.slice(0, 200); st.brief = `${T("Pull request: ", "Pull request：")}${pr.id}\n\n${missionBrief(d)}`; }
   st.open = true; st.err = null; if (!st.brief) st.brief = missionBrief(d);
   release(); own(); refocus("[data-mission-start-wf]");
   if (st.wfs || !window.crewStart) return;
@@ -626,7 +645,7 @@ async function goStart(e, d, id) {
   st.busy = true; st.err = null; release(); own();
   try {
     // a one-line ask names the Task; without one the Task takes the Mission's title
-    const r = await window.crewStart.start({ workflow: st.wf, text, mission: id, ...(st.now.trim() ? {} : { title: d.mission.title }) });
+    const r = await window.crewStart.start({ workflow: st.wf, text, mission: id, ...(st.pr ? { missionPr: st.pr } : {}), ...(st.now.trim() ? {} : { title: d.mission.title }) });
     st.busy = false;
     if (!r) { own(); return; } // the staffing confirmation was cancelled: nothing started, the panel stays as it was
     MS.start = freshStart(id); window.crewStart?.release();
@@ -654,7 +673,7 @@ function startPanel(d, id) {
     placeholder: T("What should this Task do? One line", "這次要做什麼？一句話"), oninput: (e) => { st.now = e.target.value; } });
   const brief = h("textarea", { class: "input ms-start-brief", rows: 8, "data-mission-start-brief": "1", oninput: (e) => { st.brief = e.target.value; } }); brief.value = st.brief;
   return h("div", { class: "card ms-start", "data-mission-start": id },
-    h("div", { class: "ms-start-h" }, h("b", {}, T("Start a task on this Mission", "在這個任務目標開任務")),
+    h("div", { class: "ms-start-h" }, h("b", { "data-mission-start-pr": st.pr || null }, st.pr ? T(`Hand ${st.pr} to a workflow`, `把 ${st.pr} 交給 workflow`) : T("Start a task on this Mission", "在這個任務目標開任務")),
       h("span", { class: "faint" }, T("The same start as the Tasks page: its inputs, crew confirmation and sandbox.", "跟「任務」頁同一個開始：輸入、船員確認與沙盒都一樣。"))),
     lbl("Workflow", "流程", wf), about ? h("p", { class: "faint ms-start-about" }, about.slice(0, 220)) : null,
     st.wf ? h("div", { class: "ms-start-fields", "data-mission-start-fields": st.wf }, cs.fields(st.wf, startRedraw)) : null,
@@ -687,22 +706,79 @@ async function pickPaths(id) {
   } catch (e) { MS.errs.set(`${id}:materials`, e.message); }
   finally { MS.picking = null; own(); }
 }
-// ---------- Terminals: the Mission's web terminals (public/terminals.js holds the list; docs/units/web-terminal.md) ----------
-// Each row its state mark, label and folder; opening one goes to the Terminals page focused on it. Open a terminal opens
-// the launcher there, preset to this Mission. Small on purpose: the cockpit with a lead agent is a later phase.
-function terminalsSec(d, id) {
-  const TM = window.crewTerminals; if (!TM) return null;
-  if (TM.list === null && !MS.termLoad) { MS.termLoad = true; TM.load?.(); }
-  const ts = (TM.list || []).filter((t) => t.mission === id).sort((a, b) => String(b.startedAt || "").localeCompare(String(a.startedAt || "")));
-  const open = !ro() && d.mission.status !== "done" ? h("a", { class: "btn sm", href: `#/terminals?mission=${enc(id)}`, "data-mission-term-open": id, title: T("Open a terminal on this Mission", "在這個任務目標開終端機") },
-    icon("terminal", "ic sm"), T("Open a terminal", "開終端機")) : null;
-  const row = (t) => h("a", { class: "ms-row ms-term", href: `#/terminals/${enc(t.id)}`, "data-mission-term": t.id, title: `${t.label} · ${TM.stateText?.(t) || t.state}\n${t.cwd || ""}` },
-    TM.markEl ? TM.markEl(t) : null, h("span", { class: "ms-row-t" }, t.label), h("code", { class: "ms-term-f", title: t.cwd || "" }, TM.folderName ? TM.folderName(t) : t.cwd),
-    TM.branchOf?.(t) ? h("span", { class: "ms-term-b" }, icon("branch", "ic xs"), TM.branchOf(t)) : null);
-  return h("section", { class: "ms-sec", "data-sec": "terminals", "aria-labelledby": "msTerm" },
-    h("div", { class: "sec-head" }, h("h2", { id: "msTerm" }, T("Terminals", "終端機")), ts.length ? h("span", { class: "badge" }, String(ts.length)) : null, h("span", { class: "x-grow" }), open),
-    h("div", { class: "card ms-list" }, ts.length ? ts.map(row) : h("div", { class: "ms-empty-row", "data-mission-term-none": "1" }, T("No terminal on this Mission yet.", "這個任務目標還沒有終端機。"))));
+// ---------- the lead agent and the dock (docs/units/web-terminal.md, "The Mission's lead agent") ----------
+// 開工: one click starts the Mission's lead agent (POST /api/terminals/lead): no confirmation, the default crew (Claude Code on
+// the model Settings names, Opus by default), a toast says so. A Mission with a live lead focuses it instead. The lead's
+// terminal is the dock's first pane: the real xterm, typed into, answered and stopped as on the Terminals page.
+const LEAD_KEY = "crew.lead.model";
+const leadModel = () => store.get(LEAD_KEY, "opus") || "opus";
+const termsOf = (id) => (window.crewTerminals?.list || []).filter((t) => t.mission === id);
+const liveLead = (id) => termsOf(id).find((t) => t.role === "lead" && t.running) || null;
+async function startLead(id) {
+  if (MS.leading) return; MS.leading = id; MS.errs.delete(`${id}:lead`); release(); own();
+  const TM = window.crewTerminals;
+  try {
+    const r = await fetch("/api/terminals/lead", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mission: id, model: leadModel(), cols: 120, rows: 32 }) });
+    const j = await r.json().catch(() => ({})); if (!r.ok || j.error) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { code: j.code });
+    toast(j.existing ? T("The lead agent is already running: here it is.", "主 agent 已經在跑：在這裡。") : T(`Started on the default crew: Claude Code · ${j.label} (change it in Settings)`, `用預設 crew 開工：Claude Code · ${j.label}（可在設定改）`));
+    MS.leading = null; await TM?.load?.(); TM?.dockFocus?.(j.terminal.id);
+  } catch (e) {
+    MS.errs.set(`${id}:lead`, e.code === "noFolder" ? T("This Mission knows no folder on this Mac yet: add a folder (or a pull request of a repository you have here) to its materials, then start.", "這個任務目標在這台 Mac 上還沒有資料夾：先在「資料」加一個資料夾（或一個本機有 checkout 的 repo 的 PR），再開工。")
+      : e.code === "preset" ? T("Claude Code (claude) is not on this Mac's PATH.", "這台 Mac 的 PATH 上找不到 Claude Code（claude）。") : said(e.message));
+  } finally { MS.leading = null; own(); }
 }
+function leadButton(m, id) {
+  if (ro() || m.status === "done" || !window.crewTerminals?.dockEl) return null;
+  const lead = liveLead(id), busy = MS.leading === id;
+  return h("button", { type: "button", class: `btn sm ${lead ? "" : "primary "}ms-lead-btn`.trim(), "data-mission-start-lead": "plan", disabled: busy || null,
+    title: lead ? T("Show the lead agent's terminal", "看主 agent 的 terminal") : T(`Start the lead agent on the default crew: Claude Code · ${leadModel()} (no confirmation)`, `用預設 crew 開工：Claude Code · ${leadModel()}（不用確認）`),
+    onclick: () => startLead(id) }, lead ? window.crewTerminals.markEl?.(lead) : icon("play", "ic sm"), busy ? T("Starting…", "開工中…") : lead ? T("Lead agent", "主 agent") : T("Start", "開工"));
+}
+const leadErr = (id) => { const e = MS.errs.get(`${id}:lead`); if (!e) return null;
+  return h("div", { class: "err ms-lead-err", role: "alert", "data-mission-lead-err": "1" }, e, MS.pages.get(id)?.data?.pathPicker && !ro() ? h("button", { class: "btn sm", type: "button", "data-pick-paths": "lead", onclick: () => pickPaths(id) }, icon("folder", "ic sm"), T("Choose in Finder…", "從 Finder 選…")) : null); };
+/** the repositories the Mission spans: its PRs' (linked and PR materials) and its checkouts', each marked when this Mac has no
+ *  checkout of it; and its folder materials. No project registration is asked for: a folder joins the materials */
+function missionRepos(d, id) {
+  const fs = (window.crewTerminals?.missions || []).find((x) => x.id === id)?.folders || [], out = [];
+  const add = (name, f) => { const k = name.toLowerCase(); const had = out.find((x) => x.name.toLowerCase() === k); if (had) { had.path ||= f?.path || null; return; } out.push({ name, path: f?.path || null, repo: true }); };
+  for (const p of [...d.mission.prs, ...d.materials.filter((x) => x.kind === "pr").map((x) => x.ref)]) { const r = /^([\w.-]+\/[\w.-]+)#\d+$/.exec(p)?.[1]; if (r) add(r, fs.find((f) => f.repo && f.repo.toLowerCase() === r.toLowerCase())); }
+  for (const f of fs) if (f.kind === "repo" && f.repo) add(f.repo, f); else if (f.kind === "folder") out.push({ name: f.label, path: f.path, repo: false });
+  return out;
+}
+function reposRow(d, id) {
+  const rs = missionRepos(d, id);
+  const add = ro() || d.mission.status === "done" || !d.pathPicker ? null : h("button", { type: "button", class: "chip ms-repo-add", "data-repo-add": "1", disabled: !!MS.picking || null, title: T("Add a folder or a checkout from Finder: it joins the materials, no registration", "從 Finder 加資料夾或 checkout：加進資料，不用註冊"), onclick: () => pickPaths(id) }, icon("plus", "ic xs"), T("folder", "資料夾"));
+  if (!rs.length && !add) return null;
+  return h("div", { class: "ms-repos", "data-mission-repos": String(rs.length) }, h("span", { class: "ms-conds-h" }, T("Repos", "Repos")),
+    rs.map((r) => h("span", { class: `chip ms-repo${r.path ? "" : " off"}`, "data-repo": r.name, title: r.path ? r.path : T("No checkout of it on this Mac yet", "這台 Mac 上還沒有它的 checkout") }, icon(r.repo ? "github" : "folder", "ic xs"), h("code", {}, r.name))), add);
+}
+/** under the goal: where the Mission came from (its first link or file), its lead agent and the workflows it handed PRs to */
+function heroMeta(d, id) {
+  const lead = termsOf(id).filter((t) => t.role === "lead").sort((a, b) => String(b.startedAt || "").localeCompare(String(a.startedAt || "")))[0];
+  const model = lead ? /--model (\S+)/.exec(lead.command || "")?.[1] : null, TM = window.crewTerminals;
+  const wf = Object.keys(d.mission.taskPr || {});
+  const src = d.materials.find((x) => x.kind === "link" || x.kind === "file" || x.kind === "pr");
+  const bits = [src ? h("span", { class: "ms-meta-i" }, icon(src.kind === "file" ? "doc" : src.kind === "pr" ? "pr" : "link", "ic xs"), h("code", { title: src.ref }, src.kind === "link" ? src.title || src.ref : src.ref)) : null,
+    lead ? h("button", { type: "button", class: "ms-meta-i ms-meta-lead", "data-hero-lead": lead.id, onclick: () => TM?.dockFocus?.(lead.id) }, TM?.markEl?.(lead), `${T("Lead agent", "主 agent")} · ${model ? `Claude Code · ${model[0].toUpperCase()}${model.slice(1)}` : "Claude Code"}`, lead.running && lead.state === "waiting" && lead.ask ? h("b", { class: "ms-wait-w" }, T("waiting on you", "在等你")) : null) : null,
+    wf.length ? h("span", { class: "ms-meta-i" }, icon("shield", "ic xs"), `workflow ${wf.join(", ")}`) : null].filter(Boolean);
+  return bits.length ? h("div", { class: "ms-meta" }, bits) : null;
+}
+function terminalsSec(d, id) {
+  const TM = window.crewTerminals; if (!TM?.dockEl) return null;
+  TM.dockRedraw = () => { if (curId() === id) own(); };
+  TM.dockSoft = () => { if (curId() === id) redraw(); }; // the list read again behind the page (a Task moved on): no focus is taken
+  return TM.dockEl(id, { canStart: !ro() && d.mission.status !== "done", start: () => startLead(id) });
+}
+// ⌘1–9 on a Mission page: PR n of the plan (its row takes the focus; its sandbox pane, or the lead, comes forward in the dock)
+addEventListener("keydown", (e) => {
+  if (!curId() || !e.metaKey || e.shiftKey || e.altKey || e.ctrlKey || !/^Digit[1-9]$/.test(e.code)) return;
+  const rows = [...document.querySelectorAll("[data-plan-pr]")], row = rows[Number(e.code.slice(5)) - 1]; if (!row) return;
+  e.preventDefault(); e.stopPropagation();
+  rows.forEach((r) => r.classList.toggle("cur", r === row)); row.scrollIntoView({ block: "nearest", behavior: "smooth" }); row.focus({ preventScroll: true });
+  const id = curId(), TM = window.crewTerminals, run = Object.entries(MS.pages.get(id)?.data?.mission.taskPr || {}).filter(([, pr]) => pr.toLowerCase() === row.dataset.planPr.toLowerCase()).map(([r]) => r).pop();
+  const sb = run && (TM?.sandboxes || []).find((x) => x.run === run), lead = liveLead(id);
+  if (sb) TM.dockFocus(sb.id, false); else if (lead) TM.dockFocus(lead.id, false);
+}, true);
 function materialsSec(d, id) {
   loadRoomChoices();
   const add = ro() ? null : h("form", { class: "ms-inline ms-mat-add", onsubmit: (e) => {
@@ -754,7 +830,9 @@ function viewMission(id) {
   const d = st.data, m = d.mission, anim = enter(`mission/${id}`);
   const sec = (el) => { const a = anim(); if (a) { el.classList.add(a.class); el.style.cssText += a.style; } return el; };
   const terms = terminalsSec(d, id);
-  return h("div", { class: "page ms-page", "data-mission-page": id }, back, sec(hero(m, id)), sec(pendingSec(d, id)), sec(runningSec(d, id)), terms ? sec(terms) : null,
+  // the cockpit: the PR plan beside the dock of the Mission's terminals (one column on a narrow screen: the plan, then the dock)
+  return h("div", { class: "page ms-page ms-ck-page", "data-mission-page": id }, back, sec(hero(m, id)), sec(pendingSec(d, id)),
+    h("div", { class: `ms-ck${terms ? "" : " solo"}` }, sec(runningSec(d, id)), terms ? sec(terms) : null),
     h("div", { class: "ms-cols" }, sec(materialsSec(d, id)), sec(asksSec(m, id))));
 }
 

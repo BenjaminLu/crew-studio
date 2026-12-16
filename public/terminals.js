@@ -25,7 +25,7 @@ const onScreen = (id) => cur() === id || panesOf(curTab()?.root).some((p) => p.t
 
 // ---------- data ----------
 async function load() {
-  try { const j = await getJ("/api/terminals"); TM.err = null; TM.canWrite = !!j.canWrite; TM.presets = j.presets || []; TM.missions = Array.isArray(j.missions) ? j.missions : []; TM.pathPicker = !!j.pathPicker; apply(j.terminals || []); restarted(j.boot, j.restartEnded); }
+  try { const j = await getJ("/api/terminals"); TM.err = null; TM.canWrite = !!j.canWrite; TM.presets = j.presets || []; TM.missions = Array.isArray(j.missions) ? j.missions : []; TM.pathPicker = !!j.pathPicker; TM.sandboxes = Array.isArray(j.sandboxes) ? j.sandboxes : []; apply(j.terminals || []); restarted(j.boot, j.restartEnded); }
   catch (e) { TM.err = String(e.message || e); if (TM.list === null) TM.list = []; }
   pickDefaults();
   redraw();
@@ -40,6 +40,9 @@ function pickDefaults() {
   if (!fs.some((f) => f.path === TM.cwd)) TM.cwd = fs[0]?.path || "";
 }
 const missionOf = (t) => (t?.mission && TM.missions.find((m) => m.id === t.mission)) || null;
+// the Mission's lead agent is "Lead agent" (主 agent) wherever it is named; a sandbox pane is its Task and round
+const labelOf = (t) => (t?.role === "lead" ? T("Lead agent", "主 agent") : t?.label || "");
+TM.labelOf = labelOf;
 const baseName = (p) => String(p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
 // the folder's name as its Mission lists it (a repository's owner/repo, a folder material's title), else the folder's own
 const folderName = (t) => { const cwd = String(t?.cwd || t?.project?.path || ""), own = missionOf(t);
@@ -79,8 +82,9 @@ function apply(list) {
   // "waiting for you": a toast here, a system notification when the page is in the background (the captain allowed it)
   for (const t of list) {
     const was = TM.prev.get(t.id);
-    if (was && was !== "waiting" && t.state === "waiting" && t.running && !(onPage() && onScreen(t.id) && !document.hidden)) {
-      const msg = T(`${t.label} (${placeText(t)}) is waiting for you${t.ask ? `: ${t.ask}` : ""}`, `${placeText(t)} 的 ${t.label} 在等你${t.ask ? `：${t.ask}` : ""}`);
+    // not for a terminal on screen: a pane of this tab, or of the Mission page's dock
+    if (was && was !== "waiting" && t.state === "waiting" && t.running && !(((onPage() && onScreen(t.id)) || (!onPage() && TM.dockIds?.has(t.id) && /^#\/mission\//.test(location.hash))) && !document.hidden)) {
+      const msg = T(`${labelOf(t)} (${placeText(t)}) is waiting for you${t.ask ? `: ${t.ask}` : ""}`, `${placeText(t)} 的 ${labelOf(t)} 在等你${t.ask ? `：${t.ask}` : ""}`);
       toast(msg);
       try { if (document.hidden && window.Notification?.permission === "granted") new Notification("Crew Studio", { body: msg, tag: `term-${t.id}` }); } catch {}
     }
@@ -151,7 +155,7 @@ function drawTab() {
   pane.hidden = TM.tab !== "terms";
   if (TM.tab !== "terms") return;
   const rows = (TM.list || []).map((t) => h("a", { class: "ct-row", href: `#/terminals/${encodeURIComponent(t.id)}`, "data-term-row": t.id },
-    h("span", { class: "ct-name" }, t.label, h("span", { class: "faint" }, ` · ${placeText(t)}`)), badge(t), t.ask ? h("span", { class: "ct-ask" }, t.ask) : null));
+    h("span", { class: "ct-name" }, labelOf(t), h("span", { class: "faint" }, ` · ${placeText(t)}`)), badge(t), t.ask ? h("span", { class: "ct-ask" }, t.ask) : null));
   pane.replaceChildren(
     h("div", { class: "ct-head" }, h("b", {}, T("Terminals", "終端機")), h("a", { class: "btn sm", href: "#/terminals" }, TM.canWrite ? T("Open · new", "開啟 · 新增") : T("Open", "開啟"))),
     rows.length ? h("div", { class: "ct-list" }, rows) : h("p", { class: "faint" }, TM.canWrite ? T("No terminals yet. Start an agent from the Terminals page.", "還沒有終端機。到「終端機」頁啟動一個 agent。") : T("No terminals running.", "沒有執行中的終端機。")),
@@ -220,7 +224,9 @@ function pane(t) {
     const f = FEED.get(t.id); if (f) { if (f.trimmed) term.write(dropNote()); for (const c of f.log) term.write(c); }
     // never from the list search being typed in, nor from the launcher over the panes (opened from a Mission's page while
     // this terminal was still loading)
-    if (TM.canWrite && focusPane()?.term === t.id && !sheetOpen() && !inField() && !(TM.showNew && document.querySelector(".wt-launchpop")) && !document.activeElement?.matches?.("[data-lt-q], [data-lt-fq], [data-sl-q]")) term.focus();
+    // the Mission page's dock: the pane 開工 or a takeover just brought forward takes the keys once it is drawn
+    if (TM.canWrite && !onPage() && TM.dockKeys === t.id && p.host.isConnected) { TM.dockKeys = null; term.focus(); }
+    if (TM.canWrite && onPage() && focusPane()?.term === t.id && !sheetOpen() && !inField() && !(TM.showNew && document.querySelector(".wt-launchpop")) && !document.activeElement?.matches?.("[data-lt-q], [data-lt-fq], [data-sl-q]")) term.focus();
   }).catch((e) => { p.err = String(e.message || e); p.host.replaceChildren(h("p", { class: "faint" }, T(`The terminal view could not load: ${p.err}`, `終端機畫面無法載入：${p.err}`))); });
   return p;
 }
@@ -229,7 +235,7 @@ function pane(t) {
 function retheme() {
   const TT = window.crewTermTheme; if (!TT) return;
   const { theme, dim } = TT.themeFor(css("--term-surface", css("--surface-2", "#111111")), css("--text", "#dddddd"), css("--accent", "#6699ff"));
-  for (const [id, p] of TM.panes) { if (!p.term) continue; try { p.term.options.theme = theme; if (p.dimEl) p.dimEl.textContent = TT.dimCss(`[data-term-host="${CSS.escape(id)}"]`, dim); } catch {} }
+  for (const [id, p] of [...TM.panes, ...TM.sbPanes]) { if (!p.term) continue; try { p.term.options.theme = theme; if (p.dimEl) p.dimEl.textContent = TT.dimCss(`[data-term-host="${CSS.escape(id)}"]`, dim); } catch {} }
 }
 try { new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); matchMedia("(prefers-color-scheme: dark)").addEventListener("change", retheme); } catch {}
 // ---------- output: every pane's terminal on one stream (GET /api/terminals/mux) ----------
@@ -278,7 +284,8 @@ function onGone(d) {
 }
 function muxSync() {
   if (!TM.list || TM.err) return; // a list that did not load says nothing about which terminals are gone
-  const listed = new Set(TM.list.map((t) => t.id)), want = [...new Set(TM.lay.tabs.flatMap((tab) => panesOf(tab.root).map((p) => p.term)))].filter((id) => listed.has(id)).sort();
+  const listed = new Set(TM.list.map((t) => t.id)), want = [...new Set([...TM.lay.tabs.flatMap((tab) => panesOf(tab.root).map((p) => p.term)), ...TM.dockIds])].filter((id) => listed.has(id)).sort();
+  sbSync();
   for (const id of [...TM.panes.keys()]) if (!want.includes(id)) closePane(id);
   for (const id of [...FEED.keys()]) if (!want.includes(id)) { FEED.delete(id); TM.gone.delete(id); }
   const key = want.join(","); if (key === MUX.key && (MUX.es || !key)) return;
@@ -340,7 +347,7 @@ const panesOf = (n, out = []) => { if (!n) return out; if (n.t === "pane") out.p
 const parentOf = (n, child) => (!n || n.t !== "split" ? null : n.a === child || n.b === child ? n : parentOf(n.a, child) || parentOf(n.b, child));
 const curTab = () => TM.lay.tabs[TM.lay.cur] || null;
 const focusPane = (tab = curTab()) => (tab ? panesOf(tab.root).find((p) => p.id === tab.focus) || panesOf(tab.root)[0] || null : null);
-const termOf = (pn) => (pn && (TM.list || []).find((t) => t.id === pn.term)) || null;
+const termOf = (pn) => (pn && ((TM.list || []).find((t) => t.id === pn.term) || sbTermOf(pn.term))) || null;
 const where = (termId) => { for (const [i, tab] of TM.lay.tabs.entries()) { const pn = panesOf(tab.root).find((p) => p.term === termId); if (pn) return { i, tab, pn }; } return null; };
 function openTab(termId) { const pn = leaf(termId); TM.lay.tabs.push({ id: nid("t"), name: null, root: pn, focus: pn.id, zoom: null }); TM.lay.cur = TM.lay.tabs.length - 1; saveLay(); }
 function reveal(termId) { const w = where(termId); if (!w) return openTab(termId); TM.lay.cur = w.i; w.tab.focus = w.pn.id; if (w.tab.zoom && w.tab.zoom !== w.pn.id) w.tab.zoom = null; saveLay(); }
@@ -354,7 +361,7 @@ function detachPane(tab, pn) {
   if (tab.focus === pn.id) tab.focus = panesOf(sib)[0].id; if (tab.zoom === pn.id) tab.zoom = null; saveLay();
 }
 /** A terminal no longer listed (removed, or gone with a restart) leaves its pane. */
-function reconcile() { const known = new Set((TM.list || []).map((t) => t.id)); for (const tab of [...TM.lay.tabs]) for (const pn of panesOf(tab.root)) if (!known.has(pn.term)) detachPane(tab, pn); }
+function reconcile() { const known = new Set([...(TM.list || []).map((t) => t.id), ...TM.sandboxes.map((x) => x.id)]); for (const tab of [...TM.lay.tabs]) for (const pn of panesOf(tab.root)) if (!known.has(pn.term)) detachPane(tab, pn); }
 // the address names the focused terminal; replaced in place, so moving between panes does not add history or re-route
 function syncHash() { const t = termOf(focusPane()), q = location.hash.split("?")[1], want = (t ? `#/terminals/${encodeURIComponent(t.id)}` : "#/terminals") + (q ? `?${q}` : "");
   if (location.hash !== want) { history.replaceState(null, "", want); if (S.route?.name === "terminals") S.route.arg = t?.id ?? null; } TM.lastArg = t?.id ?? null; }
@@ -396,6 +403,7 @@ function resizeSplit(dir) {
 // a new tab or split runs a login shell where the focused terminal runs (its Mission and folder), as a terminal app opens one
 // in its folder; with none focused, in the launcher's Mission and folder; with neither, the launcher opens
 const startShell = (split) => { const t = termOf(focusPane()), place = split ? { split } : {};
+  if (t?.sandbox) return t.sandbox.worktree && usable(t.mission) ? start({ mission: t.mission, round: t.sandbox.run, preset: "shell" }, place) : run("launch");
   if (t) return start({ from: t.id, preset: "shell" }, place);
   if (usable(TM.mission) && TM.cwd) return start({ mission: TM.mission, cwd: TM.cwd, preset: "shell" }, place);
   return run("launch"); };
@@ -410,13 +418,14 @@ function run(act, arg) {
     // launcher, its command field focused
     case "launch": { if (!TM.canWrite) return false; if (!document.querySelector("[data-term-detail]")) { TM.showNew = false; document.getElementById("termCmd")?.focus(); return true; }
       TM.showNew = !TM.showNew; if (TM.showNew) { TM.openIn = "tab"; TM.popIn = false; } render(); if (TM.showNew) document.getElementById("termCmd")?.focus(); else focusTerm(); return true; }
-    case "kill": if (!TM.canWrite || !t?.running) return false; termOp(t.id, "kill"); return true;
+    case "kill": if (!TM.canWrite || !t?.running || t.sandbox) return false; termOp(t.id, "kill"); return true;
     // a terminal from before Studio restarted has no command to run again here: start a new one
-    case "restart": if (!TM.canWrite || !t || t.restored) return false; termOp(t.id, "restart"); return true;
-    case "dismiss": if (!TM.canWrite || !t || t.running) return false; termOp(t.id, "dismiss"); return true;
-    case "review": { const rv = TM.canWrite && t && !t.review && reviewState(t); if (!rv) return false; if (rv.why) toast(rv.why); else termOp(t.id, "review"); return true; }
+    case "restart": if (!TM.canWrite || !t || t.restored || t.sandbox) return false; termOp(t.id, "restart"); return true;
+    case "dismiss": if (!TM.canWrite || !t || t.running || t.sandbox) return false; termOp(t.id, "dismiss"); return true;
+    case "review": { const rv = TM.canWrite && t && !t.sandbox && !t.review && reviewState(t); if (!rv) return false; if (rv.why) toast(rv.why); else termOp(t.id, "review"); return true; }
     case "retry": if (!TM.gone.size) return false; retryMux(); return true;
     case "appWindow": if (!TM.canWrite) return false; openStudioWindow(); return true;
+    case "takeover": if (!TM.canWrite || !t?.sandbox?.worktree) return false; takeover(t.sandbox); return true;
     case "closeTab": if (!tab) return false; closeTab(TM.lay.cur); break;
     case "newTab": if (!TM.canWrite) return false; startShell(null); return true;
     case "splitRight": case "splitDown": if (!TM.canWrite || !pn) return false; startShell(act === "splitRight" ? "row" : "col"); return true;
@@ -429,7 +438,7 @@ function run(act, arg) {
     case "resize": if (!resizeSplit(arg)) return false; break;
     case "zoom": if (!tab || (!tab.zoom && panesOf(tab.root).length < 2)) return false; tab.zoom = tab.zoom ? null : pn?.id ?? null; break;
     case "closePane": if (!tab || !pn) return false; detachPane(tab, pn); break;
-    case "clear": { const x = TM.panes.get(pn?.term)?.term; if (!x) return false; x.clear(); return true; }
+    case "clear": { const x = TM.panes.get(pn?.term)?.term || TM.sbPanes.get(pn?.term)?.term; if (!x) return false; x.clear(); return true; }
     case "goto": TM.ui.picker = { q: "", sel: 0 }; break;
     case "sidebar": setSide(!document.body.classList.contains("side-collapsed")); return true;
     case "help": TM.ui.help = !TM.ui.help; break;
@@ -441,7 +450,7 @@ TM.run = run;
 // the Mission page's Terminals section draws its rows with these (public/missions.js)
 Object.assign(TM, { markEl: (t) => markEl(t), stateText: (t) => stateText(t), folderName, branchOf: (t) => branchOf(t) });
 const pickRows = () => { const q = (TM.ui.picker?.q || "").toLowerCase();
-  return (TM.list || []).filter((t) => !q || `${t.label} ${missionOf(t)?.title || ""} ${folderName(t)} ${t.command}`.toLowerCase().includes(q)); };
+  return (TM.list || []).filter((t) => !q || `${labelOf(t)} ${t.label} ${missionOf(t)?.title || ""} ${folderName(t)} ${t.command}`.toLowerCase().includes(q)); };
 const choose = (id) => { TM.ui.picker = null; reveal(id); redo(); };
 // the keys: in the capture phase, ahead of xterm, so a chord that is Studio's never also reaches the shell; anything else
 // (plain keys, Ctrl+C, an unmapped chord) is left alone and goes to the terminal or the field
@@ -483,7 +492,7 @@ const RANK = ["waiting", "working", "exited", "done"];
 // "waiting" also covers a shell or an agent idle at its own prompt: only one that asks (a question, a permission menu: its
 // ask, reason "question") gets the ring and the tinted name, so the real "needs you" stands out among idle shells
 const asking = (t) => !!t && t.running && t.state === "waiting" && (!!t.ask || t.reason === "question");
-const stateText = (t) => { if (t.running && t.state === "waiting" && !asking(t)) return T("Idle at its prompt", "在提示字元閒置");
+const stateText = (t) => { if (t.sandbox) return sbSays(t.sandbox); if (t.running && t.state === "waiting" && !asking(t)) return T("Idle at its prompt", "在提示字元閒置");
   const [, l] = STATE[t.state] || STATE.working; return l() + (t.state === "exited" ? (t.signal ? ` ${t.signal}` : t.exitCode != null ? ` ${t.exitCode}` : "") : ""); };
 // ---------- the session list, the panes' headers and the status bar (docs/units/web-terminal.md, "The page") ----------
 // Every terminal, grouped by Mission (the Unfiled ones, of no Mission, after them), each row with its folder and branch as
@@ -496,7 +505,8 @@ P.dots ??= '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><ci
 const markOf = (t) => { const st = t.running || t.state !== "waiting" ? t.state : "done"; return st === "waiting" ? (asking(t) ? "waiting" : "idle") : st; };
 const markEl = (t) => h("i", { class: `wt-dot ${markOf(t)}`, role: "img", "aria-label": stateText(t), title: stateText(t) });
 const AGENT = { claude: ["✻", "Claude Code"], codex: ["◎", "Codex"], cursor: ["◇", "Cursor Agent"], aider: ["a", "aider"], opencode: ["o", "opencode"], gemini: ["✦", "Gemini CLI"], amp: ["≫", "Amp"], shell: ["$", "Shell"] };
-const glyph = (t) => { const a = AGENT[t.kind]; return h("span", { class: `wt-ag ag-${a ? t.kind : "custom"}`, title: a ? a[1] : T("Command", "指令"), "aria-hidden": "true" }, a ? a[0] : "▸"); };
+const glyph = (t) => { if (t.kind === "sandbox") return h("span", { class: "wt-ag ag-sandbox", title: T("Workflow sandbox", "workflow 沙盒"), "aria-hidden": "true" }, icon("shield", "ic xs"));
+  const a = AGENT[t.kind]; return h("span", { class: `wt-ag ag-${a ? t.kind : "custom"}`, title: a ? a[1] : T("Command", "指令"), "aria-hidden": "true" }, a ? a[0] : "▸"); };
 const gitOf = (t) => t.git?.end || t.git?.start || null;
 // the branch, or a detached head's short id; null outside a git checkout
 const branchOf = (t) => { const g = gitOf(t); return !g ? null : g.branch || (g.head ? String(g.head).slice(0, 7) : null); };
@@ -527,7 +537,7 @@ const UNFILED_WORDS = ["unfiled", "未歸檔", "none"];
 function matches(t, q) {
   const LT = window.crewListTools; if (!q.trim() || !LT) return true;
   const { free, tok } = LT.parse(q, ["state", "mission", "repo", "folder"]), n = LT.norm, m = markOf(t), ms = missionOf(t), fld = folderName(t);
-  const hay = n([t.label, t.id, ms?.title, ms?.id, fld, baseName(t.cwd), t.command, branchOf(t), t.ask].filter(Boolean).join("\n"));
+  const hay = n([labelOf(t), t.label, t.id, ms?.title, ms?.id, fld, baseName(t.cwd), t.command, branchOf(t), t.ask].filter(Boolean).join("\n"));
   const st = [t.state, m, ...(STATE_WORDS[m] || []), ...(STATE_WORDS[t.state] || [])].map(n);
   const mis = (ms ? [ms.title, ms.id] : UNFILED_WORDS).map(n), where = [fld, baseName(t.cwd), fld.split("/").pop()].filter(Boolean).map(n);
   return free.every((w) => hay.includes(w)) && (tok.state || []).every((w) => st.some((v) => v.startsWith(w))) && (tok.mission || []).every((w) => mis.some((v) => v.startsWith(w)))
@@ -555,7 +565,7 @@ addEventListener("pointerdown", (e) => { if (TM.assign && !e.target.closest?.("[
 function sessionBody(ft) {
   const all = TM.list || [], q = TM.slQ || "", list = all.filter((t) => matches(t, q)), tabNo = new Map(), shown = new Set(panesOf(curTab()?.root).map((pn) => pn.term));
   TM.lay.tabs.forEach((x, i) => panesOf(x.root).forEach((pn) => { if (!tabNo.has(pn.term)) tabNo.set(pn.term, i + 1); }));
-  const right = (t) => (tabNo.has(t.id) && !shown.has(t.id) ? h("span", { class: "wt-tabno", title: T(`In tab ${tabNo.get(t.id)}`, `在第 ${tabNo.get(t.id)} 個分頁`) }, String(tabNo.get(t.id)))
+  const right = (t) => (t.sandbox && !(tabNo.has(t.id) && !shown.has(t.id)) ? h("span", { class: "wt-sr", title: sbSays(t.sandbox) }, t.sandbox.live ? T(`round ${t.sandbox.round}`, `第 ${t.sandbox.round} 輪`) : sbSays(t.sandbox)) : tabNo.has(t.id) && !shown.has(t.id) ? h("span", { class: "wt-tabno", title: T(`In tab ${tabNo.get(t.id)}`, `在第 ${tabNo.get(t.id)} 個分頁`) }, String(tabNo.get(t.id)))
     : h("span", { class: "wt-sr" }, t.running ? (tabNo.has(t.id) ? ageOf(t.startedAt) : T("not shown", "未顯示")) : stateText(t)));
   // a row is a block, not a link: its link is the top line (the keyboard's stop; Enter opens), and the line under it holds the
   // folder and branch (an Unfiled row's "File under a Mission…" too), the one under that the pull request's own link, so no
@@ -564,8 +574,8 @@ function sessionBody(ft) {
     return h("div", { class: `wt-srow${unf ? " unf" : ""}${ft?.id === t.id ? " cur" : ""}${tabNo.has(t.id) ? "" : " off"}${t.running ? "" : " ended"}${asking(t) ? " asks" : ""}`, "data-sl-row": t.id,
       onclick: (e) => { if (e.target.closest?.(".wt-prchip, .wt-assign, .wt-assign-pop")) return; openRow(t)(e); } },
       h("a", { class: "wt-slink", href: `#/terminals/${encodeURIComponent(t.id)}`, "data-term-row": t.id, "aria-current": ft?.id === t.id ? "true" : null,
-        title: `${t.label} · ${stateText(t)}${tabNo.has(t.id) ? "" : T(" · in no tab", " · 沒在分頁裡")}\n${t.cwd || ""}${b ? ` · ${b}` : ""}\n${t.command}` },
-        markEl(t), glyph(t), h("span", { class: "wt-st" }, t.label), right(t)),
+        title: `${labelOf(t)} · ${stateText(t)}${tabNo.has(t.id) ? "" : T(" · in no tab", " · 沒在分頁裡")}\n${t.cwd || ""}${b ? ` · ${b}` : ""}\n${t.command}` },
+        markEl(t), glyph(t), h("span", { class: "wt-st" }, labelOf(t)), right(t)),
       unf ? h("button", { type: "button", class: "wt-assign", "data-sl-assign": t.id, "aria-expanded": String(TM.assign === t.id), "aria-label": T(`File ${t.label} under a Mission…`, `把 ${t.label} 加到任務目標…`), title: T("File this terminal under a Mission", "把這個 terminal 歸到一個任務目標"),
         onclick: (e) => { e.stopPropagation(); TM.assign = TM.assign === t.id ? null : t.id; patchList(); if (TM.assign) document.querySelector("[data-sl-assign-pop] [role=menuitem]")?.focus(); } }, T("File under…", "加到任務目標…")) : null,
       h("div", { class: "wt-smeta", "data-sl-branch": b ?? "", "data-sl-folder": fld },
@@ -579,7 +589,7 @@ function sessionBody(ft) {
   const needs = asks.length ? h("div", { class: "wt-needs", "data-sl-needs": String(asks.length) },
     h("div", { class: "wt-sgrp" }, h("i", { class: "wt-dot waiting", "aria-hidden": "true" }), T(`Waiting on you · ${asks.length}`, `等你處理 · ${asks.length}`)),
     asks.map((t) => h("a", { class: "wt-nrow", href: `#/terminals/${encodeURIComponent(t.id)}`, "data-sl-ask": t.id, title: t.ask || "", onclick: openRow(t) },
-      glyph(t), h("b", {}, `${missionOf(t)?.title || T("Unfiled", "未歸檔")} · ${t.label}`), h("span", { class: "wt-q" }, t.ask || T("Waiting for your answer", "等你回覆"))))) : null;
+      glyph(t), h("b", {}, `${missionOf(t)?.title || T("Unfiled", "未歸檔")} · ${labelOf(t)}`), h("span", { class: "wt-q" }, t.ask || T("Waiting for your answer", "等你回覆"))))) : null;
   // a search shows every match where it belongs; without one, the ended terminals in no tab are the folded group
   const folds = (t) => !q.trim() && !t.running && !tabNo.has(t.id), main = list.filter((t) => !folds(t)), ended = list.filter(folds);
   // a group per Mission, in the Missions' own order (active, paused, done; the latest first), its terminals the latest first;
@@ -587,11 +597,22 @@ function sessionBody(ft) {
   const recent = (a, b) => String(b.startedAt || "").localeCompare(String(a.startedAt || ""));
   const groups = new Map(), unfiled = [];
   for (const t of main) { const m = missionOf(t); if (!m) { unfiled.push(t); continue; } if (!groups.has(m.id)) groups.set(m.id, []); groups.get(m.id).push(t); }
-  const mgroups = TM.missions.filter((m) => groups.has(m.id)).map((m) => { const ts = groups.get(m.id).sort(recent);
+  // a Mission's workflow Tasks (read-only sandbox panes), shown with it whatever their state, as the search allows
+  const sbOf = new Map();
+  for (const sb of TM.sandboxes) { const t = sbTerm(sb); if (!missionOf(t) || !matches(t, q)) continue; if (!sbOf.has(sb.mission)) sbOf.set(sb.mission, []); sbOf.get(sb.mission).push(t); }
+  const sbRow = (t) => { const sb = t.sandbox;
+    return h("div", { class: `wt-srow wt-sbrow${ft?.id === t.id ? " cur" : ""}${tabNo.has(t.id) ? "" : " off"}${t.running ? "" : " ended"}`, "data-sl-row": t.id, "data-sl-sandbox": sb.run, onclick: (e) => { if (e.target.closest?.(".wt-prchip")) return; openRow(t)(e); } },
+      h("a", { class: "wt-slink", href: `#/terminals/${encodeURIComponent(t.id)}`, "data-term-row": t.id, "aria-current": ft?.id === t.id ? "true" : null, title: `${labelOf(t)} · ${roWord()} · ${sbSays(sb)}\n${sb.worktree || ""}` },
+        markEl(t), glyph(t), h("span", { class: "wt-st" }, labelOf(t), h("span", { class: "wt-rotag" }, ` · ${roWord()}`)), right(t)),
+      h("div", { class: "wt-smeta", "data-sl-branch": branchOf(t) ?? "" }, sb.pr ? h("span", { class: "wt-sf", title: sb.pr }, sb.pr) : null,
+        branchOf(t) ? [sb.pr ? h("span", { class: "wt-sdot", "aria-hidden": "true" }, "·") : null, icon("branch", "ic xs"), h("span", { class: "wt-sb", title: branchOf(t) }, branchOf(t))] : null)); };
+  // in a Mission's group: its lead agent first (主 agent), then its sandbox panes, then its other terminals
+  const mids = TM.missions.filter((m) => groups.has(m.id) || sbOf.has(m.id));
+  const mgroups = mids.map((m) => { const ts = (groups.get(m.id) || []).sort(recent), leads = ts.filter((t) => t.role === "lead"), rest = ts.filter((t) => t.role !== "lead"), sbs = sbOf.get(m.id) || [];
     return h("div", { class: "wt-mgrp", "data-sl-mission": m.id },
-      h("div", { class: "wt-mh" }, missionMark(m), h("span", { class: "wt-mt", title: m.title }, m.title), h("span", { class: "faint wt-mn" }, `· ${ts.length}`),
+      h("div", { class: "wt-mh" }, missionMark(m), h("span", { class: "wt-mt", title: m.title }, m.title), h("span", { class: "faint wt-mn" }, `· ${ts.length + sbs.length}`),
         h("a", { class: "wt-mgo", href: `#/mission/${encodeURIComponent(m.id)}`, "data-sl-mission-link": m.id, title: T(`Open the Mission: ${m.title}`, `打開任務目標：${m.title}`) }, T("Mission", "任務目標"), icon("chev", "ic xs"))),
-      ts.map((t) => row(t))); });
+      leads.map((t) => row(t)), sbs.map(sbRow), rest.length && (leads.length || sbs.length) ? h("div", { class: "wt-sother" }, T("Other terminals", "其他 terminal")) : null, rest.map((t) => row(t))); });
   const unf = unfiled.length ? h("div", { class: "wt-unf", "data-sl-unfiled": String(unfiled.length) },
     h("div", { class: "wt-uh" }, icon("box", "ic sm"), T(`Unfiled · ${unfiled.length}`, `未歸檔 · ${unfiled.length}`)),
     unfiled.sort(recent).map((t) => row(t))) : null;
@@ -645,13 +666,14 @@ const listButton = () => h("button", { type: "button", class: "wt-tbtn wt-ltog",
 // state, and the pane's actions.
 // Its buttons are the ⋯ menu's harmless items (split, zoom, close pane: never Stop or Remove, which stay in the menu)
 function paneHead(t, n, tab) {
+  if (t.sandbox) return sbHead(t, n, tab);
   const b = branchOf(t), p = plat(), inT = inTab(), many = panesOf(tab.root).length > 1;
   const act = (a, ic, en, zh) => { const key = K.useNow(a, p, inT);
     return h("button", { type: "button", class: "wt-pbtn", "data-pane-act": a, "aria-label": T(en, zh), title: key ? `${T(en, zh)} (${key})` : T(en, zh),
       onclick: (e) => { e.stopPropagation(); if (tab.focus !== n.id) { tab.focus = n.id; saveLay(); markFocus(); } run(a); if (a !== "menu") keysBack(); } }, icon(ic, "ic sm")); };
   const says = asking(t) && t.ask ? t.ask : stateText(t);
   return h("div", { class: "wt-ph", "data-pane-head": t.id },
-    markEl(t), glyph(t), h("span", { class: "wt-pn" }, t.label),
+    markEl(t), glyph(t), h("span", { class: "wt-pn" }, labelOf(t)),
     missionChip(t),
     h("span", { class: "wt-pw", title: t.cwd || "" }, folderName(t)),
     b ? h("span", { class: "wt-pb" }, h("span", { class: "wt-sdot", "aria-hidden": "true" }, "·"), icon("branch", "ic xs"), b) : null,
@@ -689,10 +711,10 @@ function tabEls() {
   return TM.lay.tabs.map((x, i) => { const ts = panesOf(x.root).map(termOf).filter(Boolean), ft = termOf(focusPane(x));
     const st = ts.map((t) => (t.running || t.state !== "waiting" ? t.state : "done")).sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b))[0] || "working";
     const asks = ts.some(asking), mark = st === "waiting" ? (asks ? "waiting" : "idle") : st;
-    const says = ts.map((t) => `${t.label} · ${placeText(t)} · ${stateText(t)}${t.ask && t.state === "waiting" ? `: ${t.ask}` : ""}`).join("\n");
+    const says = ts.map((t) => `${labelOf(t)} · ${placeText(t)} · ${stateText(t)}${t.ask && t.state === "waiting" ? `: ${t.ask}` : ""}`).join("\n");
     return h("div", { class: "wt-tab", role: "tab", "data-term-tab": x.id, "aria-selected": String(i === TM.lay.cur), title: says,
       onclick: () => { TM.lay.cur = i; redo(); }, ondblclick: () => { TM.ui.naming = { tab: x.id }; redo(); } },
-      h("i", { class: `wt-dot ${mark}`, "data-term-state": st, "data-term-asks": asks ? "1" : null, role: "img", "aria-label": ts.map(stateText).join(", "), title: ts.map(stateText).join(", ") }), h("span", { class: "wt-tname" }, x.name || ft?.label || "…"),
+      h("i", { class: `wt-dot ${mark}`, "data-term-state": st, "data-term-asks": asks ? "1" : null, role: "img", "aria-label": ts.map(stateText).join(", "), title: ts.map(stateText).join(", ") }), h("span", { class: "wt-tname" }, x.name || (ft ? labelOf(ft) : "") || "…"),
       i < 9 ? h("span", { class: "wt-tk", "aria-hidden": "true" }, K.show((K.KEYMAP.find((r) => r[1] === "tabN")[plat() === "mac" ? 3 : 4][0] || ""), plat()).replace("1–9", String(i + 1))) : null); });
 }
 // more tabs than the strip shows: its right edge fades and says how many are past it
@@ -707,13 +729,13 @@ addEventListener("resize", () => { if (onPage()) tabsOver(); });
 const goneNote = (t) => (TM.gone.has(t.id) ? h("div", { class: "wt-gone", role: "status", "data-term-gone": t.id }, T("Open in too many places: its output waits. Retrying…", "開著的地方太多，輸出暫停，正在重試…")) : null);
 function drawNode(n, tab) {
   if (n.t === "pane") { const t = termOf(n); if (!t) return h("div", { class: "wt-pane" });
-    return h("div", { class: `wt-pane${n.id === tab.focus ? " focus" : ""}`, "data-pane": n.id, "data-term-pane": t.id,
+    return h("div", { class: `wt-pane${n.id === tab.focus ? " focus" : ""}${t.sandbox ? " ro" : ""}`, "data-pane": n.id, "data-term-pane": t.id,
       onmousedown: () => { if (tab.focus !== n.id) { tab.focus = n.id; saveLay(); markFocus(); } },
       // a click on the pane around the terminal (its frame, its notice) gives the keys back to the terminal: left to the
       // browser the focus stayed on the page, and Tab then moved it to the next button instead of completing in the shell.
       // The first button only, and not after a drag that selected text
       onclick: (e) => { if (e.button !== 0 || e.target.closest?.(".xterm, button, a, input, select, textarea")) return;
-        if (String(window.getSelection?.() ?? "")) return; focusTerm(); } }, paneHead(t, n, tab), goneNote(t), pane(t).host); }
+        if (String(window.getSelection?.() ?? "")) return; focusTerm(); } }, paneHead(t, n, tab), goneNote(t), t.sandbox ? sbPane(t.sandbox).host : pane(t).host); }
   const wrap = h("div", { class: `wt-split ${n.dir}` });
   const a = h("div", { class: "wt-slot", style: `flex:${n.ratio} 1 0` }, drawNode(n.a, tab)), b = h("div", { class: "wt-slot", style: `flex:${1 - n.ratio} 1 0` }, drawNode(n.b, tab));
   const d = h("div", { class: "wt-div", role: "separator", "aria-orientation": n.dir === "row" ? "vertical" : "horizontal", "data-split": n.id });
@@ -733,7 +755,7 @@ function menuInfo(t) {
   if (!t) return null;
   const rv = reviewState(t);
   return h("div", { class: "wt-minfo" },
-    h("div", { class: "wt-mtitle" }, h("b", {}, t.label), h("span", { class: "faint" }, ` · ${missionOf(t)?.title || T("Unfiled", "未歸檔")}`), badge(t)),
+    h("div", { class: "wt-mtitle" }, h("b", {}, labelOf(t)), h("span", { class: "faint" }, ` · ${missionOf(t)?.title || T("Unfiled", "未歸檔")}`), badge(t)),
     h("div", { class: "faint wt-cmd", title: `${t.command}\n${t.cwd}` }, h("code", {}, t.command), T(` in ${t.cwd}`, ` 於 ${t.cwd}`)),
     restoredNote(t),
     t.ask && t.state === "waiting" ? h("div", { class: "wt-ask", "data-term-ask": "1" }, T("Asks: ", "問你："), t.ask) : null,
@@ -753,11 +775,12 @@ function menuItems(t, tab) {
       w && rv && !t.review && it("review", "Send for review", "送審", { attrs: { "data-term-send": t.id }, disabled: !!rv.why }),
       t?.review && it("inReview", `In review: ${t.review.run}`, `審查中：${t.review.run}`, { href: `#/run/${encodeURIComponent(t.review.run)}`, attrs: { "data-term-review-run": t.review.run } }),
       TM.gone.size && it("retry", "Retry the output that waits", "重試暫停的輸出", { attrs: { "data-term-gone-retry": [...TM.gone.keys()].join(" ") } }),
-      w && t && !t.restored && it("restart", "Restart", "重新啟動", { attrs: { "data-term-restart": t.id } })],
+      w && t && !t.restored && !t.sandbox && it("restart", "Restart", "重新啟動", { attrs: { "data-term-restart": t.id } }),
+      w && t?.sandbox?.worktree && it("takeover", "Take over in Terminal", "在 Terminal 接手", { attrs: { "data-term-takeover": t.sandbox.run } })],
     [w && inT && it("appWindow", "Open in a Studio window", "用 Studio 視窗開"), it("sidebar", "Show / hide the sidebar", "顯示 / 隱藏側欄"),
       it("help", "Keyboard shortcuts", "快捷鍵", { key: "?", attrs: { "data-term-keys": "1" } })],
-    [w && t?.running && it("kill", "Stop", "停止", { attrs: { "data-term-kill": t.id } }),
-      w && t && !t.running && it("dismiss", "Remove", "移除", { attrs: { "data-term-dismiss": t.id } })],
+    [w && t?.running && !t.sandbox && it("kill", "Stop", "停止", { attrs: { "data-term-kill": t.id } }),
+      w && t && !t.running && !t.sandbox && it("dismiss", "Remove", "移除", { attrs: { "data-term-dismiss": t.id } })],
   ].map((g) => g.filter(Boolean)).filter((g) => g.length).map((g) => g.map((x) => ({ ...x, chord: x.key ? `? · ${K.useNow(x.act, p, inT)}` : K.KEYMAP.some((r) => r[1] === x.act) ? K.useNow(x.act, p, inT) : "" })));
 }
 function menuEl(t, tab) {
@@ -815,7 +838,7 @@ function pickerSheet() {
       h("div", { class: "wt-sh" }, h("input", { id: "termPickQ", type: "text", autocomplete: "off", spellcheck: "false", value: TM.ui.picker.q, placeholder: T("Find a terminal: agent, Mission, folder, command", "找終端機：agent、任務目標、資料夾、指令"),
         oninput: (e) => { TM.ui.picker.q = e.target.value; TM.ui.picker.sel = 0; render(); } })),
       h("div", { class: "wt-pick" }, list.length ? list.map((t, i) => h("div", { class: `wt-prow${i === sel ? " sel" : ""}`, "data-pick": t.id, onclick: () => choose(t.id) },
-        h("b", {}, t.label), h("span", { class: "faint" }, placeText(t)), badge(t))) : h("p", { class: "faint" }, T("No terminal matches.", "沒有符合的終端機。")))));
+        h("b", {}, labelOf(t)), h("span", { class: "faint" }, placeText(t)), badge(t))) : h("p", { class: "faint" }, T("No terminal matches.", "沒有符合的終端機。")))));
 }
 function namingSheet() {
   const tab = TM.lay.tabs.find((x) => x.id === TM.ui.naming.tab); if (!tab) { TM.ui.naming = null; return null; }
@@ -826,7 +849,7 @@ function namingSheet() {
 }
 function focusView(arg) {
   if (!TM.err) reconcile(); // a list that did not load says nothing about which terminals are gone: the saved tabs stay
-  const gone = !!arg && !TM.list.some((t) => t.id === arg); // a link to a terminal that is gone says so, in the pane area
+  const gone = !!arg && !TM.list.some((t) => t.id === arg) && !TM.sandboxes.some((x) => x.id === arg); // a link to a terminal that is gone says so, in the pane area
   if (!gone && arg !== TM.lastArg) { TM.lastArg = arg; if (arg) reveal(arg); }
   // a first visit (this browser has no tabs saved: another profile, a cleared one) opens a tab for every running terminal;
   // with none running, the pane area is the launcher and the list holds every ended terminal
@@ -874,6 +897,208 @@ function voidArea(gone) {
           : T("Every terminal has ended; they stay in the session list. Start another.", "終端機都已結束，仍留在 session 列表裡。再啟動一個吧。"))),
       launcher(false)));
 }
+
+// ---------- a Mission's workflow Tasks as read-only sandbox panes (docs/units/web-terminal.md, "Workflow rounds") ----------
+// GET /api/terminals lists each of a Mission's Tasks that ran an agent round (`sandboxes`): its run, its latest agent round
+// (node and number), its pull request, its Task worktree. Its pane is the real xterm, read only (created without input and
+// its input element removed), fed the round's transcript as the Task's round page reads it: GET /api/node-runs/<run>/<node>/
+// <round>/transcript?after=N, polled every 1.5 s while the server says the round runs (src/transcripts.ts). A newer round
+// continues in the same pane under a rule. The sandbox stays the workflow's: Studio only shows it. "Take over in Terminal"
+// (在 Terminal 接手) opens a login shell in the Task's worktree, under the Mission (POST /api/terminals {mission, round}).
+TM.sandboxes = []; TM.sbPanes = new Map(); TM.dockIds = new Set();
+const SB_WORD = { running: ["Running", "執行中"], queued: ["Queued", "排隊中"], waiting: ["Waits on a card", "等卡片"], paused: ["Paused", "已暫停"], succeeded: ["Done", "完成"], failed: ["Failed", "失敗"], cancelled: ["Stopped", "已停止"] };
+const sbSays = (sb) => { const w = SB_WORD[sb.status] || [sb.status || "", sb.status || ""]; return sb.live ? T(`Round ${sb.round} · ${w[0]}`, `第 ${sb.round} 輪 · ${w[1]}`) : T(w[0], w[1]); };
+const roWord = () => T("sandbox · read only", "沙盒 · 唯讀");
+function sbTerm(sb) {
+  const state = sb.live ? (sb.status === "waiting" || sb.status === "paused" ? "waiting" : "working") : sb.status === "succeeded" ? "done" : "exited";
+  return { id: sb.id, sandbox: sb, mission: sb.mission, role: null, kind: "sandbox", label: `${sb.run} · ${sb.nodeLabel}`, running: !!sb.live, state, reason: "", ask: null,
+    cwd: sb.worktree || "", git: { start: sb.branch ? { branch: sb.branch } : null, end: null }, startedAt: sb.startedAt || "", endedAt: sb.endedAt || null, exitCode: null, signal: null, command: "", project: { id: "", name: "" }, review: null };
+}
+function sbTermOf(id) { const sb = TM.sandboxes.find((x) => x.id === id); return sb ? sbTerm(sb) : null; }
+TM.sbTerm = sbTerm; TM.sbSays = sbSays;
+/** the round's words as text only: no control character from the transcript reaches xterm as an escape */
+const plain = (s, n = 400) => { const t = String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, ""); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const argsText = (a) => { if (!a || typeof a !== "object") return plain(a, 80); const v = a.command ?? a.path ?? a.file_path ?? a.pattern ?? a.description ?? Object.values(a).find((x) => typeof x === "string"); return plain(Array.isArray(v) ? v.join(" ") : v ?? "", 90); };
+function sbLine(e, sb) {
+  if (e.kind === "text") { const ls = String(e.text ?? "").split("\n").map((l) => plain(l, 300)).filter((l) => l.trim()).slice(0, 40); return ls.length ? `\x1b[1m[${plain(sb.nodeLabel, 40)}]\x1b[0m ${ls.join("\r\n  ")}\r\n` : ""; }
+  if (e.kind === "tool") return `\x1b[36m●\x1b[0m ${plain(e.name, 40)}(${argsText(e.args)})\r\n`;
+  if (e.kind === "toolResult") { const first = String(e.body ?? "").split("\n").find((l) => l.trim()) ?? ""; return `  \x1b[2m⎿  ${plain(first, 200)}\x1b[0m${e.isError ? " \x1b[31m✗\x1b[0m" : ""}\r\n`; }
+  if (e.kind === "error") return `\x1b[31m✗ ${plain(e.text, 300)}\x1b[0m\r\n`;
+  if (e.kind === "result") return `\x1b[32m✓\x1b[0m ${plain(e.text, 300)}\r\n`;
+  return e.text ? `\x1b[2m${plain(e.text, 300)}\x1b[0m\r\n` : "";
+}
+const sbWrite = (p, s) => { if (!s) return; if (p.term) p.term.write(s); else p.queue.push(s); };
+function sbPane(sb) {
+  let p = TM.sbPanes.get(sb.id); if (p) return p;
+  // the host takes the focus on a press (tabindex -1): a terminal that had the keys loses them, so nothing typed while
+  // looking at a sandbox reaches another agent
+  p = { host: h("div", { class: "wt-xterm wt-ro", tabindex: "-1", "data-term-host": sb.id, "data-sb-host": sb.run, onmousedown: (e) => { e.currentTarget.focus({ preventScroll: true }); } }), term: null, fit: null, key: null, next: 0, timer: null, gen: 0, queue: [], busy: false };
+  TM.sbPanes.set(sb.id, p);
+  xterm().then(() => {
+    if (TM.sbPanes.get(sb.id) !== p) return;
+    const TT = window.crewTermTheme, { theme, dim } = TT.themeFor(css("--term-surface", css("--surface-2", "#111111")), css("--text", "#dddddd"), css("--accent", "#6699ff"));
+    p.dimEl = h("style", {}, TT.dimCss(`[data-term-host="${CSS.escape(sb.id)}"]`, dim)); p.host.append(p.dimEl);
+    const term = new window.Terminal({ cursorBlink: false, disableStdin: true, cursorInactiveStyle: "none", scrollback: 5000, fontSize: 13, allowProposedApi: true, fontFamily: TERM_FONT, theme, minimumContrastRatio: TT.AA });
+    const fit = new window.FitAddon.FitAddon(); term.loadAddon(fit); term.open(p.host); p.term = term; p.fit = fit; unicode11(term); wheelRows(p.host, term);
+    // read only: no input element at all, so nothing typed reaches it (and a tap opens no keyboard)
+    p.host.querySelectorAll("textarea, input").forEach((e) => e.remove());
+    try { new ResizeObserver(() => { try { if (p.host.isConnected && p.host.clientWidth) fit.fit(); } catch {} }).observe(p.host); } catch {}
+    try { fit.fit(); } catch {}
+    for (const c of p.queue) term.write(c); p.queue = [];
+  }).catch((e) => { p.host.replaceChildren(h("p", { class: "faint" }, T(`The round's view could not load: ${e.message || e}`, `這一輪的畫面無法載入：${e.message || e}`))); });
+  sbFollow(sb);
+  return p;
+}
+/** the pane follows the Task's latest agent round: a newer one goes on under a rule */
+function sbFollow(sb) {
+  const p = TM.sbPanes.get(sb.id); if (!p) return; const key = `${sb.run}/${sb.node}/${sb.round}`;
+  if (p.key === key) { if (sb.live && !p.timer && !p.busy) sbTail(sb.id); return; }
+  const first = p.key === null; p.key = key; p.next = 0; p.gen++; clearTimeout(p.timer); p.timer = null;
+  sbWrite(p, first ? `\x1b[2m${T(`${sb.run} runs in the workflow's sandbox. Read only: to work on it yourself, use Take over in Terminal.`, `${sb.run} 在 workflow 的沙盒裡跑。唯讀：要自己動手，按「在 Terminal 接手」。`)}\x1b[0m\r\n`
+    : `\r\n\x1b[2m── ${T(`round ${sb.round} · ${plain(sb.nodeLabel, 40)}`, `第 ${sb.round} 輪 · ${plain(sb.nodeLabel, 40)}`)} ──\x1b[0m\r\n`);
+  sbTail(sb.id);
+}
+async function sbTail(id) {
+  const p = TM.sbPanes.get(id), sb = TM.sandboxes.find((x) => x.id === id); if (!p || !sb || !p.key) return;
+  const gen = p.gen, [run, node, round] = p.key.split("/"), e = encodeURIComponent; let live = false;
+  p.busy = true;
+  try {
+    const r = await fetch(`/api/node-runs/${e(run)}/${e(node)}/${e(round)}/transcript?after=${e(p.next)}`), j = r.ok ? await r.json() : null;
+    if (gen !== p.gen || TM.sbPanes.get(id) !== p) return;
+    if (j?.phone) { if (!p.phoneSaid) { p.phoneSaid = true; sbWrite(p, `\x1b[2m${T("On a phone a round's output is not shown; its state above stays live.", "手機上不顯示這一輪的輸出；上面的狀態照常更新。")}\x1b[0m\r\n`); } }
+    else if (j) for (const x of j.entries || []) sbWrite(p, sbLine(x, sb));
+    if (j && j.next !== undefined) p.next = j.next; live = j?.live === true;
+  } catch {} finally { if (gen === p.gen) p.busy = false; }
+  if (gen === p.gen && TM.sbPanes.get(id) === p && (live || TM.sandboxes.find((x) => x.id === id)?.live)) p.timer = setTimeout(() => { p.timer = null; sbTail(id); }, 1500);
+}
+/** the sandbox panes shown somewhere (a tab of the Terminals page, a Mission's dock) follow their Task; the others go */
+function sbSync() {
+  const want = new Set([...TM.lay.tabs.flatMap((tab) => panesOf(tab.root).map((p) => p.term)), ...TM.dockIds].filter((id) => TM.sandboxes.some((x) => x.id === id)));
+  for (const [id, p] of [...TM.sbPanes]) if (!want.has(id)) { p.gen++; clearTimeout(p.timer); try { p.term?.dispose(); } catch {} TM.sbPanes.delete(id); }
+  for (const sb of TM.sandboxes) if (TM.sbPanes.has(sb.id)) sbFollow(sb);
+}
+// a Task started, moved on a round or ended: the sandboxes are read again (at most every 1.5 s) where they show
+let sbT = null;
+window.liveListen?.("wrun", () => { if (sbT || !(onPage() || /^#\/mission\//.test(location.hash))) return; sbT = setTimeout(() => { sbT = null; load().then(() => { if (!onPage()) TM.dockSoft?.(); }); }, 1500); });
+async function takeover(sb) {
+  if (!TM.canWrite || !sb?.worktree) return;
+  try { const j = await postJ("/api/terminals", { mission: sb.mission, round: sb.run, preset: "shell", cols: 100, rows: 30 }), id = j.terminal.id;
+    toast(T(`A terminal in ${sb.run}'s worktree: the sandbox goes on; what you change there, the next round sees`, `已在 ${sb.run} 的 worktree 開 terminal：沙盒照常跑，你在那裡的修改下一輪看得到`));
+    await load();
+    if (onPage()) { openTab(id); redo(); } else { TM.dockSt.focus = id; TM.dockRedraw?.(); } }
+  catch (e) { toast(String(e.message || e)); }
+}
+TM.takeover = takeover;
+// a sandbox pane's header: its Task and round, "sandbox · read only", its Mission, its worktree and branch, its state, and
+// Take over in Terminal; never Stop (the workflow's own controls are its Task page's)
+function sbHead(t, n, tab) {
+  const sb = t.sandbox, b = branchOf(t);
+  const act = (a, ic, en, zh) => h("button", { type: "button", class: "wt-pbtn", "data-pane-act": a, "aria-label": T(en, zh), title: T(en, zh),
+    onclick: (e) => { e.stopPropagation(); if (tab && tab.focus !== n.id) { tab.focus = n.id; saveLay(); markFocus(); } run(a); } }, icon(ic, "ic sm"));
+  return h("div", { class: "wt-ph", "data-pane-head": t.id },
+    markEl(t), glyph(t), h("span", { class: "wt-pn" }, labelOf(t)), h("span", { class: "wt-rotag", title: T("The workflow runs this round in its sandbox; this pane only shows it", "workflow 在它的沙盒裡跑這一輪；這個窗格只是顯示") }, icon("shield", "ic xs"), roWord()),
+    missionChip(t), sb.worktree ? h("span", { class: "wt-pw", title: sb.worktree }, baseName(sb.worktree)) : null,
+    b ? h("span", { class: "wt-pb" }, h("span", { class: "wt-sdot", "aria-hidden": "true" }, "·"), icon("branch", "ic xs"), b) : null,
+    h("span", { class: `wt-ps ${markOf(t)}`, title: sbSays(sb) }, sbSays(sb)),
+    h("span", { class: "wt-grow" }),
+    h("span", { class: "wt-pa" },
+      TM.canWrite && sb.worktree ? h("button", { type: "button", class: "btn sm wt-takeover", "data-sb-takeover": sb.run, title: T("Open a terminal in this Task's worktree (not sandboxed)", "在這個任務的 worktree 開 terminal（不在沙箱內）"),
+        onclick: (e) => { e.stopPropagation(); takeover(sb); } }, icon("terminal", "ic xs"), T("Take over in Terminal", "在 Terminal 接手")) : null,
+      h("a", { class: "wt-pbtn", href: `#/run/${encodeURIComponent(sb.run)}`, "data-sb-task": sb.run, title: T(`Open ${sb.run}`, `打開 ${sb.run}`), "aria-label": T(`Open ${sb.run}`, `打開 ${sb.run}`), onclick: (e) => e.stopPropagation() }, icon("workflow", "ic sm")),
+      tab && (panesOf(tab.root).length > 1 || tab.zoom) ? act("zoom", tab.zoom ? "collapse" : "expand", tab.zoom ? "Restore" : "Zoom", tab.zoom ? "還原" : "放大") : null,
+      tab ? act("closePane", "x", "Close pane (the Task runs on)", "關閉窗格（任務照常執行）") : null));
+}
+
+// ---------- the Mission page's dock (public/missions.js): the Mission's live terminals, Orca-like ----------
+// The lead first, then its workflow Tasks' sandbox panes, then the Mission's other running terminals, each the real xterm
+// (the same pane, stream and input as the Terminals page: one stream for every terminal shown, docs/units/web-terminal.md
+// "Wire"). Grid (every pane at once, the lead across the top) or single (one pane, the tabs choose). Closing a pane here
+// only takes it off this dock: its terminal runs on.
+TM.dockSt = { layout: store.get("crew.dock.layout", "grid") === "one" ? "one" : "grid", focus: null, closed: new Set() };
+const recentFirst = (a, b) => String(b.startedAt || "").localeCompare(String(a.startedAt || ""));
+function dockTerms(mid) {
+  const mine = (TM.list || []).filter((t) => t.mission === mid), leads = mine.filter((t) => t.role === "lead").sort(recentFirst);
+  const lead = leads.find((t) => t.running) || leads[0] || null;
+  const sbs = TM.sandboxes.filter((x) => x.mission === mid).sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0) || recentFirst(a, b)).slice(0, 4).map(sbTerm);
+  const others = mine.filter((t) => t.role !== "lead" && t.running).sort(recentFirst);
+  return [lead, ...sbs, ...others].filter((t) => t && !TM.dockSt.closed.has(t.id));
+}
+TM.dockTerms = dockTerms;
+/** the lead takes the top row when the rest then fill rows of two; the last pane takes any cell left */
+const dockSpans = (n, cols) => { const span = Array(n).fill(1); if (cols < 2 || n < 2) return span; const wide = (n - 1) % cols === 0; if (wide) span[0] = cols;
+  const m = wide ? n - 1 : n, rem = m % cols; if (rem) span[n - 1] = cols - rem + 1; return span; };
+function dockFocus(id, keys = true) {
+  TM.dockSt.focus = id; TM.dockSt.closed.delete(id);
+  const el = document.querySelector(`[data-dock-pane="${CSS.escape(id)}"]`);
+  if (!el || TM.dockSt.layout === "one") TM.dockRedraw?.();
+  requestAnimationFrame(() => {
+    document.querySelectorAll("[data-dock-pane]").forEach((x) => x.classList.toggle("focus", x.dataset.dockPane === id));
+    document.querySelectorAll("[data-dock-tab]").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.dockTab === id)));
+    const pe = document.querySelector(`[data-dock-pane="${CSS.escape(id)}"]`); pe?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (keys && TM.canWrite) { const x = TM.panes.get(id)?.term; if (x) x.focus(); else TM.dockKeys = id; }
+  });
+}
+TM.dockFocus = dockFocus;
+function dockHead(t) {
+  const b = branchOf(t), sb = t.sandbox;
+  return h("div", { class: "wt-ph", "data-dock-head": t.id },
+    markEl(t), glyph(t), h("span", { class: "wt-pn" }, labelOf(t)),
+    sb ? h("span", { class: "wt-rotag" }, icon("shield", "ic xs"), roWord()) : null,
+    h("span", { class: `wt-ps ${markOf(t)}`, title: sb ? sbSays(sb) : asking(t) && t.ask ? t.ask : stateText(t) }, sb ? sbSays(sb) : asking(t) && t.ask ? t.ask : stateText(t)),
+    h("span", { class: "wt-pw", title: t.cwd || "" }, sb ? (sb.pr || baseName(sb.worktree || "")) : folderName(t)),
+    b ? h("span", { class: "wt-pb" }, h("span", { class: "wt-sdot", "aria-hidden": "true" }, "·"), icon("branch", "ic xs"), b) : null,
+    h("span", { class: "wt-grow" }),
+    h("span", { class: "wt-pa" },
+      sb && TM.canWrite && sb.worktree ? h("button", { type: "button", class: "btn sm wt-takeover", "data-sb-takeover": sb.run, title: T("Open a terminal in this Task's worktree (not sandboxed)", "在這個任務的 worktree 開 terminal（不在沙箱內）"),
+        onclick: (e) => { e.stopPropagation(); takeover(sb); } }, icon("terminal", "ic xs"), T("Take over in Terminal", "在 Terminal 接手")) : null,
+      h("a", { class: "wt-pbtn", href: sb ? `#/run/${encodeURIComponent(sb.run)}` : `#/terminals/${encodeURIComponent(t.id)}`, "data-dock-open": t.id, onclick: (e) => e.stopPropagation(),
+        title: sb ? T(`Open ${sb.run}`, `打開 ${sb.run}`) : T("Open on the Terminals page", "在「終端機」頁打開"), "aria-label": sb ? T(`Open ${sb.run}`, `打開 ${sb.run}`) : T("Open on the Terminals page", "在「終端機」頁打開") }, icon(sb ? "workflow" : "expand", "ic sm")),
+      h("button", { type: "button", class: "wt-pbtn", "data-dock-close": t.id, title: T("Close pane (it runs on)", "關閉窗格（照常執行）"), "aria-label": T("Close pane (it runs on)", "關閉窗格（照常執行）"),
+        onclick: (e) => { e.stopPropagation(); TM.dockSt.closed.add(t.id); TM.dockRedraw?.(); } }, icon("x", "ic sm"))));
+}
+/** The dock for Mission `mid`. o.start: 開工 (its lead) when it has none; o.canStart: the Mission takes one now. */
+TM.dockEl = (mid, o = {}) => {
+  if (TM.list === null && !TM.loading) { TM.loading = true; load().finally(() => { TM.loading = false; TM.dockRedraw?.(); }); }
+  const ts = dockTerms(mid);
+  TM.dockIds = new Set(ts.map((t) => t.id)); queueMicrotask(muxSync);
+  const focus = ts.some((t) => t.id === TM.dockSt.focus) ? TM.dockSt.focus : ts[0]?.id || null;
+  const narrow = innerWidth <= 760, grid = TM.dockSt.layout === "grid" && ts.length > 1 && !narrow;
+  const open = o.canStart && TM.canWrite ? h("a", { class: "btn ghost sm", href: `#/terminals?mission=${encodeURIComponent(mid)}`, "data-mission-term-open": mid, title: T("Open a terminal on this Mission", "在這個任務目標開終端機") },
+    icon("plus", "ic sm"), h("span", { class: "ms-dock-ol" }, T("Open a terminal", "開終端機"))) : null;
+  const seg = ts.length > 1 && !narrow ? h("span", { class: "seg ms-dock-seg", role: "group", "aria-label": T("Layout", "版面") },
+    [["grid", "Grid", "格狀"], ["one", "Single", "單一"]].map(([k, en, zh]) => h("button", { type: "button", "data-dock-layout": k, "aria-pressed": String(TM.dockSt.layout === k),
+      onclick: () => { TM.dockSt.layout = k; store.set("crew.dock.layout", k); TM.dockRedraw?.(); } }, T(en, zh)))) : null;
+  const tabs = h("div", { class: "ms-dock-tabs", role: "tablist", "aria-label": T("The Mission's terminals", "任務目標的終端機") },
+    ts.map((t, i) => h("button", { type: "button", role: "tab", class: "ms-dtab", "data-dock-tab": t.id, "data-mission-term": t.id, "aria-selected": String(t.id === focus), title: `${labelOf(t)} · ${t.sandbox ? sbSays(t.sandbox) : stateText(t)}\n${t.cwd || ""}`,
+      onclick: () => dockFocus(t.id) }, h("span", { class: "ms-dtab-n" }, String(i + 1)), markEl(t), glyph(t), h("span", { class: "ms-row-t" }, labelOf(t)),
+      t.sandbox ? null : h("code", { class: "ms-term-f", title: t.cwd || "" }, folderName(t)))));
+  const head = h("div", { class: "ms-dock-h" }, h("h2", { id: "msTerm" }, T("Terminals", "終端機")), ts.length ? h("span", { class: "badge" }, String(ts.length)) : null, tabs, h("span", { class: "x-grow" }), seg, open);
+  if (!ts.length) return h("section", { class: "ms-sec ms-dock", "data-sec": "terminals", "data-mission-dock": mid, "aria-labelledby": "msTerm" }, head,
+    h("div", { class: "ms-dock-empty", "data-mission-term-none": "1" }, o.canStart && TM.canWrite && o.start
+      ? h("div", {}, h("div", { class: "ms-dock-ill", "aria-hidden": "true" }, h("i"), h("i"), h("i")), h("b", {}, T("Once you start, the lead agent's terminal is here", "開工後，主 agent 的 terminal 在這裡")),
+        h("p", { class: "faint" }, T("One terminal carries the whole Mission: it reads the brief, works in each repository and dispatches its own subagents, which you see in its output. A PR handed to a workflow runs in its sandbox, as a read-only pane here.",
+          "一個 terminal 帶整個任務目標：讀 brief、在各個 repo 動手、自己派 subagent（在它的輸出裡看得到）。交給 workflow 的 PR 在沙盒跑，這裡會多一個唯讀窗格。")),
+        h("button", { type: "button", class: "btn primary", "data-mission-start-lead": "dock", onclick: o.start }, icon("play", "ic sm"), T("Start", "開工")))
+      : h("p", { class: "faint" }, T("No terminal on this Mission now.", "這個任務目標現在沒有終端機。"))));
+  const pane = (t, span) => h("div", { class: `wt-pane ms-dpane${t.id === focus ? " focus" : ""}${t.sandbox ? " ro" : ""}`, "data-dock-pane": t.id, style: span > 1 ? `grid-column:span ${span}` : null,
+    onmousedown: () => { if (TM.dockSt.focus !== t.id) { TM.dockSt.focus = t.id; document.querySelectorAll("[data-dock-pane]").forEach((x) => x.classList.toggle("focus", x === document.querySelector(`[data-dock-pane="${CSS.escape(t.id)}"]`)));
+      document.querySelectorAll("[data-dock-tab]").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.dockTab === t.id))); } } },
+    dockHead(t), t.sandbox ? sbPane(t.sandbox).host : pane0(t).host);
+  let body;
+  if (grid) { const cols = ts.length === 2 ? 1 : 2, span = dockSpans(ts.length, cols); body = h("div", { class: "ms-dock-panes grid", style: `--cols:${cols}` }, ts.map((t, i) => pane(t, span[i]))); }
+  else body = h("div", { class: "ms-dock-panes one" }, pane(ts.find((t) => t.id === focus) || ts[0], 1));
+  const lead = ts.find((t) => t.role === "lead"), waitingN = ts.filter((t) => !t.sandbox && asking(t)).length, sbRun = ts.filter((t) => t.sandbox?.live).length;
+  const sbar = h("div", { class: "wt-sbar ms-dock-sbar" },
+    lead ? h("span", { "data-dock-lead": markOf(lead) }, markEl(lead), `${labelOf(lead)} · ${stateText(lead)}`) : null,
+    h("span", {}, h("i", { class: "wt-dot waiting", "aria-hidden": "true" }), T(`${waitingN} waiting on you`, `${waitingN} 等你`)),
+    sbRun ? h("span", {}, icon("shield", "ic xs"), T(`${sbRun} sandbox${sbRun > 1 ? "es" : ""} running`, `${sbRun} 個沙盒在跑`)) : null,
+    h("span", { class: "wt-grow" }), plat() === "mac" ? h("span", { class: "wt-sb-hint" }, T("⌘1–9: PR n in the plan", "⌘1–9 看 PR N")) : null);
+  return h("section", { class: "ms-sec ms-dock", "data-sec": "terminals", "data-mission-dock": mid, "aria-labelledby": "msTerm" }, head, body, sbar);
+};
+// the dock's panes are the Terminals page's own (pane() below the fold of this file is that one)
+const pane0 = (t) => pane(t);
+// leaving the Mission page: the dock's terminals leave the shared stream unless a tab shows them
+addEventListener("hashchange", () => setTimeout(() => { if (!/^#\/mission\//.test(location.hash) && TM.dockIds.size) { TM.dockIds = new Set(); if (TM.list) muxSync(); } }, 0));
 
 // ---------- the page ----------
 const warnText = (path) => T(`Not sandboxed: runs with your user's full permissions in ${path}`, `不在沙箱內：以你的使用者完整權限在 ${path} 執行`);

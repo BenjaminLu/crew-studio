@@ -261,3 +261,13 @@ kbd.off{opacity:.4;text-decoration:line-through}
 .wt-minfo p{margin:0}
 .wt-minfo .wt-ask{font-size:12px;padding:4px 8px}
 .wt-minfo .wt-review{gap:4px 8px}
+/* phase 2: the Mission's lead agent and its workflow Tasks' read-only sandbox panes (docs/units/web-terminal.md) */
+.wt-rotag{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--text-2);border:1px dashed var(--border-strong);border-radius:5px;padding:0 5px;line-height:18px;white-space:nowrap;flex:none}
+.wt-st .wt-rotag{border:0;padding:0;color:var(--text-3);font-size:inherit;display:inline}
+.wt-ag.ag-sandbox{background:transparent;border:1px dashed var(--border-strong);color:var(--text-2)}
+.wt-ag.ag-sandbox .ic{width:11px;height:11px}
+.wt-pane.ro .wt-xterm .xterm-cursor-layer{display:none}
+.wt-takeover{white-space:nowrap;min-height:24px;padding:2px 8px;font-size:12px;gap:5px}
+.wt-sbrow .wt-sf{font-family:var(--f-mono)}
+.wt-sother{font-size:11px;color:var(--text-3);padding:6px 10px 2px 30px}
+@container (max-width:440px){.wt-rotag{display:none}.wt-takeover span{display:none}}
