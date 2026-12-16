@@ -4,11 +4,11 @@
 // the newest version of each family, and takes the vendor's first few families in its own order. Every id stays pickable
 // under "Other model…".
 
-/** how many families a provider shows (cursor's `auto` is shown besides, first) */
-export const MAIN_PER_PROVIDER = 3;
-/** The one curated part: a provider whose families are known by name shows these, in this order, instead of its first few
- *  listed ones (Claude lists Opus, Sonnet and Haiku beside special-purpose families the captain does not pick as a tutor). A
- *  machine that lists none of them falls back to the first few, like any provider. */
+/** the most a provider shows: `auto` when listed, the vendor's default family, then its first families (or MAIN_FAMILIES) */
+export const MAIN_PER_PROVIDER = 4;
+/** The one curated part: a provider whose families are known by name shows these, in this order, after its default family,
+ *  instead of its first few listed ones (Claude lists Opus, Sonnet and Haiku beside special-purpose families the captain does not
+ *  pick as a tutor). A machine that lists none of them falls back to the first few, like any provider. */
 export const MAIN_FAMILIES: Record<string, string[]> = { claude: ["opus", "sonnet", "haiku"] };
 
 const SUFFIX = /-(?:fast|thinking|none|minimal|low|medium|high|xhigh|extra-high|max)$/;
@@ -25,10 +25,10 @@ export const familyOf = (base: string): { family: string; version: number[] } =>
 const newer = (a: number[], b: number[]) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] ?? 0) - (b[i] ?? 0); if (d) return d > 0; } return false; };
 
 type Listed = { provider: string; model: string; isDefault?: boolean };
-/** the keys (`provider|model`) of the short list's models, in the order the picker shows them: per provider, in the order the
- *  providers are listed, `auto` first when the vendor lists it, the vendor's default family next, then its first families
- *  (or MAIN_FAMILIES), each family as the listed id of its newest version (the base itself, else its medium or high effort,
- *  else its first variant that is not a fast one). */
+/** the keys (`provider|model`) of the short list's models, in the order the picker shows them: per provider (in the order the
+ *  providers are listed), at most MAIN_PER_PROVIDER: `auto` when the vendor lists it, the vendor's default family, then
+ *  MAIN_FAMILIES or the vendor's first families in its own order. Each family is the listed id of its newest version (the base
+ *  itself, else its medium or high effort, else its first variant that is not a fast one). */
 export function mainModels(list: Listed[]): string[] {
   const out: string[] = [], providers = [...new Set(list.map((m) => m.provider))];
   for (const provider of providers) {
@@ -39,12 +39,10 @@ export function mainModels(list: Listed[]): string[] {
     const pickId = (base: string) => { const v = ids.filter((m) => variantBase(m.model) === base).map((m) => m.model);
       return v.find((m) => m === base) ?? v.find((m) => m === `${base}-medium`) ?? v.find((m) => m === `${base}-high`) ?? v.find((m) => !/-fast$/.test(m)) ?? v[0]; };
     const def = ids.find((m) => m.isDefault), defFam = def ? familyOf(variantBase(def.model)).family : null;
-    const named = MAIN_FAMILIES[provider];
-    let order = [...fams.entries()].sort((a, b) => a[1].first - b[1].first).map(([k]) => k).filter((k) => k !== "auto");
-    const namedHit = (named ?? []).map((w) => order.find((k) => k.split("-").includes(w))).filter((k): k is string => !!k);
-    if (namedHit.length) order = namedHit;
-    else if (defFam && defFam !== "auto") order = [defFam, ...order.filter((k) => k !== defFam)];
-    const keep = [...(fams.has("auto") ? ["auto"] : []), ...order.slice(0, MAIN_PER_PROVIDER)];
+    const order = [...fams.entries()].sort((a, b) => a[1].first - b[1].first).map(([k]) => k).filter((k) => k !== "auto");
+    const namedHit = (MAIN_FAMILIES[provider] ?? []).map((w) => order.find((k) => k.split("-").includes(w))).filter((k): k is string => !!k);
+    const keep: string[] = [...(fams.has("auto") ? ["auto"] : []), ...(defFam && defFam !== "auto" ? [defFam] : [])];
+    for (const k of namedHit.length ? namedHit : order) { if (keep.length >= MAIN_PER_PROVIDER) break; if (!keep.includes(k)) keep.push(k); }
     for (const k of keep) { const id = pickId(fams.get(k)!.base); if (id) out.push(`${provider}|${id}`); }
   }
   return out;

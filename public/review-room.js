@@ -50,7 +50,8 @@ const PKF = { key: null };
 addEventListener("focusin", (e) => { const t = e.target, box = t instanceof Element ? t.closest("[data-tutor-menu], [data-tutor-picker]") : null; if (!box) { PKF.key = null; return; }
   const a = ["data-tutor-pick", "data-tutor-search", "data-tutor-more", "data-tutor-other-provider", "data-tutor-other-model", "data-tutor-other-use"].find((n) => t.hasAttribute(n));
   PKF.key = a ? `${box.hasAttribute("data-tutor-menu") ? "[data-tutor-menu]" : "[data-tutor-picker]"} ${t.closest("[data-tutor-all]") ? "[data-tutor-all] " : ""}[${a}="${CSS.escape(t.getAttribute(a))}"]` : null; });
-const keepFocus = () => requestAnimationFrame(() => { const a = document.activeElement; if (PKF.key && (!a || a === document.body)) document.querySelector(PKF.key)?.focus({ preventScroll: true }); });
+// a task, not a frame: it runs once the redraw that called it has put the picker in the page, even when no frame is drawn
+const keepFocus = () => setTimeout(() => { const a = document.activeElement; if (PKF.key && (!a || a === document.body)) document.querySelector(PKF.key)?.focus({ preventScroll: true }); }, 0);
 const sameModel = (a, b) => !!a && !!b && a.provider === b.provider && a.model === b.model;
 /** the header's tutor: a button that says who it is and opens the picker (「導師：claude · claude-opus-5-5 ▾」), then how independent
  *  it is from the change's author (said, never enforced) */

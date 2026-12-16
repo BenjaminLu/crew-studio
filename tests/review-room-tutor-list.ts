@@ -1,8 +1,8 @@
 import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // The tutor picker's short list (src/domain/model-shortlist.ts; docs/units/review-room.md, "The tutor"): per provider only its
 // current main models, derived from the ids this machine lists: effort, speed and thinking variants collapse into one entry, the
-// newest version of each family wins, a vendor's first few families in its own order (Claude: Opus, Sonnet, Haiku), cursor's
-// `auto` first. Every other id stays pickable under "Other model…". Pure: no server, no provider.
+// newest version of each family wins; at most four a provider: `auto` when listed, the vendor's default family, then its first
+// families in its own order (Claude: Opus, Sonnet, Haiku). Every other id stays pickable under "Other model…". Pure: no server.
 //        bun tests/review-room-tutor-list.ts
 import { suite } from "./rt-harness";
 const { ok, end } = suite("review-room-tutor-list");
@@ -27,15 +27,20 @@ const list = [...codex.map((model) => ({ provider: "codex", model })), ...claude
 const main = mainModels(list);
 ok(JSON.stringify(main.filter((k) => k.startsWith("claude|"))) === JSON.stringify(["claude|claude-opus-5-5", "claude|claude-sonnet-5-5", "claude|claude-haiku-5-5"]),
   "claude: Opus, Sonnet and Haiku, the newest of each (older versions, dated snapshots and other families are under Other model…)", JSON.stringify(main));
-ok(JSON.stringify(main.filter((k) => k.startsWith("codex|"))) === JSON.stringify(["codex|gpt-reserve", "codex|gpt-6-luna", "codex|gpt-5.6-terra"]),
+ok(JSON.stringify(main.filter((k) => k.startsWith("codex|"))) === JSON.stringify(["codex|gpt-reserve", "codex|gpt-6-luna", "codex|gpt-5.6-terra", "codex|codex-auto-review"]),
   `codex: its first ${MAIN_PER_PROVIDER} families as it lists them, an older version of one (gpt-5.6-luna) folded into the newest (gpt-6-luna)`, JSON.stringify(main));
 ok(JSON.stringify(main.filter((k) => k.startsWith("cursor|"))) === JSON.stringify(["cursor|auto", "cursor|gpt-5.3-codex", "cursor|gpt-5.5-medium", "cursor|composer-2.5"]),
   "cursor: auto first, then its first families with every effort and -fast variant folded into one entry (the plain id, else its medium effort) and the newest version of each (gpt-5.5 over gpt-5.2 and gpt-5.1)", JSON.stringify(main));
-ok(main.length === 10 && main.length < list.length / 5, "the short list is ten entries out of the machine's list", `${main.length} of ${list.length}`);
+ok(main.length === 11 && main.length < list.length / 5 && ["codex", "claude", "cursor"].every((p) => main.filter((k) => k.startsWith(`${p}|`)).length <= MAIN_PER_PROVIDER),
+  `the short list is eleven entries out of the machine's list, at most ${MAIN_PER_PROVIDER} a provider`, `${main.length} of ${list.length}`);
 
 // ---------- the vendor's default comes first; a short vendor list is shown whole ----------
 { const d = mainModels([{ provider: "codex", model: "gpt-reserve" }, { provider: "codex", model: "gpt-5.6-terra" }, { provider: "codex", model: "codex-auto-review" }, { provider: "codex", model: "gpt-6-luna", isDefault: true }, { provider: "codex", model: "gpt-5.6-luna" }]);
-  ok(JSON.stringify(d) === JSON.stringify(["codex|gpt-6-luna", "codex|gpt-reserve", "codex|gpt-5.6-terra"]), "the vendor's default model's family is shown first", JSON.stringify(d)); }
+  ok(JSON.stringify(d) === JSON.stringify(["codex|gpt-6-luna", "codex|gpt-reserve", "codex|gpt-5.6-terra", "codex|codex-auto-review"]), "the vendor's default model's family is shown first, then its first families, four in all", JSON.stringify(d)); }
+{ const c = (def: string) => mainModels(claude.map((model) => ({ provider: "claude", model, ...(model === def ? { isDefault: true } : {}) })));
+  ok(JSON.stringify(c("claude-sonnet-5-5")) === JSON.stringify(["claude|claude-sonnet-5-5", "claude|claude-opus-5-5", "claude|claude-haiku-5-5"])
+    && JSON.stringify(c("claude-fable-5-2")) === JSON.stringify(["claude|claude-fable-5-2", "claude|claude-opus-5-5", "claude|claude-sonnet-5-5", "claude|claude-haiku-5-5"]),
+    "Claude's default family comes first too, then the rest of Opus, Sonnet and Haiku (a default outside them is a fourth entry)", JSON.stringify([c("claude-sonnet-5-5"), c("claude-fable-5-2")])); }
 { const one = mainModels([{ provider: "claude", model: "claude-sonnet-5-5" }, { provider: "acme", model: "m-1" }]);
   ok(JSON.stringify(one) === JSON.stringify(["claude|claude-sonnet-5-5", "acme|m-1"]), "a vendor with one model shows it; a family missing on this machine is simply not there", JSON.stringify(one)); }
 { const other = mainModels([{ provider: "claude", model: "claude-x" }, { provider: "claude", model: "claude-y-2" }, { provider: "claude", model: "claude-y-1" }]);

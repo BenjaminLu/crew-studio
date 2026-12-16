@@ -33,7 +33,7 @@ const H = "a".repeat(40), B = "b".repeat(40);
 // ---------- this machine's models as the server lists them: three vendors, every effort and speed a model id of its own, every
 // vendor's facts expired (stale: not a hold), Claude's candidates not verified yet; `main` is the server's short list ----------
 const efforts = (b) => ["low", "medium", "high", "xhigh", "max"].flatMap((e) => [`${b}-${e}`, `${b}-${e}-fast`]);
-const MAIN = new Set(["codex|gpt-reserve", "codex|gpt-6-luna", "codex|gpt-5.6-terra", "claude|claude-opus-5-5", "claude|claude-sonnet-5-5", "claude|claude-haiku-5-5", "cursor|auto", "cursor|gpt-5.3-codex", "cursor|gpt-5.5-medium", "cursor|composer-2.5"]);
+const MAIN = new Set(["codex|gpt-reserve", "codex|gpt-6-luna", "codex|gpt-5.6-terra", "codex|codex-auto-review", "claude|claude-opus-5-5", "claude|claude-sonnet-5-5", "claude|claude-haiku-5-5", "cursor|auto", "cursor|gpt-5.3-codex", "cursor|gpt-5.5-medium", "cursor|composer-2.5"]);
 const IDS = { codex: ["gpt-reserve", "gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna", "codex-auto-review"],
   claude: ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-haiku-4-5-20251001", "claude-sonnet-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7"],
   cursor: ["auto", "gpt-5.3-codex", "gpt-5.3-codex-fast", "gpt-5.3-codex-high", "gpt-5.2", "composer-2.5", "composer-2.5-fast", ...efforts("claude-opus-5-5"), ...efforts("gpt-5.5"), ...efforts("claude-opus-4-7"), ...efforts("gpt-6.2-sol")] };
@@ -66,8 +66,9 @@ async function open(width, lang, scheme = "light") {
   const p = await ctx.newPage(); p.on("pageerror", (e) => errors.push(e.message));
   return { ctx, p, posts };
 }
-/** the keyboard's place is set on a next frame, and given back a frame after a redraw: let the page settle, then wait for it (at most 2 s) */
-const focusOn = async (p, sel) => { await p.waitForTimeout(300); await p.waitForFunction((sel) => document.activeElement?.matches?.(sel), sel, { timeout: 2000 }).catch(() => {}); };
+/** the keyboard's place is set on a next frame and given back a frame after a redraw: wait until it has been there for three
+ *  frames in a row (a redraw in between starts the count again); it throws when that never happens within 3 s */
+const focusOn = async (p, sel) => { await p.evaluate(() => { window.__focusRun = 0; }); await p.waitForFunction((sel) => { const here = !!document.activeElement?.matches?.(sel); window.__focusRun = here ? (window.__focusRun ?? 0) + 1 : 0; return window.__focusRun >= 3; }, sel, { timeout: 3000, polling: "raf" }); };
 const noScroll = (p) => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 /** what a picker shows: its options' keys in order, which is pressed, its holds, its quiet line, the "Other model…" button */
 const picker = (p, sel) => p.evaluate((sel) => { const m = document.querySelector(sel); if (!m) return null; const opts = [...m.querySelectorAll("[data-tutor-pick]")].filter((b) => !b.closest("[data-tutor-all]"));
@@ -75,7 +76,7 @@ const picker = (p, sel) => p.evaluate((sel) => { const m = document.querySelecto
   return { keys: opts.map((b) => b.dataset.tutorPick), pressed: opts.filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.tutorPick), held: [...m.querySelectorAll("[data-tutor-held]")].map((e) => e.closest("[data-tutor-pick]")?.dataset.tutorPick),
     stale: m.querySelector("[data-tutor-stale]")?.textContent ?? null, text: m.textContent, more: more?.textContent ?? null, moreLast: !!more && !more.nextElementSibling, groups: [...m.querySelectorAll("[data-tutor-provider]")].map((g) => g.dataset.tutorProvider),
     all: !!m.querySelector("[data-tutor-all]") }; }, sel);
-const short = ["codex|gpt-reserve", "codex|gpt-6-luna", "codex|gpt-5.6-terra", "claude|claude-opus-5-5", "claude|claude-sonnet-5-5", "claude|claude-haiku-5-5", "cursor|auto", "cursor|gpt-5.3-codex", "cursor|composer-2.5", "cursor|gpt-5.5-medium"];
+const short = ["codex|gpt-reserve", "codex|gpt-6-luna", "codex|gpt-5.6-terra", "codex|codex-auto-review", "claude|claude-opus-5-5", "claude|claude-sonnet-5-5", "claude|claude-haiku-5-5", "cursor|auto", "cursor|gpt-5.3-codex", "cursor|composer-2.5", "cursor|gpt-5.5-medium"];
 
 try {
   // ---------- the room header: the tutor button says who it is and that it changes; Automatic picked even with stale facts ----------
