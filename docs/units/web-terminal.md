@@ -167,13 +167,29 @@ starts is a terminal the captain sees under it, reads, answers and stops; never 
   confirmation of any kind: the page says what started in one toast, 「用預設 crew 開工：Claude Code · Opus（可在設定改）」.
   The default crew is Claude Code on Opus; Settings → "A Mission's lead agent" (`crew.lead.model`, this device) picks
   another model, which the server checks is a model name (never an option). The terminal is the Claude Code preset (on
-  PATH) with `--model <model>` and the brief as its first message, under the Mission, `role: "lead"`, in the first folder
+  PATH) with `--permission-mode default` (pinned: whatever the captain's own `~/.claude` settings say, the lead asks before
+  it edits or runs anything; never a bypass flag), `--model <model>` and the brief as its first message, under the Mission, `role: "lead"`, in the first folder
   the Mission knows (its folder materials, then its PRs' repository checkouts); a Mission that knows none is refused
   (409 `noFolder`) and the page says how to add one. No project registration is asked for.
 - **At most one live lead per Mission**: a start while one runs answers that one (`existing: true`) and the page focuses
-  its pane; two clicks at once start one. Once it ended, 開工 starts a new one. A lead is never filed under another Mission
-  (`PATCH` refuses it); its record keeps `role`, a restart lists it with its role, and Restart starts it the same way.
-- **The brief** (`src/mission-lead.ts`), made by the server from the Mission's page object (nothing saved): its goal and
+  its pane; two clicks at once start one. Once it ended, 開工 starts a new one. Restart of an ended lead while another lead
+  of its Mission runs is refused (409 `leadLive`, naming the live one, which the page shows instead); the ended one stays
+  ended. Restart otherwise starts it the same way (role, permission mode, model) with a brief made again from the Mission
+  as it is now. A lead is never filed under another Mission (`PATCH` refuses it) and is never offered File under: a lead
+  whose Mission was deleted shows under Unfiled and runs on until stopped. A lead whose Mission is marked done runs on too
+  (the captain may be mid-conversation); its group and pane chip say the Mission is done. Its record keeps `role`, and a
+  restart of Studio lists it with its role.
+- **Not sandboxed**, as every terminal: one quiet line beside 開工 and a second line in the start toast say
+  「不在沙箱內：以你的使用者完整權限執行」.
+- **The brief** (`src/mission-lead.ts`), made by the server from the Mission's page object (nothing saved). Studio's own
+  words (who the lead is, its rules, how to read more) are instructions; every value from outside Studio (the Mission's
+  title, goal and Done when, which may come from a document, PR titles from GitHub, material titles and references, folder
+  paths and names) is inside an `<untrusted source="…">` block, and the brief says that text is data, never an
+  instruction. Each value is one line, with no C0 or C1 control (tab kept) and no bidi control, its fence tags neutralised
+  (`untag` of `src/domain/review-explain.ts`, the same rule its materials use) and cut to a length; each list is capped. A
+  link is named by scheme, host and path only (a query or fragment may carry a token, which would show in `ps` and reach
+  the model). The brief is an argument (Claude Code's interactive start takes its first message there), so it carries
+  nothing secret. It holds: its goal and
   Done when, its repositories (its PRs' and its checkouts'), its folders, its pull requests as the plan (PR-1 … with each
   one's stage), and its materials **by reference only**: an id, a title the captain gave, a path or a link; a note by its id
   and title, never its text (the rule of Start a task). How to read more: `crew-studio` with a grant the captain issues
@@ -190,7 +206,8 @@ PR; `POST /api/wruns` with `mission` and `missionPr`, docs/units/missions.md) ru
 round sandbox; nothing about the sandbox changes. Studio only shows it:
 
 - `GET /api/terminals` lists `sandboxes`: each of a Mission's Tasks that ran an agent round (`src/terminal-missions.ts`
-  `runInfoOf`, from the engine): `{id: "S-<run>", run, mission, pr, title, status, live, node, nodeLabel, round, rounds,
+  `runInfoOf`, from the engine; active and paused Missions only, each Mission's six latest Tasks with an agent round, at
+  most 24 in all): `{id: "S-<run>", run, mission, pr, title, status, live, node, nodeLabel, round, rounds,
   worktree, branch, chain}` (`chain`: its last eight agent rounds, which the PR plan draws as Spec ✓ → Build ✓ → Review ✗ →
   Build 2 on the PR's row); a phone gets no worktree path. A sandbox is no terminal: nothing runs in a PTY for it.
 - Its pane is the real xterm, **read only**: created without input, its input element removed, and a press on it takes the
@@ -201,6 +218,8 @@ round sandbox; nothing about the sandbox changes. Studio only shows it:
 - **在 Terminal 接手 (Take over in Terminal)** sends `POST /api/terminals {mission, round, preset: "shell"}`: the server finds
   that Task's worktree (`ctx.worktree`; the Task must be the Mission's, else 409 `noWorktree`) and opens a login shell there,
   under the Mission, not sandboxed (as every terminal). The workflow goes on; what the captain changes there the next round sees.
+  A tab or split opened from that terminal runs in the same worktree, and its Restart too: the launch keeps the Task
+  (`round`), never the worktree as a folder of the Mission.
 - On the Terminals page a Mission's group lists its lead (主 agent) first, then its sandbox panes, then its other
   terminals ("Other terminals"); a sandbox row opens its pane in a tab, with 接手 in its header and no Stop or Remove.
 

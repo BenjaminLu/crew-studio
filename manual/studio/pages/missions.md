@@ -27,7 +27,10 @@ it. Describe the pages from here, never from memory; read what a Mission holds w
 - **開工: the Mission's lead agent.** One click, no confirmation: Studio starts Claude Code on the default crew (Opus unless
   Settings → "A Mission's lead agent" names another model) in a terminal under the Mission, in the first folder it knows,
   with a brief Studio writes from the Mission (its goal, Done when, repositories, folders, pull requests, and its materials
-  by reference: a note by its id and title only, never its text). A toast says what started. There is at most one live
+  by reference: a note by its id and title only, never its text; every outside value fenced as data, never instructions).
+  Claude Code runs in its default permission mode, so it asks before it edits or runs anything. Like every terminal it is
+  not sandboxed: it runs with the captain's user's full permissions, and the page says so beside 開工 and in the toast. A
+  toast says what started. There is at most one live
   lead per Mission: 開工 again shows it. The lead carries every pull request and dispatches its own subagents; Studio gives
   them no terminal of their own: they show in the lead's output, as Claude Code draws them. A Mission that knows no folder
   says so, and starts nothing.
