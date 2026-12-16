@@ -1,21 +1,25 @@
 name: CI
+# macOS runners are billed at ten times Linux minutes, so the macOS jobs run only when started by hand
+# (Actions → CI → Run workflow). Before a merge the core suite runs on the captain's Mac instead: docs/ci.md.
 on:
   pull_request:
   push:
-    branches: [main, 'chore/github-ci-*']
+    branches: [main]
   workflow_dispatch:
     inputs:
-      full:
-        description: Run the complete test inventory
+      macos:
+        description: Run macOS core (billed macOS minutes)
         type: boolean
-        default: true
-  schedule:
-    - cron: '23 19 * * *'
+        default: false
+      full:
+        description: Run the complete test inventory on macOS (4 shards, billed macOS minutes)
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+  cancel-in-progress: true
 jobs:
   portable:
     name: Linux portable checks
@@ -45,6 +49,7 @@ jobs:
           retention-days: 7
   macos:
     name: macOS core
+    if: github.event_name == 'workflow_dispatch' && inputs.macos
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -75,7 +80,7 @@ jobs:
           retention-days: 7
   full:
     name: macOS full (${{ matrix.shard }}/4)
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/chore/github-ci-'))
+    if: github.event_name == 'workflow_dispatch' && inputs.full
     runs-on: macos-15
     timeout-minutes: 120
     strategy:
