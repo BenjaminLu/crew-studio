@@ -99,7 +99,9 @@ body[data-focus="terminal"] #view{height:100%}
 .wt-assign-h{font-size:12px;font-weight:600;color:var(--text);padding:0 2px 2px}
 .wt-assign-m{display:flex;align-items:center;gap:8px;border:1px solid var(--border);background:var(--surface);border-radius:8px;padding:5px 8px;text-align:left;font:inherit;font-size:12.5px;color:var(--text);cursor:pointer;min-width:0}
 .wt-assign-m>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wt-assign-m:hover{border-color:var(--border-strong);background:var(--surface-2)}
+.wt-assign-m:hover:not(:disabled){border-color:var(--border-strong);background:var(--surface-2)}
+.wt-assign-m:disabled{cursor:default;color:var(--text-3);background:var(--surface-2)}
+.wt-assign-no{margin-left:auto;flex:none;font-size:11px;color:var(--text-3)}
 .wt-assign-pop p{margin:2px 2px 0;font-size:11.5px}
 .wt-sf{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}
 .wt-smeta .wt-sb{flex:0 3 auto}
