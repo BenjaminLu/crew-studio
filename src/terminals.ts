@@ -305,8 +305,10 @@ export class Terminals {
     const found = PRESETS.flatMap((p) => { const path = Bun.which(p.bin, { PATH }); return path ? [{ ...p, path }] : []; });
     return [...found, { id: "shell", label: "Shell", bin: this.shell(), kind: "shell" as AgentKind, path: this.shell() }];
   }
-  view(t: Term, _desktop = true): TermView {
-    const { id, mission, cwd, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, state, reason, ask, cols, rows, running, transcriptTruncated, git, review, restored, stopped } = t;
+  view(t: Term, desktop = true): TermView {
+    // a phone gets the folder's name only (~/…/name), never where it is on the Mac: the Missions' folders are hidden from it too
+    const cwd = desktop ? t.cwd : farName(t.cwd), project = desktop ? t.project : { ...t.project, path: farName(t.project.path) };
+    const { id, mission, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, state, reason, ask, cols, rows, running, transcriptTruncated, git, review, restored, stopped } = t;
     return { id, mission, cwd, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, state, reason, ask, cols, rows, running, transcriptTruncated, git, review, restored, stopped };
   }
   list(desktop = true): TermView[] { return [...this.terms.values()].sort((a, b) => a.startedAt.localeCompare(b.startedAt)).map((t) => this.view(t, desktop)); }
@@ -362,34 +364,50 @@ export class Terminals {
     const real = realOf(cwd), p = real ? this.o.projects().find((x) => realOf(x.path) === real) : null;
     return p ? { id: p.id, name: p.name, path: p.path, base: p.base } : { id: "", name: cwd.replace(/\/+$/, "").split("/").pop() || cwd, path: cwd };
   }
+  /** The folder of a Mission that is this folder (by real path), else a refusal that says how to add it. */
+  private knownFolder(m: MissionInfo, cwd: string): { path: string; real: string } {
+    const real = realOf(cwd.trim()), hit = real ? m.folders.find((f) => realOf(f.path) === real) : null;
+    if (!hit || !real) throw new TermError(403, `${m.title} (${m.id}) does not know the folder ${cwd.replace(/\/+$/, "").split("/").pop() || cwd}: add it to the Mission's materials, or choose it in Finder from the launcher`, "folderNotInMission");
+    return { path: hit.path, real };
+  }
   /**
-   * Where a launch runs, and for which Mission:
+   * Where a launch runs, and for which Mission. `real` is the folder's real path, checked here: the process starts there, so a
+   * link swapped in after the check is never followed.
    *   {mission, cwd}  the folder must be one the Mission knows (its folder materials, its PRs' repository checkouts, a folder
    *                   picked in Finder for it, which became a material): compared by real path, so a link cannot slip in;
-   *   {from}          another terminal's Mission and folder (a new tab, a split);
-   *   {project}       the older launch: the project's folder, no Mission.
+   *   {from}          another terminal's folder, under its Mission, checked again (the Mission may be done or gone, or no
+   *                   longer know the folder); a terminal of no Mission opens where it ran;
+   *   {project}       the older launch: the project's folder, no Mission;
+   *   {cwd} alone     Restart only (`own`): a terminal of no Mission starts again where it ran. A page cannot send it.
    */
-  private place(spec: CreateSpec): { project: TermProject; cwd: string; mission: string | null } {
+  private place(spec: CreateSpec, own = false): { project: TermProject; cwd: string; real: string; mission: string | null } {
+    const at = (cwd: string, mission: string | null, project?: TermProject) => {
+      const real = realOf(cwd); if (!real) throw new TermError(409, `the folder is missing: ${cwd}`, "folder");
+      return { project: project ?? this.projectAt(cwd), cwd, real, mission };
+    };
     if (spec.from !== undefined) {
       const src = typeof spec.from === "string" ? this.terms.get(spec.from) : null; if (!src) throw new TermError(404, "from: no such terminal", "from");
-      return { project: src.project, cwd: src.cwd, mission: src.mission };
+      if (!src.mission) return at(src.cwd, null, src.project);
+      const m = this.usableMission(src.mission), k = this.knownFolder(m, src.cwd);
+      return { project: src.project, cwd: src.cwd, real: k.real, mission: m.id };
     }
-    if (spec.mission !== undefined || spec.cwd !== undefined) {
+    if (spec.mission !== undefined || (spec.cwd !== undefined && !own)) {
       const m = this.usableMission(spec.mission), c = spec.cwd;
       if (typeof c !== "string" || !c.trim() || c.length > 4096 || c.includes("\0")) throw new TermError(400, "cwd: the folder to run in", "cwd");
-      const real = realOf(c.trim());
-      const hit = real ? m.folders.find((f) => realOf(f.path) === real) : null;
-      if (!hit) throw new TermError(403, `${c} is not a folder of ${m.id}: add it to the Mission's materials, or choose it in Finder from the launcher`, "folderNotInMission");
-      return { project: this.projectAt(hit.path), cwd: hit.path, mission: m.id };
+      const k = this.knownFolder(m, c);
+      return { project: this.projectAt(k.path), cwd: k.path, real: k.real, mission: m.id };
     }
+    if (own && typeof spec.cwd === "string") return at(spec.cwd, null);
     const project = this.o.projects().find((p) => p.id === spec?.project);
     if (!project) throw new TermError(404, "choose a Mission and a folder (or a registered, enabled project)", "project");
-    return { project, cwd: project.path, mission: null };
+    return at(project.path, null, project);
   }
-  /** File a terminal under a Mission (an active or paused one), or take it out (null): Unfiled. Its record keeps it. */
+  /** File a terminal under a Mission (an active or paused one that knows its folder), or take it out (null): Unfiled. Its
+   *  record keeps it, and Restart starts it again the same way (under that Mission, or where it ran). */
   setMission(id: string, mission: unknown): TermView {
     const t = this.need(id);
-    t.mission = mission === null ? null : this.usableMission(mission).id;
+    if (mission === null) t.mission = null;
+    else { const m = this.usableMission(mission); this.knownFolder(m, t.cwd); t.mission = m.id; }
     if (t.spec) t.spec = again(t.spec, t, t.spec.cols ?? t.cols, t.spec.rows ?? t.rows);
     this.saveMeta(t); this.changed(); return this.view(t, true);
   }
@@ -407,10 +425,11 @@ export class Terminals {
   }
   private changed() { try { this.o.changed?.(this.list(false)); } catch {} }
 
-  async create(spec: CreateSpec, by = "desktop"): Promise<TermView> {
+  /** `own`: Studio's own Restart, which may start a terminal of no Mission again where it ran ({cwd} alone). */
+  async create(spec: CreateSpec, by = "desktop", own = false): Promise<TermView> {
     if ([...this.terms.values()].filter((t) => t.running).length >= this.max) throw new TermError(429, `at most ${this.max} terminals run at once: stop one first`, "tooMany");
-    const { project, cwd, mission } = this.place(spec ?? ({} as CreateSpec));
-    try { if (!statSync(cwd).isDirectory()) throw 0; } catch { throw new TermError(409, `the folder is missing: ${cwd}`, "folder"); }
+    const { project, cwd, real, mission } = this.place(spec ?? ({} as CreateSpec), own);
+    try { if (!statSync(real).isDirectory()) throw 0; } catch { throw new TermError(409, `the folder is missing: ${cwd}`, "folder"); }
     const cols = Math.max(20, Math.min(500, Math.floor(Number(spec.cols) || 100))), rows = Math.max(5, Math.min(200, Math.floor(Number(spec.rows) || 30)));
     let argv: string[], kind: AgentKind, label: string, preset: string | null = null;
     const args = spec.args ?? [];
@@ -439,7 +458,7 @@ export class Terminals {
     try {
       // the Claude preset never updates the installed CLI under the captain's other sessions (src/providers/no-self-update.ts)
       const env = terminalEnv(this.env(), this.o.secrets?.() ?? []);
-      t.proc = Bun.spawn(argv, { cwd, env: kind === "claude" ? cliEnv(env) : env,
+      t.proc = Bun.spawn(argv, { cwd: real, env: kind === "claude" ? cliEnv(env) : env,
         terminal: { cols, rows, data: (_term: any, d: Uint8Array) => this.onData(t, d) } } as any);
     } catch (e: any) { if (t.tFile) rmSync(t.tFile, { force: true }); throw new TermError(500, `could not start ${label}: ${e?.message ?? e}`, "spawn"); }
     this.terms.set(id, t); this.saveMeta(t);
@@ -647,7 +666,16 @@ export class Terminals {
     sig("SIGHUP"); t.killTimer = setTimeout(() => { if (t.running) sig("SIGKILL"); }, 2000);
     return this.view(t, true);
   }
-  async restart(id: string, by = "desktop") { const t = this.need(id); if (!t.spec) throw new TermError(409, "this terminal is from before Studio restarted: start a new one", "restored"); if (t.running) { this.kill(id); await Promise.race([t.proc.exited, Bun.sleep(2500)]); } this.terms.delete(id); return this.create(t.spec, by); }
+  /** Restart: its spec is checked first (its Mission may be done or gone, or no longer know the folder), so a refused one
+   *  stops nothing and the terminal stays as it was; one that still fails to start stays listed, ended. */
+  async restart(id: string, by = "desktop") {
+    const t = this.need(id); if (!t.spec) throw new TermError(409, "this terminal is from before Studio restarted: start a new one", "restored");
+    const spec = t.spec; this.place(spec, true);
+    if (t.running) { this.kill(id); await Promise.race([t.proc.exited, Bun.sleep(2500)]); }
+    this.terms.delete(id);
+    try { return await this.create(spec, by, true); }
+    catch (e) { if (!this.terms.has(id)) this.terms.set(id, t); this.changed(); throw e; }
+  }
   /** Off the list, and off it after a restart too (its record says so); the record and the transcript stay. */
   dismiss(id: string) { const t = this.need(id); if (t.running) throw new TermError(409, "stop it first", "running"); this.saveMeta(t, { dismissed: true }); this.terms.delete(id); this.changed(); }
   /** Studio is stopping: every terminal's process group goes, at once (sync, so it also runs from an exit handler). */
@@ -710,11 +738,13 @@ const APP_WINDOW_GAP_MS = 5000;
 const RECORD = /^T-[\w-]{1,60}\.json$/;
 const MISSION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** What Restart starts again: the same command where this one ran (its Mission and folder, checked again then; a terminal
- *  of no Mission, its project), not the terminal it was opened from, which may be gone by then. */
+ *  of no Mission, where it ran), not the terminal it was opened from, which may be gone by then. */
 function again(spec: CreateSpec, at: { mission: string | null; cwd: string; project: TermProject }, cols: number, rows: number): CreateSpec {
   const { from: _f, mission: _m, cwd: _c, project: _p, ...rest } = spec;
-  return { ...rest, ...(at.mission ? { mission: at.mission, cwd: at.cwd } : { project: at.project.id }), cols, rows };
+  return { ...rest, ...(at.mission ? { mission: at.mission } : {}), cwd: at.cwd, cols, rows };
 }
+/** A folder as a phone sees it: its name only. */
+const farName = (p: string) => { const n = String(p || "").replace(/\/+$/, "").split("/").pop(); return n ? `~/…/${n}` : ""; };
 /** A record's git facts, read back: a commit id as head, else none (a hand-edited or damaged record never reaches git or the page). */
 const facts = (g: any): TermGit | null => g && typeof g.head === "string" && /^[0-9a-f]{40,64}$/.test(g.head)
   ? { head: g.head, branch: typeof g.branch === "string" ? g.branch : null, commits: Number.isInteger(g.commits) && g.commits >= 0 ? g.commits : null, base: typeof g.base === "string" ? g.base : null } : null;
