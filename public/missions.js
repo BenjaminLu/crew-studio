@@ -445,10 +445,97 @@ function runningSec(d, id) {
     h("button", { class: "btn", type: "submit" }, T("Add", "加入")));
   const empty = !d.tasks.length && !d.prs.length;
   return h("section", { class: "ms-sec", "data-sec": "running", "aria-labelledby": "msRun" },
-    h("div", { class: "sec-head" }, h("h2", { id: "msRun" }, T("Running", "進行中")), h("span", { class: "x-grow" }), h("a", { class: "btn ghost sm", href: "#/unfiled" }, T("From Unfiled", "從未歸檔加入"))),
+    h("div", { class: "sec-head" }, h("h2", { id: "msRun" }, T("Running", "進行中")), h("span", { class: "x-grow" }), startButton(d, id), h("a", { class: "btn ghost sm", href: "#/unfiled" }, T("From Unfiled", "從未歸檔加入"))),
+    startPanel(d, id),
     h("div", { class: "card ms-list" }, empty ? h("div", { class: "ms-empty-row" }, T("No Tasks or PRs yet. Add one below, or file it from Unfiled.", "還沒有任務或 PR。在下面加，或從未歸檔加入。")) : null,
       d.tasks.map(taskRow), d.prs.map(prRow), h("div", { class: "ms-foot" }, link, errBox(id, "running"))));
 }
+// ---------- Start a task: the Tasks page's start, on this Mission ----------
+// The workflow list, the project picker, the declared inputs and Start are runtime's own (window.crewStart, public/runtime.js),
+// so the staffing confirmation shows as it does everywhere and nothing here decides who works or where. The start carries
+// `mission`: the server links the Task in the same request (POST /api/wruns), so it never lands in Unfiled. The brief is the
+// Mission's title, goal, done items not ticked yet and materials, the captain's to change. No control on a phone.
+const freshStart = (id) => ({ id, open: false, wfs: null, wfErr: null, wf: "", now: "", brief: "", busy: false, err: null });
+MS.start = freshStart(null);
+function missionBrief(d) {
+  // only Studio's labels go through T(): the captain's words reach the agent as typed (no 简体 conversion of a title or goal)
+  const m = d.mission, lines = [T("Mission: ", "任務目標：") + m.title];
+  if ((m.goal || "").trim()) lines.push(T("Goal: ", "目標：") + m.goal.trim());
+  const open = m.done.filter((x) => !x.checked);
+  if (open.length) lines.push("", T("Not done yet:", "還沒完成："), ...open.map((x) => `- ${x.text}`));
+  const prs = m.prs.filter((p) => !d.materials.some((x) => x.kind === "pr" && x.ref.toLowerCase() === p.toLowerCase()));
+  const mats = [...d.materials.map((x) => (x.title && x.title !== x.ref ? `- ${x.title}: ${x.ref}` : `- ${x.ref}`)), ...prs.map((p) => `- ${p}`)];
+  if (mats.length) lines.push("", T("Materials:", "資料："), ...mats);
+  return lines.join("\n");
+}
+/** a redraw the runtime helpers ask for (a project chosen, its crew read). A choice just made in a select is drawn at once
+ *  and keeps the focus; while a text field has it, the page's soft redraw waits, so no caret, selection or IME input moves. */
+function startRedraw() {
+  const st = MS.start; if (!st.open || curId() !== st.id) { window.crewStart?.release(); return; }
+  const a = document.activeElement, sel = a && a.tagName === "SELECT" && $("#view")?.contains(a) ? ["data-mission-start-wf", "data-run-project", "data-run-param"].find((k) => a.hasAttribute(k)) : null;
+  if (!sel) return redraw();
+  own(); refocus(`[${sel}="${CSS.escape(a.getAttribute(sel))}"]`);
+}
+/** the panel closes: runtime's helpers no longer redraw this page */
+const closeStart = () => { MS.start.open = false; window.crewStart?.release(); };
+async function openStart(d, id) {
+  const st = MS.start.id === id ? MS.start : (MS.start = freshStart(id));
+  st.open = true; st.err = null; if (!st.brief) st.brief = missionBrief(d);
+  release(); own(); refocus("[data-mission-start-wf]");
+  if (st.wfs || !window.crewStart) return;
+  try { st.wfs = await window.crewStart.workflows(); st.wfErr = null; } catch (e) { st.wfErr = e.message; }
+  startRedraw();
+}
+async function goStart(e, d, id) {
+  const st = MS.start; if (st.busy) return;
+  const text = [st.now.trim(), st.brief.trim()].filter(Boolean).join("\n\n"), jump = e.metaKey || e.ctrlKey;
+  const say = (en, tw, sel) => { st.err = T(en, tw); release(); own(); refocus(sel); };
+  if (!st.wf) return say("Choose a workflow first.", "請先選擇流程。", "[data-mission-start-wf]");
+  if (!text) return say("Say what this Task should do.", "寫下這個任務要做什麼。", "[data-mission-start-now]");
+  st.busy = true; st.err = null; release(); own();
+  try {
+    // a one-line ask names the Task; without one the Task takes the Mission's title
+    const r = await window.crewStart.start({ workflow: st.wf, text, mission: id, ...(st.now.trim() ? {} : { title: d.mission.title }) });
+    st.busy = false;
+    if (!r) { own(); return; } // the staffing confirmation was cancelled: nothing started, the panel stays as it was
+    MS.start = freshStart(id); window.crewStart?.release();
+    if (r.missionLinked === false) MS.errs.set(`${id}:running`, T(`${r.id} started, but it could not be added to this Mission. Add it below.`, `${r.id} 已開始，但沒能加進這個任務目標，請在下面加入。`));
+    else toast(T(`Started ${r.id}`, `已開始 ${r.id}`));
+    if (jump) { location.hash = `#/run/${enc(r.id)}`; return; }
+    await after(id);
+  } catch (err) { st.busy = false; st.err = err.message; own(); }
+}
+function startButton(d, id) {
+  if (ro() || d.mission.status === "done" || !window.crewStart) return null;
+  const open = MS.start.open && MS.start.id === id;
+  return h("button", { class: `btn sm${open ? " ghost" : ""}`, type: "button", "data-mission-start-open": "1", "aria-expanded": String(open),
+    onclick: () => { if (open) { closeStart(); release(); own(); } else openStart(d, id); } }, icon("play", "ic sm"), T("Start a task", "開任務"));
+}
+function startPanel(d, id) {
+  const st = MS.start, cs = window.crewStart;
+  if (ro() || !cs || !st.open || st.id !== id || d.mission.status === "done") return null;
+  const lbl = (en, tw, el) => h("label", { class: "ms-start-f" }, h("span", { class: "ms-start-l" }, T(en, tw)), el);
+  const wf = h("select", { class: "input", "data-mission-start-wf": "1", disabled: !st.wfs || st.busy || null, onchange: (e) => { st.wf = e.target.value; st.err = null; startRedraw(); } },
+    h("option", { value: "" }, st.wfs ? T("Choose a workflow", "選擇流程") : st.wfErr ? T("Workflows unreadable", "無法讀取流程") : T("Loading workflows…", "正在載入流程…")),
+    (st.wfs || []).map((w) => h("option", { value: w.id, selected: st.wf === w.id || null }, w.name)));
+  const about = st.wf ? (st.wfs || []).find((w) => w.id === st.wf)?.description : "";
+  const now = h("input", { class: "input", type: "text", maxlength: 200, autocomplete: "off", "data-mission-start-now": "1", value: st.now,
+    placeholder: T("What should this Task do? One line", "這次要做什麼？一句話"), oninput: (e) => { st.now = e.target.value; } });
+  const brief = h("textarea", { class: "input ms-start-brief", rows: 8, "data-mission-start-brief": "1", oninput: (e) => { st.brief = e.target.value; } }); brief.value = st.brief;
+  return h("div", { class: "card ms-start", "data-mission-start": id },
+    h("div", { class: "ms-start-h" }, h("b", {}, T("Start a task on this Mission", "在這個任務目標開任務")),
+      h("span", { class: "faint" }, T("The same start as the Tasks page: its inputs, crew confirmation and sandbox.", "跟「任務」頁同一個開始：輸入、船員確認與沙盒都一樣。"))),
+    lbl("Workflow", "流程", wf), about ? h("p", { class: "faint ms-start-about" }, about.slice(0, 220)) : null,
+    st.wf ? h("div", { class: "ms-start-fields", "data-mission-start-fields": st.wf }, cs.fields(st.wf, startRedraw)) : null,
+    lbl("This time", "這次", now), lbl("Brief, from this Mission", "說明（取自這個任務目標）", brief),
+    st.err || st.wfErr ? h("div", { class: "err", role: "alert", "data-mission-start-err": "1" }, st.err || st.wfErr) : null,
+    h("div", { class: "ms-start-acts" },
+      h("button", { class: "btn", type: "button", "data-mission-start-cancel": "1", onclick: () => { closeStart(); st.err = null; release(); own(); refocus("[data-mission-start-open]"); } }, T("Cancel", "取消")),
+      h("button", { class: "btn primary", type: "button", "data-mission-start-go": "1", disabled: st.busy || cs.blocked(st.wf) || null, title: T("⌘-click: open the Task once it starts", "按住 ⌘ 點：開始後打開這個任務"),
+        onclick: (e) => goStart(e, d, id) }, icon("play", "ic sm"), st.busy ? T("Starting…", "開始中…") : T("Start", "開始"))));
+}
+// another page: runtime's helpers redraw only their own pages again (the panel draws its fields, and so the hook, anew on return)
+addEventListener("hashchange", () => { if (curId() !== MS.start.id) window.crewStart?.release(); });
 /** "Choose in Finder…": files and folders, several at once (POST /api/missions/pick-paths), then one addMany write.
  *  A path already in the list is skipped and said so; Cancel changes nothing. */
 const baseName = (p) => p.replace(/\/+$/, "").split("/").pop() || p;
