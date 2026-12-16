@@ -286,8 +286,9 @@ def check_components(data):
             rows = s.get("rows") or []
             if len(rows) > 6:
                 problems.append(f'"{name}": {len(rows)} compare rows — split, never shrink (max 6)')
-            if any(len(r) != 3 for r in rows):
-                problems.append(f'"{name}": every compare row is [dimension, from, to]')
+            if any(len(r) != 3 and not (len(r) == 4 and isinstance(r[3], dict)) for r in rows):
+                problems.append(f'"{name}": every compare row is [dimension, from, to], optionally with a '
+                                'fourth {"from", "to"} that opens on a click')
         elif k == "matrix":
             cols = s.get("cols") or []
             for r in s.get("rows") or []:
@@ -318,6 +319,220 @@ def check_components(data):
         elif k == "steps":
             if not 3 <= len(s.get("steps") or []) <= 5:
                 problems.append(f'"{name}": steps hold 3–5 items')
+    return problems
+
+
+DRAWN = ("architecture", "sequence", "lifecycle", "tables")
+OPS = {"insert", "update", "delete", "none"}
+BEFORE_AFTER = re.compile(r"(?i)^\s*(before|after|now|today|fixed|現在|现在|改動前|改动前|改動後|改动后|修好之後|修好之后|之前|之後|之后)\s*$")
+
+
+def _dicts(v):
+    return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
+
+
+def _grid(name, nodes, what, problems, max_cols=5):
+    """Boxes sit on a grid: one box per cell, few enough columns to read."""
+    cells, seen = {}, set()
+    for n in nodes:
+        nid = _js_str(n.get("id", n.get("table")))
+        if nid in seen:
+            problems.append(f'"{name}": two {what}s share the id "{nid}"')
+        seen.add(nid)
+        cell = (n.get("col", 0), n.get("row", 0))
+        if not all(isinstance(c, int) and not isinstance(c, bool) and c >= 0 for c in cell):
+            problems.append(f'"{name}": {what} "{nid}" needs whole numbers for `col` and `row`')
+        elif cell in cells:
+            problems.append(f'"{name}": "{nid}" and "{cells[cell]}" sit in the same cell (col {cell[0]}, row {cell[1]})')
+        cells[cell] = nid
+    if len({c for c, _ in cells}) > max_cols:
+        problems.append(f'"{name}": more than {max_cols} columns — the labels become too small; use another row')
+    return seen
+
+
+def check_drawn(data):
+    """Figures drawn from data (components.md § Drawn from data): every line
+    ends on a box, every path, pin and step points at something drawn."""
+    problems = []
+    secs = _dicts((data or {}).get("sections"))
+    heads = {_en(x.get("heading")) for x in secs}
+    for i, s in enumerate(secs):
+        k, name = s.get("kind"), _en(s.get("heading")) or f"section {i+1}"
+        if k not in DRAWN:
+            continue
+
+        def ends(edges, ids, what="edge"):
+            for e in edges:
+                for end in ("from", "to"):
+                    if _js_str(e.get(end)) not in ids:
+                        problems.append(f'"{name}": {what} {e.get("from")}>{e.get("to")} ends on "{e.get(end)}", '
+                                        "which is not drawn")
+            return {f'{_js_str(e.get("from"))}>{_js_str(e.get("to"))}' for e in edges}
+
+        if k == "architecture":
+            nodes = _dicts(s.get("nodes"))
+            if not 2 <= len(nodes) <= 12:
+                problems.append(f'"{name}": an architecture draws 2–12 boxes, has {len(nodes)}')
+            ids = _grid(name, nodes, "box", problems)
+            keys = ends(_dicts(s.get("edges")), ids)
+            zones = {z.get("id") for z in _dicts(s.get("zones"))}
+            for n in nodes:
+                if n.get("zone") is not None and n["zone"] not in zones:
+                    problems.append(f'"{name}": box "{n.get("id")}" is in zone "{n["zone"]}", which is not in `zones`')
+            for p in _dicts(s.get("paths")):
+                for e in p.get("edges") or []:
+                    if e not in keys:
+                        problems.append(f'"{name}": path "{_en(p.get("name"))}" follows "{e}", which is not an edge')
+                if not _en(p.get("text")):
+                    problems.append(f'"{name}": path "{_en(p.get("name"))}" needs `text`, one sentence on what flows')
+            for p in _dicts(s.get("pins")):
+                if p.get("at") not in keys and p.get("at") not in ids:
+                    problems.append(f'"{name}": pin {p.get("n")} is at "{p.get("at")}", which is not drawn')
+                if p.get("card") and p["card"] not in heads:
+                    problems.append(f'"{name}": pin {p.get("n")} links to "{p["card"]}", which is no section\'s `en` heading')
+        elif k == "sequence":
+            nodes, steps = _dicts(s.get("nodes")), _dicts(s.get("steps"))
+            ids = {_js_str(n.get("id")) for n in nodes}
+            if not 2 <= len(nodes) <= 7:
+                problems.append(f'"{name}": a sequence draws 2–7 participants, has {len(nodes)}')
+            if not 2 <= len(steps) <= 14:
+                problems.append(f'"{name}": a sequence holds 2–14 steps, has {len(steps)}')
+            ends(steps, ids, "step")
+            for n, x in enumerate(steps, 1):
+                if not _en(x.get("label")):
+                    problems.append(f'"{name}": step {n} has no `label`')
+                if not (x.get("ref") or x.get("evidence")):
+                    problems.append(f'"{name}": step {n} has no `ref` or `evidence` — every line traces to something read')
+                if x.get("ref") is not None and safe_ref(x["ref"]) is None:
+                    problems.append(f'"{name}": step {n} `ref` is refused by the page (https only, no redirect tricks)')
+        elif k == "lifecycle":
+            lives = _dicts(s.get("lives"))
+            if not lives:
+                problems.append(f'"{name}": a lifecycle needs `lives`')
+            if len(lives) > 1 and any(BEFORE_AFTER.match(t) for v in lives for t in _langs(v.get("name"))):
+                problems.append(f'"{name}": before and after are behind a switch — draw them on one page, '
+                                "one above the other (a `chain`), so nobody misses the second")
+            for v in lives:
+                ids = _grid(name, _dicts(v.get("states")), "state", problems, 4)
+                keys = ends(_dicts(v.get("edges")), ids)
+                steps = _dicts(v.get("steps"))
+                if not 2 <= len(steps) <= 8:
+                    problems.append(f'"{name}": a life holds 2–8 steps, has {len(steps)}')
+                for x in steps:
+                    sn = _en(x.get("name"))
+                    if x.get("state") not in ids:
+                        problems.append(f'"{name}": step "{sn}" is in state "{x.get("state")}", which is not drawn')
+                    if x.get("edge") is not None and x["edge"] not in keys:
+                        problems.append(f'"{name}": step "{sn}" follows "{x["edge"]}", which is not an edge')
+                    if not _en(x.get("text")):
+                        problems.append(f'"{name}": step "{sn}" needs `text`, one sentence')
+                    if not _dicts(x.get("tables")):
+                        problems.append(f'"{name}": step "{sn}" shows no rows — list `tables`, with "op": "NONE" '
+                                        "when nothing is written")
+                    for t in _dicts(x.get("tables")):
+                        if str(t.get("op")).lower() not in OPS:
+                            problems.append(f'"{name}": step "{sn}" table "{t.get("table")}" needs `op` '
+                                            "INSERT, UPDATE, DELETE or NONE")
+        else:
+            tables = _dicts(s.get("tables"))
+            if not 2 <= len(tables) <= 9:
+                problems.append(f'"{name}": a table map draws 2–9 tables, has {len(tables)}')
+            ids = _grid(name, tables, "table", problems, 4)
+            ends(_dicts(s.get("links")), ids, "link")
+            for t in tables:
+                if len(t.get("columns") or []) > 7:
+                    problems.append(f'"{name}": table "{t.get("table")}" lists {len(t["columns"])} columns — '
+                                    "keep the 7 that matter")
+                if not _en(t.get("text")):
+                    problems.append(f'"{name}": table "{t.get("table")}" needs `text`, what it is for')
+    for s in secs:
+        for a in _dicts(s.get("paths")) if s.get("kind") == "architecture" else []:
+            if any(BEFORE_AFTER.match(t) for t in _langs(a.get("name"))):
+                problems.append(f'"{_en(s.get("heading"))}": before and after are behind a switch — '
+                                "draw them on one page, one above the other")
+                break
+    return problems
+
+
+# What a reader has to take in before clicking anything, in words: one Chinese
+# character or one Latin word each. A page over the cap is two pages, or has
+# sentences that belong behind a row, a step or a pin.
+PAGE_WORDS = {"en": 140, "hant": 200}
+HEAD_WORDS = {"en": 16, "hant": 30}
+WORD = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]|[^\s\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]+")
+UNSEEN = {"svg", "ref", "evidence", "edges", "detail", "stages", "id", "kind", "tone", "at", "card", "lens", "state",
+          "view", "context", "nav", "group", "more", "col", "row", "icon", "zone", "hot", "source", "role", "type",
+          "failures", "rows", "systems", "x", "series", "proof", "from", "to", "edge", "filename"}
+
+
+def words(text):
+    return len(WORD.findall(re.sub(r"\]\([^)]*\)", "]", text)))
+
+
+def _seen(v, lang, out):
+    if isinstance(v, str):
+        out.append(v)
+    elif isinstance(v, dict):
+        if "en" in v and all(k in ("en", "hant", "hans") for k in v):
+            out.append(str(v.get(lang) or v.get("en") or ""))
+        else:
+            for k, x in v.items():
+                if k not in UNSEEN:
+                    _seen(x, lang, out)
+    elif isinstance(v, list):
+        for x in v:
+            _seen(x, lang, out)
+    return out
+
+
+def page_words(s, lang):
+    """Words on a page before any click."""
+    k = s.get("kind") or "prose"
+    n = lambda v: words(" ".join(_seen(v, lang, [])))
+    most = lambda xs: max([n(x) for x in xs] or [0])
+    top = n([s.get("heading"), s.get("claim"), s.get("caption")])
+    if k == "architecture":
+        return top + n([s.get("nodes"), s.get("zones"), s.get("pins")]) + n([p.get("name") for p in _dicts(s.get("paths"))]) \
+            + most([p.get("text") for p in _dicts(s.get("paths"))])
+    if k == "sequence":
+        return top + n([s.get("nodes")]) + n([x.get("label") for x in _dicts(s.get("steps"))])
+    if k == "lifecycle":
+        return top + max([n([v.get("states")]) + n([x.get("name") for x in _dicts(v.get("steps"))])
+                          + most([[x.get("text"), x.get("tables")] for x in _dicts(v.get("steps"))]) + n(v.get("note"))
+                          for v in _dicts(s.get("lives"))] or [0])
+    if k == "tables":
+        return top + n([[t.get("table"), t.get("columns")] for t in _dicts(s.get("tables"))]) \
+            + most([t.get("text") for t in _dicts(s.get("tables"))])
+    if k in ("runbook", "boundary"):   # a row shows its mode; the rest opens with it
+        # and the list is looked up, not read through, so its length is free.
+        return top + n([s.get("findings"), s.get("ok")])
+    if k in ("compare", "matrix"):
+        rows = s.get("rows") or []
+        return top + n(s.get("cols")) + n([r[:3] if isinstance(r, list) else r.get("k") for r in rows]) + n(s.get("legend"))
+    if k == "chain":
+        chips = [p.get("label") for p in _dicts(s.get("proof"))]
+        return top + 2 * n(s.get("nodes")) + n([s.get("before"), s.get("after"), chips])
+    if k == "chart":
+        return top
+    return top + n({a: b for a, b in s.items() if a not in ("heading", "claim", "caption", "systems")})
+
+
+def check_page_size(data):
+    """A page is one headline and one picture. Every kind counts, tables and
+    cards included: the old limit watched prose only, and pages filled up
+    through the components instead."""
+    problems = []
+    for i, s in enumerate(_dicts((data or {}).get("sections"))):
+        name = _en(s.get("heading")) or f"section {i+1}"
+        for lang, label in (("en", "words"), ("hant", "characters")):
+            h = words(" ".join(_seen(s.get("heading"), lang, [])))
+            if h > HEAD_WORDS[lang]:
+                problems.append(f'"{name}" [{lang}]: the headline is {h} {label} (max {HEAD_WORDS[lang]}) — '
+                                "state the conclusion, move the rest to the caption")
+            n = page_words(s, lang)
+            if n > PAGE_WORDS[lang]:
+                problems.append(f'"{name}" [{lang}]: {n} {label} before any click (max {PAGE_WORDS[lang]}) — split the '
+                                "page, or move detail behind a row, a step or a pin")
     return problems
 
 
@@ -674,7 +889,7 @@ RUNBOOK_WORDS = re.compile(r"(?i)run ?book|failure[- ]mode|error code|排障|失
 def _fig_nodes(sec):
     """Node ids a figure draws: `nodes` if given, else every edge end."""
     if isinstance(sec.get("nodes"), list):
-        return [_js_str(x) for x in sec["nodes"]]
+        return [_js_str(x.get("id") if isinstance(x, dict) else x) for x in sec["nodes"]]
     out = []
     for e in sec.get("edges") or []:
         if isinstance(e, dict):
@@ -711,7 +926,9 @@ def check_system_map(data):
     sections = [x for x in data.get("sections") or [] if isinstance(x, dict)]
     reg = data.get("systems")
     maps = [x for x in sections if x.get("kind") in ("boundary", "runbook")]
-    figs = [x for x in sections if x.get("kind") == "figure" and x.get("edges")]
+    # An architecture or sequence drawn from data says its view by its kind.
+    figs = [dict(x, view=x["kind"]) if x.get("kind") in ("architecture", "sequence") else x for x in sections
+            if x.get("kind") in ("architecture", "sequence") or (x.get("kind") == "figure" and x.get("edges"))]
 
     # 1. Runbooks and failure modes are located on the map, never a bare table.
     for x in sections:
@@ -785,7 +1002,7 @@ def check_system_map(data):
             if m not in drawn:
                 problems.append(f'"{name}": the system map has "{m}" ({names.get(m)}) but this {x.get("view")} '
                                 "does not draw it — every view of the same state shows the same systems")
-        texts = _svg_texts(x.get("svg"))
+        texts = _svg_texts(x.get("svg")) or {_en(n.get("name")) for n in _dicts(x.get("nodes"))}
         if texts:
             for n in nodes:
                 want = names.get(n) or (_en(groups[n].get("name")) if n in groups and isinstance(groups[n], dict) else "")
@@ -805,6 +1022,8 @@ def main():
     fail_problems, fail_warnings = check_failures(data, a.register)
     groups = [("context", check_context(html)), ("before/after", check_before_after(data)),
               ("components", check_components(data)),
+              ("drawn figures", check_drawn(data)),
+              ("page size", check_page_size(data)),
               ("boundary review", check_boundary_review(html, data)),
               ("failure modes", fail_problems),
               ("system map", check_system_map(data)),

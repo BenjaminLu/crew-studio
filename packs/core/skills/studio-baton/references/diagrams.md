@@ -24,7 +24,11 @@ diagrams; what differs is the audience and which kinds earn their place,
 never whether to draw. A packet of prose is the thing
 this format exists to replace.
 
-**The drawing itself goes through the `diagram-design` skill.** Invoke it — do
+**Architecture, sequence, DB lifecycle and table maps are drawn from data** —
+`components.md` § Drawn from data. You supply boxes, places and lines; the page
+draws them. Use the rest of this section for a picture those cannot make.
+
+**Any other drawing goes through the `diagram-design` skill.** Invoke it — do
 not hand-write SVG and do not fall back to mermaid. It carries forty diagram
 types, semantic-pattern routing, a 4px grid, connector rules and a pre-output
 quality gate; reimplementing any of that inside baton would be worse and would
@@ -152,12 +156,9 @@ work, and it costs nothing to carry.
 `diagram-design` covers forty types. These are the ones that earn their place
 in a packet — ask for the type by name:
 
-- **architecture** — from the design doc's, or from the imports you read,
-  labelled as inferred
-- **state machine** — or the interactive **statemap** below when the states
-  have database writes behind them
-- **sequence** — keep the activation bars, the async and return arrows, the
-  loops and alt branches the document drew
+- **architecture, sequence, states with their writes, tables** — first choice
+  is the data-drawn component; ask for a figure only when the document's
+  diagram has structure it cannot hold (nested loops, alt branches)
 - **transactions** — the DB lifecycle, one transaction per state edge (below)
 - **flowchart** — for an attack path (entry → breach with the fix cutting the
   chain) or an activity flow with decisions, fork/join and swimlanes
@@ -343,6 +344,10 @@ or omitted — a page holding one lonely box was shipped once, and it told the
 reader only that the author had a template to fill.
 
 ## The interactive state map — states linked to their DB writes
+
+> Start from `lifecycle` (`components.md`). It shows the timeline, the states
+> and the changed rows together, with no SVG to draw. `statemap` remains for
+> packets that need the rollout-stage strip.
 
 When the change is a state machine over database rows, the strongest single
 view is the two joined: a clickable state machine where selecting a state
