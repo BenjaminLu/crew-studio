@@ -33,18 +33,20 @@ With a terminal shown, the page is laid out as Orca lays out its agents (the cap
 terminal is the window's height less at most 104 px (the strip, its pane's header, the status bar) and the width beside the
 rail and the list.
 
-- **The session list** (264 px; `.wt-sl`) lists every terminal Studio holds, grouped by project, then by checkout, then
-  the terminals. A terminal runs in its project's folder, so a checkout is that folder on one branch: its row shows the
-  folder's name and the branch (`git.end`, else `git.start`; a detached head's short id; none outside git), and, when the
-  Pull requests page follows a pull request whose head is that branch in that project (`GET /api/prs`: its open rows and
-  merged ones, Studio's last read of GitHub; the page asks GitHub nothing), a chip with its number and that page's word
-  for what it waits for, linking to its row there. A terminal's row is its mark, its agent's glyph, its label, and its
-  tab's number while another tab shows it (its age while this tab does; "not shown" while no tab does; its end once it
-  ended); the focused one carries the vermilion bar. Above the projects, **Waiting on you** lists the terminals that ask
-  (a question or a permission menu: the tabs' ring), each with its question. A row opens its terminal as Go to does (its
-  tab, or a new one) and gives it the keys; a modified click is the browser's. The head has Launch (+) and a Go to button
-  with its chord; the foot counts the sessions and how many ended. The strip's first button folds the list away and back
-  (in place, kept in `crew.term.list`); at 760 px and below there is no list (Go to finds a terminal).
+- **The session list** (264 px; `.wt-sl`) lists every terminal Studio holds, grouped by project. Studio's terminals are
+  Mission-based, not worktree-based as Orca's are (the captain, 2026-12-16): **the list will group by Mission once a
+  terminal carries its Mission**, a link that comes with that feature. Until then it groups by project only, with no
+  worktree level. A terminal's row is its mark, its agent's glyph, its label, and its tab's number while another tab shows
+  it (its age while this tab does; "not shown" while no tab does; its end once it ended), and under it, as small
+  metadata, its branch (`git.end`, else `git.start`; a detached head's short id; none outside git) and, when the Pull
+  requests page follows a pull request whose head is that branch in that project (`GET /api/prs`: its open rows and merged
+  ones, Studio's last read of GitHub; the page asks GitHub nothing), a chip with its number and that page's word for what
+  it waits for, linking to its row there. The focused row carries the vermilion bar; a row in no tab, or ended, has its
+  label in `--text-3` (never an opacity: it stays 4.5:1). Above the projects, **Waiting on you** lists the terminals that
+  ask (a question or a permission menu: the tabs' ring), each with its question. A row opens its terminal as Go to does
+  (its tab, or a new one) and gives it the keys; a modified click is the browser's. The head has Launch (+) and a Go to
+  button with its chord; the foot counts the sessions and how many ended. The strip's first button folds the list away
+  and back (in place, kept in `crew.term.list`); at 760 px and below there is no list (Go to finds a terminal).
 - **The strip** (38 px): the list's button, the tabs (each a title and one mark for its state, the panes' most pressing
   first: working a filled dot, a program that asks (its question or permission menu) a dot in a ring with the tab's name
   tinted, a shell or agent idle at its own prompt a plain grey dot, exited a hollow ring, done a check mark, so it reads
@@ -53,9 +55,10 @@ rail and the list.
 - **A pane's header** (30 px): its mark, agent, label, project (and folder when it differs), branch, state (the question,
   while it asks), "Zoomed" while zoomed, and the pane's actions: split right, split down, zoom (with two panes or more), ⋯
   (the menu, for this pane) and close pane (its terminal keeps running). Never Stop or Remove: those stay the menu's last
-  items, so no single click ends an agent. The focused pane's header carries the vermilion focus line; the other panes
-  are dimmed. A narrow pane drops the branch, then the folder and the split and zoom buttons.
-- **The status bar** (28 px): how many terminals are working, waiting on you, idle and ended, the reminder that keys go to
+  items, so no single click ends an agent. The focused pane's header carries the vermilion focus line; the other panes'
+  headers are dimmed (in colour, not opacity), and their terminals never are, so every ANSI colour keeps 4.5:1. A narrow pane drops the branch, then the folder and the split and zoom buttons.
+- **The status bar** (28 px): how many terminals are working, waiting on you, idle and ended (the bar's one live region,
+  `aria-live` polite, changed in place), the reminder that keys go to
   the terminal (on a Mac), and the key table's button with its chord.
 
 The list, the headers and the status bar are patched in place as the list changes (`patchChrome`), each only when it says

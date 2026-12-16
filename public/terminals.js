@@ -420,8 +420,8 @@ const asking = (t) => !!t && t.running && t.state === "waiting" && (!!t.ask || t
 const stateText = (t) => { if (t.running && t.state === "waiting" && !asking(t)) return T("Idle at its prompt", "在提示字元閒置");
   const [, l] = STATE[t.state] || STATE.working; return l() + (t.state === "exited" ? (t.signal ? ` ${t.signal}` : t.exitCode != null ? ` ${t.exitCode}` : "") : ""); };
 // ---------- the session list, the panes' headers and the status bar (docs/units/web-terminal.md, "The page") ----------
-// Every terminal, grouped by project, then by the checkout it runs in (the project's folder and its branch: a terminal runs
-// in its project's folder, so a checkout is that folder on one branch), then the terminals; "waiting on you" first.
+// Every terminal, grouped by project (for now: the list will group by Mission once a terminal carries its Mission), each row
+// with its branch as small metadata; "waiting on you" first.
 P.splitR ??= '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>';
 P.splitD ??= '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/>';
 P.dots ??= '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>';
@@ -459,27 +459,23 @@ function sessionBody(ft) {
   TM.lay.tabs.forEach((x, i) => panesOf(x.root).forEach((pn) => { if (!tabNo.has(pn.term)) tabNo.set(pn.term, i + 1); }));
   const right = (t) => (tabNo.has(t.id) && !shown.has(t.id) ? h("span", { class: "wt-tabno", title: T(`In tab ${tabNo.get(t.id)}`, `在第 ${tabNo.get(t.id)} 個分頁`) }, String(tabNo.get(t.id)))
     : h("span", { class: "wt-sr" }, t.running ? (tabNo.has(t.id) ? ageOf(t.startedAt) : T("not shown", "未顯示")) : stateText(t)));
-  const row = (t) => h("a", { class: `wt-srow${ft?.id === t.id ? " cur" : ""}${tabNo.has(t.id) ? "" : " off"}${asking(t) ? " asks" : ""}`, href: `#/terminals/${encodeURIComponent(t.id)}`, "data-sl-row": t.id,
-    "aria-current": ft?.id === t.id ? "true" : null, title: `${t.label} · ${stateText(t)}${tabNo.has(t.id) ? "" : T(" · in no tab (it runs on)", " · 沒在分頁裡（照常執行）")}\n${t.command}`, onclick: openRow(t) },
-    markEl(t), glyph(t), h("span", { class: "wt-st" }, t.label), right(t));
+  const row = (t) => { const b = branchOf(t), pr = prOf(t, gitOf(t)?.branch);
+    return h("a", { class: `wt-srow${ft?.id === t.id ? " cur" : ""}${tabNo.has(t.id) ? "" : " off"}${t.running ? "" : " ended"}${asking(t) ? " asks" : ""}`, href: `#/terminals/${encodeURIComponent(t.id)}`, "data-sl-row": t.id,
+      "aria-current": ft?.id === t.id ? "true" : null, title: `${t.label} · ${stateText(t)}${tabNo.has(t.id) ? "" : T(" · in no tab (it runs on)", " · 沒在分頁裡（照常執行）")}${b ? `\n${b}` : ""}\n${t.command}`, onclick: openRow(t) },
+      markEl(t), glyph(t), h("span", { class: "wt-st" }, t.label), right(t),
+      b || pr ? h("span", { class: "wt-smeta", "data-sl-branch": b ?? "" }, b ? [icon("branch", "ic xs"), h("span", { class: "wt-sb" }, b)] : null, pr ? prChip(pr) : null) : null); };
   const asks = list.filter(asking);
   const needs = asks.length ? h("div", { class: "wt-needs", "data-sl-needs": String(asks.length) },
     h("div", { class: "wt-sgrp" }, h("i", { class: "wt-dot waiting", "aria-hidden": "true" }), T(`Waiting on you · ${asks.length}`, `等你處理 · ${asks.length}`)),
     asks.map((t) => h("a", { class: "wt-nrow", href: `#/terminals/${encodeURIComponent(t.id)}`, "data-sl-ask": t.id, title: t.ask || "", onclick: openRow(t) },
       glyph(t), h("b", {}, t.label), h("span", { class: "wt-q" }, t.ask || T("Waiting for your answer", "等你回覆"))))) : null;
-  // projects in the order Studio lists them, then any other a terminal names; checkouts and terminals in the list's order
+  // projects in the order Studio lists them, then any other a terminal names; terminals in the list's order
   const groups = new Map(), order = TM.projects.map((x) => x.id);
-  for (const t of list) { const pid = t.project?.id ?? "";
-    if (!groups.has(pid)) groups.set(pid, { p: t.project || {}, wts: new Map() });
-    const b = branchOf(t), k = `${t.project?.path ?? ""}\n${b ?? ""}`, w = groups.get(pid).wts;
-    if (!w.has(k)) w.set(k, { folder: folderOf(t), branch: b, pr: prOf(t, gitOf(t)?.branch), terms: [] }); w.get(k).terms.push(t); }
+  for (const t of list) { const pid = t.project?.id ?? ""; if (!groups.has(pid)) groups.set(pid, { p: t.project || {}, terms: [] }); groups.get(pid).terms.push(t); }
   const rank = (pid) => { const i = order.indexOf(pid); return i < 0 ? order.length : i; };
   const projs = [...groups.entries()].sort((a, b) => rank(a[0]) - rank(b[0])).map(([pid, g]) => h("div", { class: "wt-sproj", "data-sl-project": pid },
-    h("div", { class: "wt-pj" }, icon("folder", "ic sm"), h("span", {}, g.p.name || pid), h("span", { class: "faint" }, ` · ${[...g.wts.values()].reduce((n, w) => n + w.terms.length, 0)}`)),
-    [...g.wts.values()].map((w) => h("div", { class: "wt-wt", "data-sl-checkout": `${pid}:${w.branch ?? ""}` },
-      h("div", { class: "wt-wh", title: [w.folder, w.branch].filter(Boolean).join(" · ") }, icon("branch", "ic xs"), h("span", { class: "wt-wn" }, w.folder), w.pr ? prChip(w.pr) : null,
-        w.branch ? h("span", { class: "wt-wb" }, w.branch) : null),
-      w.terms.map(row)))));
+    h("div", { class: "wt-pj" }, icon("folder", "ic sm"), h("span", {}, g.p.name || pid), h("span", { class: "faint" }, ` · ${g.terms.length}`)),
+    g.terms.map(row)));
   return [needs, ...projs, list.length ? null : h("p", { class: "faint wt-snone" }, T("No terminals yet.", "還沒有終端機。"))];
 }
 function sessionList(ft) {
@@ -524,9 +520,11 @@ function statusBar() {
   const c = { working: 0, waiting: 0, idle: 0, ended: 0 };
   for (const t of TM.list || []) { const m = markOf(t); if (m === "exited" || m === "done") c.ended++; else c[m] = (c[m] || 0) + 1; }
   const p = plat(), it = (k, mark, en, zh) => h("span", { "data-sb": k }, h("i", { class: `wt-dot ${mark}`, "aria-hidden": "true" }), T(en, zh));
-  return h("div", { class: "wt-sbar", role: "status", "data-term-counts": `${c.working} ${c.waiting} ${c.idle} ${c.ended}` },
-    it("working", "working", `${c.working} working`, `${c.working} 執行中`), it("waiting", "waiting", `${c.waiting} waiting on you`, `${c.waiting} 等你`),
-    it("idle", "idle", `${c.idle} idle`, `${c.idle} 閒置`), it("ended", "exited", `${c.ended} ended`, `${c.ended} 已結束`),
+  // the counts are the one live region, changed in place (patchChrome); the rest of the bar never changes under a reader
+  return h("div", { class: "wt-sbar" },
+    h("span", { class: "wt-sb-counts", "aria-live": "polite", "data-term-counts": `${c.working} ${c.waiting} ${c.idle} ${c.ended}` },
+      it("working", "working", `${c.working} working`, `${c.working} 執行中`), it("waiting", "waiting", `${c.waiting} waiting on you`, `${c.waiting} 等你`),
+      it("idle", "idle", `${c.idle} idle`, `${c.idle} 閒置`), it("ended", "exited", `${c.ended} ended`, `${c.ended} 已結束`)),
     h("span", { class: "wt-grow" }),
     p === "mac" ? h("span", { class: "wt-sb-hint" }, T("Keys go to the terminal; Studio's hold ⌘", "按鍵直接給終端機；Studio 的快捷鍵都帶 ⌘")) : null,
     h("button", { type: "button", class: "wt-sb-keys", "data-sb-keys": "1", onclick: () => run("help") }, icon("keyboard", "ic sm"), h("span", {}, T("Keys", "快捷鍵")), h("kbd", {}, K.useNow("help", p, inTab()))));
@@ -752,7 +750,8 @@ function patchChrome(tab, ft) {
     old.replaceWith(nw); nw.scrollTop = top; if (had >= 0) nw.querySelectorAll("a, button")[had]?.focus({ preventScroll: true }); };
   swap(document.querySelector(".wt-sl-body"), h("div", { class: "wt-sl-body" }, sessionBody(ft)));
   const foot = document.querySelector(".wt-sl-foot"), nf = sessionList(ft).querySelector(".wt-sl-foot"); swap(foot, nf);
-  swap(document.querySelector(".wt-sbar"), statusBar());
+  const counts = document.querySelector(".wt-sb-counts"), nc = statusBar().querySelector(".wt-sb-counts");
+  if (counts && counts.dataset.termCounts !== nc.dataset.termCounts) { counts.dataset.termCounts = nc.dataset.termCounts; counts.replaceChildren(...nc.childNodes); }
   for (const el of document.querySelectorAll(".wt-stage .wt-pane[data-pane]")) { const pn = panesOf(tab.root).find((x) => x.id === el.dataset.pane), tt = termOf(pn); if (!tt) continue;
     swap(el.querySelector(":scope > .wt-ph"), paneHead(tt, pn, tab)); }
 }

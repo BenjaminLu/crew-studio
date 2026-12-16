@@ -94,12 +94,26 @@ try {
     bars: document.querySelectorAll(".wt-pbar, .wt-dhead, .wt-status, .wt-appwin, .wt-tools, [data-term-status], [data-term-appwin]").length,
     stripButtons: [...document.querySelectorAll(".wt-bar > button, .wt-bar > .wt-more > button")].map((b) => b.dataset.termList ? "list" : b.dataset.termNewtab ? "newTab" : b.dataset.termMenu ? "menu" : b.textContent.trim()),
     tab: [...document.querySelectorAll(".wt-tabs [data-term-tab]")].map((e) => [...e.children].map((c) => c.className)),
-    listed: [...document.querySelectorAll(".wt-sl [data-sl-row]")].map((e) => e.dataset.slRow), counts: document.querySelector(".wt-sbar")?.dataset.termCounts }));
+    listed: [...document.querySelectorAll(".wt-sl [data-sl-row]")].map((e) => e.dataset.slRow), counts: document.querySelector(".wt-sbar [data-term-counts][aria-live]")?.dataset.termCounts,
+    live: document.querySelectorAll(".wt-sbar[role=status], .wt-sbar[aria-live]").length, checkouts: document.querySelectorAll("[data-sl-checkout], .wt-wh").length,
+    branch: document.querySelector(".wt-sl [data-sl-row] [data-sl-branch]")?.dataset.slBranch, project: document.querySelector(".wt-sl [data-sl-project]")?.dataset.slProject }));
   ok(chrome.heads.length === 1 && chrome.heads.every(Boolean) && /Shell/.test(chrome.headText) && /orbit-app/.test(chrome.headText) && /main/.test(chrome.headText), "the pane has a slim header: its agent, name, project, branch and state", JSON.stringify(chrome));
   ok(JSON.stringify(chrome.headActs) === JSON.stringify(["splitRight", "splitDown", "menu", "closePane"]) && chrome.paneOther === 0 && chrome.bars === 0, "its buttons are split right, split down, ⋯ and close pane: no Stop, no Remove, nothing else over the terminal", JSON.stringify(chrome));
   ok(JSON.stringify(chrome.stripButtons) === JSON.stringify(["list", "newTab", "menu"]), "the strip's buttons: the session list, a new tab, ⋯", JSON.stringify(chrome.stripButtons));
   ok(JSON.stringify(chrome.tab) === JSON.stringify([["wt-dot working", "wt-tname"]]), "a tab is a state dot and a title", JSON.stringify(chrome.tab));
   ok(JSON.stringify(chrome.listed) === JSON.stringify([t1]) && /^\d+ \d+ \d+ \d+$/.test(chrome.counts || ""), "the session list lists it; the status bar counts the states", JSON.stringify(chrome));
+  ok(chrome.project === "orbit" && chrome.checkouts === 0 && chrome.branch === "main", "the list groups by project only (no worktree level), the branch as the row's own metadata", JSON.stringify(chrome));
+  ok(chrome.live === 0, "only the counts are a live region, not the whole bar", JSON.stringify(chrome));
+
+  // what the eye sees: a text colour over the first opaque background under it, through every ancestor's opacity
+  const seenContrast = (p, sel) => p.evaluate((sel) => {
+    const el = document.querySelector(sel); if (!el) return null;
+    const rgba = (c) => { const m = c.match(/[\d.]+/g).map(Number); return { rgb: m.slice(0, 3), a: m[3] ?? 1 }; };
+    let bg = null, op = 1; for (let e = el; e; e = e.parentElement) { const cs = getComputedStyle(e); op *= +cs.opacity; if (!bg) { const b = rgba(cs.backgroundColor); if (b.a > 0.99) bg = b.rgb; } }
+    bg ??= [255, 255, 255]; const c = rgba(getComputedStyle(el).color), a = c.a * op, seen = c.rgb.map((v, i) => v * a + bg[i] * (1 - a));
+    const hex = (x) => "#" + x.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+    return { ratio: +window.crewTermTheme.contrast(hex(seen), hex(bg)).toFixed(2), opacity: +op.toFixed(2), color: hex(seen), bg: hex(bg) };
+  }, sel);
   const area = await p.evaluate(() => { const x = document.querySelector(".wt-xterm").getBoundingClientRect(), side = document.querySelector(".side").getBoundingClientRect(), sl = document.querySelector(".wt-sl").getBoundingClientRect();
     return { h: x.height, w: x.width, vh: innerHeight, beside: innerWidth - side.width - sl.width }; });
   ok(area.h >= area.vh - 104, `the terminal is the window's height less at most 104 px: the strip, its header, the status bar (${Math.round(area.h)} of ${area.vh})`, JSON.stringify(area));
@@ -109,6 +123,30 @@ try {
   ok(await until(async () => (await p.locator(".wt-sl").isHidden()) && await p.evaluate(() => document.querySelector(".wt-xterm").getBoundingClientRect().width > innerWidth - document.querySelector(".side").getBoundingClientRect().width - 30)), "the strip's list button folds the session list away; the terminal takes the width");
   await p.locator("[data-term-list]").click();
   ok(await until(async () => p.locator(".wt-sl").isVisible()), "and brings it back");
+  // the pane header's buttons, the session list's rows, the new-tab button and the status bar's Keys, by a click each
+  await p.locator(`.wt-pane[data-term-pane="${t1}"] .wt-ph [data-pane-act="splitRight"]`).click();
+  ok(await until(async () => (await panes(p)).length === 2 && (await focused(p)).term !== t1), "the header's split right splits, the new pane focused");
+  const t2 = (await focused(p)).term; await settle(p, t2);
+  await p.locator(`.wt-pane[data-term-pane="${t1}"] .wt-xterm`).click(); await p.keyboard.type("echo CONTRAST-ONE"); await p.keyboard.press("Enter");
+  await until(async () => /CONTRAST-ONE/.test(await rows(p, t1)));
+  await p.locator(`.wt-pane[data-term-pane="${t2}"] .wt-xterm`).click(); await p.waitForTimeout(150);
+  const dim = await seenContrast(p, `.wt-pane:not(.focus)[data-term-pane="${t1}"] .xterm-rows span`), lit = await seenContrast(p, `.wt-pane.focus[data-term-pane="${t2}"] .xterm-rows span`);
+  ok(dim && lit && dim.opacity === 1 && dim.ratio >= 4.5 && lit.ratio >= 4.5, `text in an unfocused pane keeps 4.5:1, as in the focused one (${dim?.ratio}:1, ${lit?.ratio}:1); only the header dims`, JSON.stringify({ dim, lit }));
+  await p.locator(`.wt-sl [data-sl-row="${t1}"]`).click();
+  ok(await until(async () => (await focused(p))?.term === t1 && await p.evaluate(() => !!document.activeElement?.closest(".wt-pane.focus .wt-xterm"))), "a session row focuses its pane and gives it the keys");
+  await p.locator(`.wt-pane[data-term-pane="${t2}"] .wt-ph [data-pane-act="menu"]`).click();
+  ok(await seen(p.locator("[data-term-menu-pop]"), 3000) && (await focused(p)).term === t2, "the header's ⋯ focuses its pane and opens the menu for it");
+  await p.keyboard.press("Escape");
+  await p.locator(`.wt-pane[data-term-pane="${t2}"] .wt-ph [data-pane-act="closePane"]`).click();
+  ok(await until(async () => (await panes(p)).length === 1 && (await list(p)).some((t) => t.id === t2 && t.running)), "the header's × closes the pane; its terminal keeps running");
+  const nt0 = (await tabs(p)).length;
+  await p.locator("[data-term-newtab]").click();
+  ok(await until(async () => (await tabs(p)).length === nt0 + 1 && (await tabs(p)).at(-1).sel), "the strip's + opens a new tab");
+  await p.waitForTimeout(400); await p.keyboard.press("Alt+Shift+Meta+KeyW");
+  ok(await until(async () => (await tabs(p)).length === nt0 && (await focused(p))?.term === t1), "and closing it comes back to the first");
+  await p.locator("[data-sb-keys]").click();
+  ok(await seen(p.locator("[data-term-help]"), 3000), "the status bar's Keys opens the key table");
+  await p.keyboard.press("Escape"); await until(async () => !(await p.locator("[data-term-help]").count()));
   await shot(p, "chrome-1440.png");
 
   // plain keys and Ctrl chords are the shell's
@@ -208,6 +246,8 @@ try {
   await p.locator("#termCmd").press("Enter");
   ok(await until(async () => { lid = urlId(p); return lid && (await list(p)).some((t) => t.id === lid && !t.running && t.git?.end?.commits === 1); }, 15000), "a command run from the launcher commits on a branch and ends");
   ok(await until(async () => (await tabs(p)).find((x) => x.sel)?.state === "done"), "its tab's dot says done");
+  const ended = await until(async () => { const c = await seenContrast(p, `.wt-sl [data-sl-row="${lid}"].ended .wt-st`); return c; });
+  ok(ended && ended.ratio >= 4.5 && ended.opacity === 1, `an ended terminal's row in the list reads at 4.5:1 or more (${ended?.ratio}:1)`, JSON.stringify(ended));
   const dot = await p.evaluate(() => { const d = document.querySelector('.wt-tabs [aria-selected="true"] .wt-dot'); return { label: d.getAttribute("aria-label"), check: getComputedStyle(d, "::before").content }; });
   ok(/Done/.test(dot.label) && /✓/.test(dot.check), "done is a check mark with its word as the label, not a colour alone", JSON.stringify(dot));
   ok(await until(async () => (await p.locator('[data-term-menu-ready="review"]').count()) === 1), "Send for review is ready: a dot on ⋯ says so");
