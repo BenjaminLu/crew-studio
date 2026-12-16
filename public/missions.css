@@ -356,3 +356,5 @@ button.ms-meta-lead:focus-visible{outline:2px solid var(--brand);outline-offset:
 .ms-chain-c.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 35%,var(--border))}
 .ms-chain-c.bad{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 35%,var(--border))}
 .ms-chain-c.run{color:var(--text);font-weight:600;border-color:var(--run)}
+/* a plan row's name keeps room: its actions wrap under it before the name is cut short */
+.ms-plan .ms-pr > .ms-row-main{flex:1 1 160px;min-width:140px}

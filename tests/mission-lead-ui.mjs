@@ -105,6 +105,7 @@ try {
   const plan = await p.locator("[data-plan-pr]").evaluateAll((es) => es.map((e) => ({ id: e.dataset.planPr, k: e.querySelector(".ms-prk")?.textContent, hand: !!e.querySelector("[data-pr-hand]"), who: e.querySelector("[data-pr-who]")?.textContent || "" })));
   ok(plan.length === 2 && plan[0].k === "PR-1" && plan[1].k === "PR-2" && plan.every((x) => x.hand), "the PR plan numbers each PR and offers 交給 workflow on each", JSON.stringify(plan));
   ok(/workflow R-7/.test(plan[1].who), "a PR handed to a workflow Task says so (workflow R-7)", JSON.stringify(plan[1]));
+  ok(await p.locator("[data-plan-pr] .ms-row-main").evaluateAll((es) => es.every((e) => e.getBoundingClientRect().width >= 140)), "each plan row's name keeps its room (its actions wrap first)");
   const chain = await p.locator('[data-pr-chain="R-7"] .ms-chain-c').allInnerTexts();
   ok(chain.join(" → ") === "Spec ✓ → Build ✓ → Review ✗ → Build 2", "and shows its Task's rounds so far as a chain", JSON.stringify(chain));
   ok(await p.locator('[data-dock-pane="S-R-7"]').count() === 1 && await p.locator("[data-mission-start-lead]").count() >= 1, "before 開工 the dock shows the workflow Task's pane, and 開工 is offered");
