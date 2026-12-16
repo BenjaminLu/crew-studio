@@ -11,7 +11,7 @@ One file per Mission: `data/missions/<id>.json` (ids `M-01`, `M-02`, ...). It st
 - `title` (120 chars), `goal` (400), `status` (`active`, `paused`, `done`), `emoji`.
 - `done`: the "Done when" items, each `{id, text, checked, evidence}`; evidence is `null`, `{kind:"link", url}` or `{kind:"pr-live", pr}`.
 - `tasks`: Task ids. `prs`: `owner/repo#N`. Both are strings of at most 200 characters, matched case-insensitively everywhere (link, page, waiting count, Unfiled).
-- `materials`: `{id, kind (link|pr|file|artifact|room), title, ref, source, addedAt}`.
+- `materials`: `{id, kind (link|pr|file|folder|artifact|room), title, ref, source, addedAt}`.
 - `asks`: `{id, who, what, status (open|asked|answered|confirmed), answer, at}`.
 - `prLive`: linked PR → when it was first seen live (PR watch's live time). Kept only for a linked PR; unlinking drops it.
 
@@ -32,7 +32,8 @@ Auth: a desktop read needs Studio's session, otherwise 401 `session`. Every writ
 | `POST /api/missions/<id>` | edit `title`, `goal`, `emoji`, `status`. Setting `done` always goes through; the answer adds `notLive`, the PRs not in production yet (`{id, title, stage}`) | the Mission |
 | `POST /api/missions/<id>/done` | `{add}`, `{set, checked}`, `{remove}` or `{evidence:{id, pr}}`. A tick is set, never flipped, so two stale tabs sending the same click agree; `{toggle}` is refused (400) | the Mission |
 | `POST /api/missions/<id>/link` | `{kind: "task"\|"pr", ref, on: true\|false}`; references match case-insensitively and are never duplicated | the Mission |
-| `POST /api/missions/<id>/materials` | `{add:{kind, ref, title?}}` or `{remove}`; `link` must be http(s), `file` an absolute path or `~/`, `pr` is `owner/repo#N` | the Mission |
+| `POST /api/missions/<id>/materials` | `{add:{kind, ref, title?}}`, `{addMany:[{kind, ref, title?}]}` (1 to 100; every one is checked before any is added, a `kind`+`ref` already listed is skipped) or `{remove}`; `link` must be http(s), `file` and `folder` an absolute path or `~/`, `pr` is `owner/repo#N` | the Mission |
+| `POST /api/missions/pick-paths` | desktop with Studio's session only; macOS's open panel for files and folders, several at once (`src/folder-picker.ts` `pickMany`, AppKit through `osascript -l JavaScript`, the prompt an argument after `--`) | `{paths:[{path, folder}]}` or `{cancelled:true}`; adds nothing. 501 `unsupported` off macOS, 409 `busy` while any Finder dialog (this one or Add local project's) is open, 504 after five minutes |
 | `POST /api/missions/<id>/asks` | `{add:{who, what}}`, `{remove}` or `{id, status?, answer?}` | the Mission |
 | `POST /api/missions/<id>/delete` | remove the file | `{ok:true}` |
 
@@ -91,6 +92,7 @@ A Task, PR or open card is Unfiled when no active or paused Mission references i
 
 - Overview (`#/missions`, the home): one line for what no Mission follows (PRs not live yet, Tasks, cards), then one row per Mission with done count, its PR line, waiting count and running count; done Missions folded; the new-Mission form.
 - Mission page (`#/mission/<id>`): title, status and the "Done when" chips (each with a × that removes it); then Waiting on you (open cards of the Mission's Tasks and answered asks) first; Running (Tasks, and PRs with their stage, what they wait on, environments and missed services, and a link to Unfiled); Materials; Asks (each with a × that removes it).
+- Materials: paste a link, a path (one ending in `/` is a folder), a PR or an id; or, on the Mac, **Choose in Finder…** (從 Finder 選…) picks files and folders, several at once. Each comes in titled by its name with its path beside it (a folder with the folder icon); a path already listed is skipped and the toast says how many; Cancel changes nothing. The button shows only when the Mission's read carries `pathPicker: true` (macOS, desktop).
 - A PR row and a PR material link to `#/prs?pr=<id>`: the Pull requests page opens the tab that holds it (open, Merged, Live), marks the row, scrolls it into view and focuses it. The tab is chosen again when the page's fresh read has the row on another tab (marked or undone from a Mission page meanwhile).
 - On a paired phone the pages read only: no new-Mission form, no add, remove, link or picker, and the chips, status and fields are locked, with a note to make changes on the Mac.
 - Motion: the current PR stage and a running Task's dot pulse three times, then rest; none with reduced motion.

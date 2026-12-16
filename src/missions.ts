@@ -7,7 +7,7 @@ import { asksCaptain } from "./pr-watch-missed";
 
 export type MissionStatus = "active" | "paused" | "done";
 export type DoneItem = { id: string; text: string; checked: boolean; evidence: { kind: "pr-live"; pr: string } | { kind: "link"; url: string } | null };
-export type MaterialKind = "link" | "pr" | "file" | "artifact" | "room";
+export type MaterialKind = "link" | "pr" | "file" | "folder" | "artifact" | "room";
 export type Material = { id: string; kind: MaterialKind; title: string; ref: string; source: "manual" | "here" | "task" | "suggested"; addedAt: string };
 export type AskStatus = "open" | "asked" | "answered" | "confirmed";
 export type Ask = { id: string; who: string; what: string; status: AskStatus; answer: string | null; at: string };

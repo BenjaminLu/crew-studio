@@ -76,6 +76,7 @@ import { Workflows } from "./workflows";
 import { createImprove } from "./improve";
 import { createChanges } from "./changes";
 import { createMissionRoutes } from "./mission-routes";
+import { createFolderPicker } from "./folder-picker";
 import { createProjectOverview } from "./project-overview";
 import { createPrWatch, FOLLOW_WORKFLOW } from "./pr-watch";
 import { modelJudge } from "./pr-watch-missed";
@@ -663,9 +664,11 @@ const serveStatic = (path: string) => {
 
 const SESSION = sessionToken(DATA);
 // the project rows of Settings' Projects entry and the projects index, and each project's page: read only (src/project-overview.ts)
-const projectOverview = createProjectOverview({ dataDir: DATA, projects: new Projects(DATA), engine: runtime.engine, session: SESSION, worktrees, artifacts: m3.store, protectedRoots: PROTECTED, prepareLocalProject: runtime.prepareLocalProject });
+// one Finder dialog at a time, whether it was opened by Add local project or by a Mission's materials
+const folderPicker = createFolderPicker();
+const projectOverview = createProjectOverview({ dataDir: DATA, projects: new Projects(DATA), engine: runtime.engine, session: SESSION, worktrees, artifacts: m3.store, protectedRoots: PROTECTED, prepareLocalProject: runtime.prepareLocalProject, folderPicker });
 // Missions: a goal the captain drives and the Tasks and PRs that serve it (src/mission-routes.ts)
-const missionRoutes = createMissionRoutes({ dataDir: DATA, session: SESSION,
+const missionRoutes = createMissionRoutes({ dataDir: DATA, session: SESSION, picker: folderPicker,
   runs: () => runtime.engine.list().map((r) => ({ id: r.id, title: r.title, status: r.status, workflow: r.workflow })),
   openCards: () => runtime.engine.cards.list({ open: true }).map((c) => ({ id: c.id, run: c.run, kind: c.kind, title: c.title })),
   prRows: () => { try { const v: any = prWatch.view(); if (v.enabled === false) return null;
