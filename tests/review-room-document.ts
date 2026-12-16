@@ -240,6 +240,25 @@ try {
     ok(sh.data.doc?.type === "pdf" && sh.data.doc.version === 3 && sh.data.doc.versions === 3 && /^[0-9a-f]{64}$/.test(sh.data.doc.sha256) && sh.untrusted.includes("doc.name") && JSON.stringify(sh.data.doc.name).includes("Reading list.pdf") && !JSON.stringify(sh.data).includes("Shared reading list service"),
       "studio_get room:DOC-… gives the document's type, version and sha256, its name marked untrusted, never the title its author wrote", JSON.stringify({ doc: sh.data.doc, u: sh.untrusted })); }
   ok(room.taskEntry(hosts[0])?.href === `#/room/${id}` && room.taskEntry(hosts[0])?.host === true, "the host Task's page links back to the document's room");
+  // ---------- facts that grew old, no tutor picked: Automatic offers this machine's default; when Studio's verification of it
+  // does not pass, that run is refused with the reason and the model goes into its backoff, which is kept per provider, model
+  // and effort (src/runtime/index.ts verifyKey), so the next offer moves on to another model ----------
+  { const real = (E.deps as any).usableModels, fresh = new Set<string>(), failed = new Set<string>(), tried: string[] = [];
+    const key = (p: any) => `${p.provider}/${p.model}/${p.effort ?? ""}`;
+    (E.deps as any).usableModels = () => real().map((u: any) => fresh.has(u.provider) ? u : { ...u, runnable: false, held: `${u.provider}'s facts expired`, stale: true });
+    (E.deps as any).verifyBackoff = (p: any) => failed.has(key(p));
+    (E.deps as any).ensurePick = async (p: any) => { tried.push(key(p)); if (p.provider === "codex") { failed.add(key(p)); throw new Error("Studio verified the tutor role's codex c-1 (medium) with one bounded request and it did not pass."); }
+      fresh.add(p.provider); return { state: "ready", verified: [`tutor: ${p.provider} ${p.model}`] }; };
+    const st: any = await room.openDoc({ name: "stale-facts.md", base64: b64("# Stale facts\n\nA plan read while every model's facts had expired.\n") }, "captain"), o1: any = X.offer(st.id, "studio-baton", "generate");
+    ok(!o1.error && o1.provider === "codex" && o1.model === "c-1" && o1.effort === "medium", "facts that grew old: Automatic offers this machine's default", JSON.stringify(o1));
+    const runs0 = X.view(st.id).runs.length, f: any = await refused(() => X.generate(st.id, { skill: "studio-baton", confirm: o1.hash }, "captain"));
+    ok(f?.code === "no_tutor" && /did not pass/.test(f.message) && X.view(st.id).runs.length === runs0 && JSON.stringify(tried) === '["codex/c-1/medium"]', "its verification does not pass: the run is refused with the reason, nothing is paid", JSON.stringify([f?.code, f?.message, tried]));
+    const o2: any = X.offer(st.id, "studio-baton", "generate"), listed: any = room.view(st.id).tutors.find((u: any) => u.provider === "codex");
+    ok(!o2.error && o2.provider === "claude" && o2.model === "x-1" && listed?.runnable === false && /verification is being retried/.test(listed?.held ?? ""),
+      "the next offer moves on to another model: the failed one is in its backoff (asked with the effort it was verified at), and the list says so", JSON.stringify({ o2, listed }));
+    script.push(baton("Stale facts")); const rs = await pageIn(st.id);
+    ok(rs?.status === "done" && rs.provider === "claude" && selects.at(-1)?.pick.provider === "claude" && JSON.stringify(tried) === '["codex/c-1/medium","claude/x-1/"]', "the page runs on that model once Studio has verified it", JSON.stringify({ r: rs && [rs.status, rs.error], tried }));
+    (E.deps as any).usableModels = real; delete (E.deps as any).ensurePick; delete (E.deps as any).verifyBackoff; }
   ok(fetched.every((x) => x.startsWith(H.toolUrl)), "no request left Studio: a document is never fetched, only read", JSON.stringify(fetched.filter((x) => !x.startsWith(H.toolUrl))));
 } finally { globalThis.fetch = realFetch; for (const r of E.list()) if (!["succeeded", "failed", "cancelled"].includes(r.status)) await E.cancel(r.id, "cleanup"); H.stop(); }
 end();

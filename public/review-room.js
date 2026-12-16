@@ -40,62 +40,181 @@ window.liveListen?.("review-room", (e) => { let d = {}; try { d = JSON.parse(e.d
 
 // ---------- the tutor: the captain picks it (this room's, else Studio's default, else Automatic); independence is information ----------
 const LEVEL = { vendor: ["another vendor than the author", "和作者不同供應商"], model: ["same vendor as the author", "和作者同一個供應商"], same: ["the author's own model", "和作者同一個模型"] };
-const levelPill = (m) => h("span", { class: `rr-pill${m.level === "vendor" ? "" : " warn"}`, "data-tutor-level": m.level || "unknown" }, m.level ? T(...LEVEL[m.level]) : T("independence from the author unknown", "和作者的獨立程度未知"));
-/** the header's tutor: who it is and how independent from the author (said, not enforced); a click opens the picker */
-function tutorButton(r) {
-  const id = r.card.id, o = r.offer, src = r.tutorChoice?.source || "auto", pick = r.tutorChoice?.room || (src === "studio" ? r.tutorChoice?.studio : null);
-  const text = o?.error ? T(`Tutor: ${pick ? `${pick.provider} · ${pick.model}` : "none"} — cannot run now`, `導師：${pick ? `${pick.provider} · ${pick.model}` : "無"}：現在不能用`)
-    : T(`Tutor: ${o?.provider} · ${o?.model ?? "default model"} — ${o?.independence?.en ?? ""}`, `導師：${o?.provider} · ${o?.model ?? "預設模型"}：${o?.independence?.zh ?? ""}`);
-  return h("button", { type: "button", class: `rr-pill rr-tutor${o?.error ? " bad" : o?.independence?.level === "same" || o?.warning ? " warn" : ""}`, "data-tutor-open": id, "data-tutor-warning": o?.warning ? "" : null, "data-independence": o?.independence?.level ?? null, "data-tutor-source": src, "aria-expanded": String(RR.tutorMenu === id), "aria-haspopup": "dialog", title: o?.error || text,
-    onclick: () => { const open = RR.tutorMenu !== id; RR.tutorMenu = open ? id : null; rerender();
-      // the keyboard follows: into the picker when it opens, back to the tutor's button when it closes
-      requestAnimationFrame(() => document.querySelector(open ? "[data-tutor-menu] [data-tutor-pick]:not([disabled])" : "[data-tutor-open]")?.focus({ preventScroll: true })); } }, text);
+const HEAD_LEVEL = { vendor: ["Different vendor from the author", "和作者不同供應商"], model: ["Same vendor as the author, different model", "和作者同供應商、不同模型"], same: ["Same model as the author", "和作者同一個模型"] };
+/** a model's independence from the author, as a dropdown row's muted suffix */
+const SHORT_LEVEL = { vendor: ["other vendor", "另一家"], model: ["same vendor", "同一家"], same: ["author's own", "同作者"] };
+/** the picker's own state, per place (a room's id, or "default" for Studio's): open (Studio's default), "Other model…" open, its search */
+const PK = { open: new Set(), more: new Set(), q: new Map(), ta: { s: "", t: 0 } };
+/** a re-render (the room read again, the explainer's state arriving) replaces the picker's elements: the keyboard's place in it
+ *  is kept by what it was on (or, while the picker opens, where it is going), and given back when the focus fell to the page */
+const PKF = { key: null };
+addEventListener("focusin", (e) => { const t = e.target, box = t instanceof Element ? t.closest("[data-tutor-menu], [data-tutor-picker]") : null; if (!box) { PKF.key = null; return; }
+  const a = ["data-tutor-pick", "data-tutor-search", "data-tutor-more", "data-tutor-back", "data-tutor-other-provider", "data-tutor-other-model", "data-tutor-other-use"].find((n) => t.hasAttribute(n));
+  PKF.key = a ? `${box.hasAttribute("data-tutor-menu") ? "[data-tutor-menu]" : "[data-tutor-picker]"} ${t.closest("[data-tutor-all]") ? "[data-tutor-all] " : ""}[${a}="${CSS.escape(t.getAttribute(a))}"]` : null; });
+/** the dropdown floats under its button (fixed: the page under it never moves), kept on the screen */
+function placeDropdowns() {
+  for (const m of document.querySelectorAll(".rr-dd")) { const a = document.querySelector(m.dataset.ddAnchor); if (!a) continue;
+    const r = a.getBoundingClientRect(), w = Math.min(m.offsetWidth || 380, innerWidth - 16), left = Math.max(8, Math.min(r.left, innerWidth - w - 8));
+    // below the button, or above it when it sits low (the chat's Ask) and there is more room there
+    m.style.maxHeight = ""; const need = m.scrollHeight, below = innerHeight - r.bottom - 12, above = r.top - 12, up = need > below && above > below;
+    const room = Math.max(160, up ? above : below);
+    // above: held by its bottom edge, so it sits on the button whatever its height
+    m.style.left = `${Math.round(left)}px`; m.style.top = up ? "auto" : `${Math.round(r.bottom + 4)}px`; m.style.bottom = up ? `${Math.round(innerHeight - r.top + 4)}px` : "auto";
+    m.style.maxHeight = `${room}px`; m.dataset.ddSide = up ? "above" : "below"; m.style.visibility = ""; } }
+addEventListener("resize", placeDropdowns); addEventListener("scroll", placeDropdowns, true);
+// a microtask: it runs as soon as the redraw that called it has put the dropdown in the page, before anything else can run (a
+// later task, a frame), so the focus is never left on the page between a redraw and its return
+const keepFocus = () => { queueMicrotask(() => { placeDropdowns(); const a = document.activeElement; if (PKF.key && (!a || a === document.body)) document.querySelector(PKF.key)?.focus({ preventScroll: true }); });
+  // and placed again once the page has its final layout (a redraw can fold or unfold the sidebar around it for an instant)
+  requestAnimationFrame(placeDropdowns); setTimeout(placeDropdowns, 120); };
+/** a click outside the dropdown and its button closes it */
+addEventListener("pointerdown", (e) => { const t = e.target instanceof Element ? e.target : null; if (!t || t.closest(".rr-dd, [data-tutor-open], [data-tutor-default-open], [data-tutor-model]")) return;
+  if (RR.tutorMenu) { RR.tutorMenu = null; RR.tutorAt = null; PK.more.clear(); rerender(); } if (PK.open.has("default")) { PK.open.delete("default"); PK.more.delete("default"); rerenderAny(); } });
+const sameModel = (a, b) => !!a && !!b && a.provider === b.provider && a.model === b.model;
+/** the tutor a room's next run is admitted with, as its buttons say it: the offer's provider · model (or, when it cannot run,
+ *  the pick, else Automatic) */
+const tutorWho = (r) => { const o = r.offer, src = r.tutorChoice?.source || "auto", pick = r.tutorChoice?.room || (src === "studio" ? r.tutorChoice?.studio : null);
+  return o?.error ? (pick ? `${pick.provider} · ${pick.model}` : T("Automatic", "自動")) : `${o?.provider} · ${o?.model ?? T("default model", "預設模型")}`; };
+/** which of a room's buttons the open dropdown hangs from: the header's tutor, or the model button beside Generate, Generate
+ *  again or Ask (one dropdown, one pick: the room's tutor) */
+const ANCHOR = (at) => !at || at === "head" ? "[data-tutor-open]" : `[data-tutor-model="${at}"]`;
+const openTutor = (id, at) => { const open = !(RR.tutorMenu === id && RR.tutorAt === at); RR.tutorMenu = open ? id : null; RR.tutorAt = open ? at : null; PK.more.delete(id);
+  PKF.key = open ? CUR_ROW("[data-tutor-menu]") : null; rerender(); if (!open) requestAnimationFrame(() => document.querySelector(ANCHOR(at))?.focus({ preventScroll: true })); };
+/** the model a run will use, as a small button beside the action that starts it (Generate, Generate again, Ask), as open-slide
+ *  and Specfit put theirs beside send: it opens the room's tutor dropdown; picking there sets the room's tutor and starts nothing */
+function modelButton(r, at) {
+  if (!r?.open || r.snapshot || readOnly()) return null; const id = r.card.id, who = tutorWho(r);
+  return h("button", { type: "button", class: `rr-modelbtn${r.offer?.error ? " bad" : ""}`, "data-tutor-model": at, "aria-haspopup": "dialog", "aria-expanded": String(RR.tutorMenu === id && RR.tutorAt === at),
+    title: T(`The model this run uses: ${who}. Change it (no run starts)`, `這次執行用的模型：${who}。點一下換模型（不會開始執行）`), onclick: () => openTutor(id, at) },
+    h("span", { class: "rr-tutorwho" }, who), h("span", { class: "rr-tutorcaret", "aria-hidden": "true" }, "▾"));
 }
+window.crewTutorModel = modelButton;
+/** the header's tutor: a button that says who it is and opens the dropdown (「導師：claude · claude-opus-5-5 ▾」), then how independent
+ *  it is from the change's author (said, never enforced) */
+function tutorButton(r) {
+  const id = r.card.id, o = r.offer, src = r.tutorChoice?.source || "auto", who = tutorWho(r);
+  const full = o?.error ? T(`Tutor: ${who} — cannot run now: ${o.error}`, `導師：${who}：現在不能用：${o.error}`) : T(`Tutor: ${who} — ${o?.independence?.en ?? ""}`, `導師：${who}：${o?.independence?.zh ?? ""}`);
+  const level = o?.error ? null : o?.independence?.level;
+  return [h("button", { type: "button", class: `rr-pill rr-tutor${o?.error ? " bad" : level === "same" || o?.warning ? " warn" : ""}`, "data-tutor-open": id, "data-tutor-warning": o?.warning ? "" : null, "data-independence": level ?? null, "data-tutor-source": src, "aria-expanded": String(RR.tutorMenu === id && (RR.tutorAt ?? "head") === "head"), "aria-haspopup": "dialog", title: `${full} ${T("Click to change the model.", "點一下換模型。")}`,
+    // the keyboard follows: onto the current pick when it opens, back to the tutor's button when it closes
+    onclick: () => openTutor(id, "head") },
+    h("span", { class: "rr-tutorwho" }, T(`Tutor: ${who}`, `導師：${who}`)), h("span", { class: "rr-tutorcaret", "aria-hidden": "true" }, "▾")),
+    level ? h("span", { class: `rr-pill${level === "vendor" ? "" : " warn"}`, "data-tutor-independence": level, title: full }, T(...HEAD_LEVEL[level])) : null];
+}
+/** where the keyboard lands when a dropdown opens: the current pick */
+const CUR_ROW = (box) => `${box} [data-tutor-pick][aria-pressed="true"]`;
 async function pickTutor(id, pick) {
   RR.posting.add(`${id}/tutor`); RR.err.delete(id); rerender();
-  try { RR.rooms.set(id, await postJ(`/api/review-room/${enc(id)}/tutor`, { pick })); RR.tutorMenu = null; RR.other.delete(id); dropPasteOffers(); } catch (e) { RR.err.set(id, e.message); }
-  finally { RR.posting.delete(`${id}/tutor`); redraw(id); if (!RR.tutorMenu) requestAnimationFrame(() => document.querySelector("[data-tutor-open]")?.focus({ preventScroll: true })); }
+  const back = ANCHOR(RR.tutorAt);
+  try { RR.rooms.set(id, await postJ(`/api/review-room/${enc(id)}/tutor`, { pick })); RR.tutorMenu = null; RR.tutorAt = null; RR.other.delete(id); PK.more.delete(id); PK.q.delete(id); dropPasteOffers(); } catch (e) { RR.err.set(id, e.message); }
+  finally { RR.posting.delete(`${id}/tutor`); redraw(id); if (!RR.tutorMenu) requestAnimationFrame(() => document.querySelector(back)?.focus({ preventScroll: true })); }
 }
-/** a model that may not run as it stands (held, not verified, not on this machine's list): its reason, a warning, never a lock */
-const heldPill = (m, attr) => m.held ? h("span", { class: "rr-pill warn", [attr]: "" }, m.listed === false ? T(`not reported by ${m.provider} on this machine; the vendor decides`, `${m.provider} 在這台機器上沒有回報；由供應商決定`) : /not verified/.test(m.held) ? T("not verified on this machine yet", "這台機器還沒驗證") : T(`may not run: ${m.held}`, `可能跑不了：${m.held}`)) : null;
+/** a model that may not run as it stands (held: out of quota, quota unreadable, its verification in its backoff; or not on this
+ *  machine's list): its reason, a warning, never a lock. Stale facts and "not verified yet" are no hold (Studio verifies before the
+ *  run): they are said once, quietly, at the foot of the dropdown (factsLine) */
+const heldNote = (m) => !m.held || m.held === "not verified on this machine yet" ? null : h("span", { class: "rr-dd-hold", "data-tutor-held": "", title: m.held }, m.listed === false ? T("entered by hand", "手動輸入") : T(`may not run: ${m.held}`, `可能跑不了：${m.held}`));
+/** one quiet line for the whole list: whose verification expired, whose models are not verified yet (Studio verifies before the run) */
+function factsLine(tutors) {
+  const stale = [...new Set(tutors.filter((m) => m.stale).map((m) => m.provider))];
+  const unv = [...new Set(tutors.filter((m) => m.listed !== false && m.held === "not verified on this machine yet").map((m) => m.provider))].filter((p) => !stale.includes(p));
+  if (!stale.length && !unv.length) return null;
+  return h("p", { class: "rr-dd-foot", "data-tutor-facts": "" },
+    stale.length ? h("span", { "data-tutor-stale": stale.join(" ") }, T(`Last verification expired (${stale.join(", ")}): Studio verifies the model again before it runs.`, `上次驗證已過期（${stale.join("、")}）：執行前 Studio 會再驗證一次。`)) : null,
+    stale.length && unv.length ? " " : null,
+    unv.length ? h("span", { "data-tutor-unverified": unv.join(" ") }, T(`Not verified on this machine yet (${unv.join(", ")}): Studio verifies a model before its first run.`, `這台機器還沒驗證過（${unv.join("、")}）：第一次執行前 Studio 會先驗證。`)) : null);
+}
+/** one row: a check mark on the current pick (aria-pressed), the model id (with its provider in the full list), its independence
+ *  as a muted suffix when the author is known, a real hold */
+const tutorRow = (m, c, full) => h("button", { type: "button", class: "rr-dd-row", "data-tutor-row": "", "data-tutor-pick": `${m.provider}|${m.model}`, "data-tutor-hay": `${m.provider} ${m.model}`.toLowerCase(), "data-tutor-label": m.model.toLowerCase(), "aria-pressed": String(sameModel(m, c.cur)), disabled: c.busy,
+  onclick: () => c.onPick({ provider: m.provider, model: m.model }) },
+  h("span", { class: "rr-dd-check", "aria-hidden": "true" }, sameModel(m, c.cur) ? "✓" : ""), h("span", { class: "rr-dd-name" }, full ? `${m.provider} · ${m.model}` : m.model),
+  heldNote(m), m.level ? h("span", { class: "rr-dd-sub", "data-tutor-level": m.level, title: T(...LEVEL[m.level]) }, T(...SHORT_LEVEL[m.level])) : null);
+const hayHit = (hay, q) => String(q || "").toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+/** "Other model…": every model id this machine lists, searchable, then any model entered by hand */
+function allModels(where, tutors, c) {
+  const q = PK.q.get(where) || "", total = tutors.length;
+  const list = h("div", { class: "rr-tutorall", role: "group", "aria-label": T("Every model on this machine", "這台機器上的所有模型"), "data-tutor-all": where }, tutors.map((m) => tutorRow(m, c, true)));
+  const count = h("span", { class: "rr-dd-foot", "data-tutor-count": where, "aria-live": "polite" });
+  const filter = (v) => { let n = 0; for (const b of list.children) { const hit = hayHit(b.dataset.tutorHay, v); b.hidden = !hit; if (hit) n++; } count.textContent = v.trim() ? T(`${n} of ${total} models`, `${total} 個模型中有 ${n} 個符合`) : T(`${total} models`, `${total} 個模型`); };
+  filter(q);
+  return h("div", { class: "rr-tutorsearch", "data-tutor-other-list": where },
+    h("input", { class: "input", type: "search", "data-tutor-row": "", "data-tutor-search": where, value: q, autocomplete: "off", spellcheck: "false", placeholder: T("Search every model id (e.g. opus, gpt-6)", "搜尋所有模型代號（例如 opus、gpt-6）"), "aria-label": T("Search every model id", "搜尋所有模型代號"),
+      oninput: (e) => { PK.q.set(where, e.target.value); filter(e.target.value); } }),
+    count, list);
+}
 /** "Other model…": any model of a provider Studio runs, entered by hand (where: the room's id, or "default" for Studio's) */
 function otherModel(where, providers, busy, use) {
   const d = { provider: providers[0] || "", model: "", ...RR.other.get(where) }, now = () => ({ ...d, ...RR.other.get(where) }), model = d.model.trim();
   return h("form", { class: "rr-othermodel", "data-tutor-other": where, onsubmit: (e) => { e.preventDefault(); const c = now(), m = c.model.trim(); if (m && c.provider && !busy) use({ provider: c.provider, model: m }); } },
-    h("span", {}, T("Other model…", "其他模型…")),
+    h("span", {}, T("Not listed? Enter it:", "清單裡沒有？自己輸入：")),
     h("select", { class: "input", "data-tutor-other-provider": where, disabled: busy, "aria-label": T("Provider", "供應商"), onchange: (e) => RR.other.set(where, { ...now(), provider: e.target.value }) },
       providers.map((p) => h("option", { value: p, selected: p === d.provider }, p))),
     h("input", { class: "input", "data-tutor-other-model": where, disabled: busy, maxlength: 120, placeholder: T("model id", "模型代號"), value: d.model, "aria-label": T("Model id", "模型代號"),
       oninput: (e) => { RR.other.set(where, { ...now(), model: e.target.value }); const b = e.target.form?.querySelector("[data-tutor-other-use]"); if (b) b.disabled = busy || !e.target.value.trim(); } }),
-    h("button", { type: "submit", class: "btn", "data-tutor-other-use": where, disabled: busy || !model || !d.provider }, T("Use it", "用這個")),
+    h("button", { type: "submit", class: "btn sm", "data-tutor-other-use": where, disabled: busy || !model || !d.provider }, T("Use it", "用這個")),
     h("p", { class: "faint" }, T("Studio passes the id to the vendor as given and does not check it first: the vendor decides, and if it rejects the id or is not signed in, the turn fails with its error.", "Studio 把代號原樣交給供應商，不會先檢查：由供應商決定；不接受這個代號或沒登入時，這一回合會失敗並顯示它的錯誤。")));
 }
-/** the picker: Studio's default (or Automatic), then every model this machine has, then any model entered by hand; one that
- *  is held or not verified can be picked, its reason said (never swapped for another by itself); each says how independent
- *  it is from the change's author */
-function tutorMenu(r) {
-  const id = r.card.id, c = r.tutorChoice || {}, busy = RR.posting.has(`${id}/tutor`), cur = c.room;
-  const dflt = c.studio ? T(`Studio's default: ${c.studio.provider} · ${c.studio.model}`, `Studio 預設：${c.studio.provider} · ${c.studio.model}`) : T("Automatic: Studio picks the most independent model it can run", "自動：Studio 挑它能跑、最獨立的模型");
-  return h("div", { class: "rr-regenlist rr-tutormenu", role: "dialog", "aria-label": T("The tutor for this room", "這間審查室的導師"), "data-tutor-menu": id },
-    h("b", {}, T("The tutor for this room", "這間審查室的導師")),
-    h("p", { class: "faint" }, T("This room's pages and the answers to its questions run on it. Any model can be picked: how independent it is from the author and whether it may not run are shown, not enforced; one that cannot run fails with its vendor's error and is never swapped for another.", "這間房間的頁面和問題的回答都用它。任何模型都能選：和作者的獨立程度、可能跑不了的原因只是資訊，不會強制；跑不了時會顯示供應商的錯誤，不會被偷偷換掉。")),
-    h("button", { type: "button", class: "rr-regenopt", "data-tutor-pick": "default", "aria-pressed": String(!cur), disabled: busy, onclick: () => pickTutor(id, null) }, h("b", {}, dflt), !cur ? h("span", { class: "rr-pill ok" }, T("current", "目前")) : null),
-    (r.tutors || []).map((m) => h("button", { type: "button", class: "rr-regenopt", "data-tutor-pick": `${m.provider}|${m.model}`, "aria-pressed": String(!!cur && cur.provider === m.provider && cur.model === m.model), disabled: busy, title: m.held || "", onclick: () => pickTutor(id, { provider: m.provider, model: m.model }) },
-      h("b", {}, `${m.provider} · ${m.model}`), cur && cur.provider === m.provider && cur.model === m.model ? h("span", { class: "rr-pill ok" }, T("this room", "這間房間")) : null, levelPill(m),
-      heldPill(m, "data-tutor-held"))),
-    (r.tutors || []).length ? null : h("p", { class: "faint", "data-tutor-none": "" }, T("Studio has no facts about this machine's models yet: the room uses its own pick.", "Studio 還沒有這台機器模型的資料：房間用自己的選擇。")),
-    (r.tutorProviders || []).length ? otherModel(id, r.tutorProviders, busy, (p) => pickTutor(id, p)) : null);
+/** ↑/↓ move between the rows (the search field is one), Home/End to the ends; letters typed on a row jump to a model whose id
+ *  starts with them (else holds them); Enter is the row's own click; Escape closes (the window's handler, below) */
+function ddKeys(e) {
+  const box = e.currentTarget, a = document.activeElement, rows = [...box.querySelectorAll("[data-tutor-row]")].filter((b) => !b.hidden && !b.disabled && b.getClientRects().length);
+  const i = rows.indexOf(a), field = a?.matches?.("input, select, textarea"), search = a?.matches?.("[data-tutor-search]");
+  const go = (n) => { const b = rows[Math.max(0, Math.min(rows.length - 1, n))]; if (b) { b.focus({ preventScroll: true }); b.scrollIntoView({ block: "nearest" }); } };
+  if ((e.key === "ArrowDown" || e.key === "ArrowUp") && (!field || search)) { e.preventDefault(); go(i < 0 ? 0 : i + (e.key === "ArrowDown" ? 1 : -1)); return; }
+  if ((e.key === "Home" || e.key === "End") && !field) { e.preventDefault(); go(e.key === "Home" ? 0 : rows.length - 1); return; }
+  if (!field && e.key.length === 1 && /\S/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault(); const now = Date.now(); PK.ta.s = (now - PK.ta.t < 800 ? PK.ta.s : "") + e.key.toLowerCase(); PK.ta.t = now;
+    const named = rows.filter((b) => b.dataset.tutorLabel), from = Math.max(0, named.indexOf(a)), ring = [...named.slice(from + (PK.ta.s.length === 1 ? 1 : 0)), ...named.slice(0, from + (PK.ta.s.length === 1 ? 1 : 0))];
+    const hit = ring.find((b) => b.dataset.tutorLabel.startsWith(PK.ta.s)) ?? ring.find((b) => b.dataset.tutorLabel.includes(PK.ta.s)); if (hit) go(rows.indexOf(hit)); }
 }
+/** the dropdown, the same in a room and for Studio's default: the top row (Automatic, or Studio's default in a room), then per
+ *  provider only its main models (src/domain/model-shortlist.ts; the current pick always among them), "Other model…" last, and
+ *  one quiet line on stale facts at its foot. "Other model…" turns it into a search over every model id and the hand-entry form. */
+function dropdown(where, attrs, { anchor, tutors, providers, cur, top, busy, onPick, redrawIt, note }) {
+  const c = { cur, busy, onPick }, more = PK.more.has(where), shown = tutors.filter((m) => m.main || sameModel(m, cur));
+  // hidden at the top left, within the screen, until placed under (or over) its button the moment it is in the page
+  // (placeDropdowns): a menu first drawn past the bottom would make the page scrollable for an instant, and it would move
+  const style = "visibility:hidden;left:0;top:0;max-height:50vh";
+  const toggle = () => { if (more) PK.more.delete(where); else PK.more.add(where); PKF.key = more ? `[data-tutor-more="${where}"]` : `[data-tutor-search="${where}"]`; redrawIt(); };
+  const body = more ? [
+    h("button", { type: "button", class: "rr-dd-row rr-dd-back", "data-tutor-row": "", "data-tutor-back": where, onclick: toggle }, h("span", { class: "rr-dd-check", "aria-hidden": "true" }, "‹"), h("span", { class: "rr-dd-name" }, T("Back to the short list", "回到常用模型"))),
+    tutors.length ? allModels(where, tutors, c) : null,
+    providers.length ? otherModel(where, providers, busy, onPick) : null]
+  : [note,
+    h("button", { type: "button", class: "rr-dd-row", "data-tutor-row": "", "data-tutor-pick": top.key, "aria-pressed": String(!cur), disabled: busy, onclick: () => onPick(null) },
+      h("span", { class: "rr-dd-check", "aria-hidden": "true" }, !cur ? "✓" : ""), h("span", { class: "rr-dd-name" }, top.label), h("span", { class: "rr-dd-sub" }, top.sub)),
+    ...[...new Set(shown.map((m) => m.provider))].flatMap((p) => [h("div", { class: "rr-dd-group", "data-tutor-provider": p, role: "presentation" }, p), ...shown.filter((m) => m.provider === p).map((m) => tutorRow(m, c, false))]),
+    tutors.length ? null : h("p", { class: "rr-dd-foot", "data-tutor-none": "" }, T("Studio has no facts about this machine's models yet: the room uses its own pick.", "Studio 還沒有這台機器模型的資料：房間用自己的選擇。")),
+    h("div", { class: "rr-dd-sep", role: "presentation" }),
+    h("button", { type: "button", class: "rr-dd-row", "data-tutor-row": "", "data-tutor-more": where, "aria-expanded": "false", onclick: toggle },
+      h("span", { class: "rr-dd-check", "aria-hidden": "true" }), h("span", { class: "rr-dd-name" }, T("Other model…", "其他模型…")), h("span", { class: "rr-dd-sub" }, T(`all ${tutors.length}, or by hand`, `全部 ${tutors.length} 個，或自己輸入`))),
+    factsLine(tutors)];
+  keepFocus();
+  return h("div", { ...attrs, class: "rr-dd", role: "dialog", "data-dd-anchor": anchor, style, onkeydown: ddKeys }, ...body);
+}
+/** the room's dropdown: Studio's default (or Automatic), then the short list and "Other model…"; any model can be picked, one
+ *  that is held says why (never swapped for another by itself); each says how independent it is from the change's author */
+function tutorMenu(r) {
+  const id = r.card.id, c = r.tutorChoice || {}, o = r.offer;
+  return dropdown(id, { "aria-label": T("The tutor for this room", "這間審查室的導師"), "data-tutor-menu": id, "data-tutor-at": RR.tutorAt || "head" }, { anchor: ANCHOR(RR.tutorAt), tutors: r.tutors || [], providers: r.tutorProviders || [], cur: c.room || null, busy: RR.posting.has(`${id}/tutor`), onPick: (p) => pickTutor(id, p), redrawIt: rerender,
+    top: c.studio ? { key: "default", label: T(`Studio's default: ${c.studio.provider} · ${c.studio.model}`, `Studio 預設：${c.studio.provider} · ${c.studio.model}`), sub: "" } : { key: "default", label: T("Automatic", "自動"), sub: T("the most independent it can run", "挑能跑、最獨立的") },
+    note: o?.error ? h("p", { class: "rr-dd-note rr-err", "data-tutor-now": "" }, T(`Cannot run now: ${o.error}`, `現在不能用：${o.error}`)) : null });
+}
+/** Studio's default for every room: a button that says it and opens the same dropdown under it */
 function tutorDefault() {
-  const list = RR.list?.tutors || [], cur = RR.list?.settings?.tutor || null, val = cur ? `${cur.provider}|${cur.model}` : "auto", busy = RR.posting.has("default/tutor");
-  const set = async (tutor) => { RR.posting.add("default/tutor"); try { const st = await postJ("/api/review-room/settings", { tutor }); if (RR.list) { RR.list.settings = st; readList(); } RR.other.delete("default"); dropPasteOffers(); PR.err.delete("home");
+  const list = RR.list?.tutors || [], cur = RR.list?.settings?.tutor || null, busy = RR.posting.has("default/tutor"), open = PK.open.has("default");
+  const set = async (tutor) => { RR.posting.add("default/tutor"); rerenderAny(); try { const st = await postJ("/api/review-room/settings", { tutor }); if (RR.list) { RR.list.settings = st; readList(); } RR.other.delete("default"); PK.open.delete("default"); PK.more.delete("default"); PK.q.delete("default"); dropPasteOffers(); PR.err.delete("home");
       // every room kept on this page offered the old default: each is read again when it is next opened
-      for (const [rid, rr] of [...RR.rooms]) if (!rr?.snapshot && rr?.running == null) RR.rooms.delete(rid); } catch (er) { PR.err.set("home", er.message); } finally { RR.posting.delete("default/tutor"); } rerenderAny(); };
-  return h("div", { class: "rr-tutordefaults" }, h("label", { class: "rr-imgopt rr-tutordefault" }, h("span", {}, T("Studio's default tutor for every room (a room can pick its own):", "每間審查室的預設導師（房間可以自己選）：")),
-    h("select", { class: "input", "data-tutor-default": "", disabled: busy, onchange: (e) => { const v = e.target.value; set(v === "auto" ? null : { provider: v.split("|")[0], model: v.split("|").slice(1).join("|") }); } },
-      h("option", { value: "auto", selected: val === "auto" }, T("Automatic: the most independent model Studio can run", "自動：Studio 能跑、最獨立的模型")),
-      list.map((m) => h("option", { value: `${m.provider}|${m.model}`, selected: val === `${m.provider}|${m.model}`, "data-tutor-option-held": m.held ? "" : null }, `${m.provider} · ${m.model}${m.held ? m.listed === false ? T(` (entered by hand: not reported by ${m.provider} on this machine; the vendor decides)`, `（手動輸入：${m.provider} 在這台機器上沒有回報；由供應商決定）`) : T(` (warning: ${m.held})`, `（注意：${m.held}）`) : ""}`)))),
-    (RR.list?.providers || []).length ? otherModel("default", RR.list.providers, busy, set) : null);
+      for (const [rid, rr] of [...RR.rooms]) if (!rr?.snapshot && rr?.running == null) RR.rooms.delete(rid); } catch (er) { PR.err.set("home", er.message); } finally { RR.posting.delete("default/tutor"); } rerenderAny();
+    requestAnimationFrame(() => document.querySelector("[data-tutor-default-open]")?.focus({ preventScroll: true })); };
+  const who = cur ? `${cur.provider} · ${cur.model}` : T("Automatic", "自動");
+  return h("div", { class: "rr-tutordefaults", "data-tutor-default": cur ? `${cur.provider}|${cur.model}` : "auto" },
+    h("div", { class: "rr-tutordefault" }, h("span", {}, T("Studio's default tutor for every room (a room can pick its own):", "每間審查室的預設導師（房間可以自己選）：")),
+      h("button", { type: "button", class: "rr-pill rr-tutor", "data-tutor-default-open": "", "aria-expanded": String(open), "aria-haspopup": "dialog", disabled: busy, onclick: () => { if (open) PK.open.delete("default"); else PK.open.add("default"); PK.more.delete("default"); PKF.key = open ? null : CUR_ROW('[data-tutor-picker="default"]'); rerenderAny();
+        if (open) requestAnimationFrame(() => document.querySelector("[data-tutor-default-open]")?.focus({ preventScroll: true })); } },
+        h("span", { class: "rr-tutorwho" }, who), h("span", { class: "rr-tutorcaret", "aria-hidden": "true" }, "▾"))),
+    open ? dropdown("default", { "aria-label": T("Studio's default tutor", "Studio 的預設導師"), "data-tutor-picker": "default" }, { anchor: "[data-tutor-default-open]", tutors: list, providers: RR.list?.providers || [], cur, busy, onPick: set, redrawIt: rerenderAny,
+      top: { key: "auto", label: T("Automatic", "自動"), sub: T("the most independent it can run", "挑能跑、最獨立的") }, note: null }) : null);
 }
 // ---------- a pull request by its URL: Studio reads it on GitHub (GET only) for a project connected to GitHub ----------
 const PR = { url: new Map(), busy: new Set(), err: new Map(), checking: new Set(), offer: new Map(), shown: new Map() };
@@ -350,9 +469,12 @@ routes.room = (arg) => {
 };
 routes.room.focus = (arg) => (arg && RR.rooms.has(arg) && !RR.rooms.get(arg).error ? "room" : null);
 window.crewReviewRoomData = (id) => RR.rooms.get(id) || null;
-// the header's tutor picker closes on Escape, its button taking the focus back
-addEventListener("keydown", (e) => { if (e.key !== "Escape" || S.route?.name !== "room" || !S.route.arg || RR.tutorMenu !== S.route.arg) return;
-  RR.tutorMenu = null; e.preventDefault(); rerender(); requestAnimationFrame(() => document.querySelector("[data-tutor-open]")?.focus({ preventScroll: true })); });
+// the header's tutor picker closes on Escape, its button taking the focus back (Studio's default's too)
+addEventListener("keydown", (e) => { if (e.key !== "Escape" || S.route?.name !== "room") return;
+  // Studio's default, on the room list: its picker closes the same way
+  if (!S.route.arg && PK.open.has("default")) { PK.open.delete("default"); PK.more.delete("default"); e.preventDefault(); rerenderAny(); requestAnimationFrame(() => document.querySelector("[data-tutor-default-open]")?.focus({ preventScroll: true })); return; }
+  if (!S.route.arg || RR.tutorMenu !== S.route.arg) return;
+  const back = ANCHOR(RR.tutorAt); RR.tutorMenu = null; RR.tutorAt = null; PK.more.clear(); e.preventDefault(); rerender(); requestAnimationFrame(() => document.querySelector(back)?.focus({ preventScroll: true })); });
 // back in any live room (the room list, a link): read it again as an arrival (?open=1), so a head that moved since is seen
 addEventListener("hashchange", () => { if (RR.list && !(S.route?.name === "room" && !S.route.arg)) RR.list.fresh = false;
   const id = S.route?.name === "room" ? S.route.arg : null, r = id && RR.rooms.get(id); if (r && !r.snapshot && !r.error) load(id, r.running == null); });
