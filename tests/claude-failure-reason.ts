@@ -68,6 +68,24 @@ const CUT = { type: "result", subtype: "success", is_error: true, api_error_stat
   ok(seen.length === 0, "outputLimit never invalidates readiness", JSON.stringify(seen));
   ok(/exceeded the 300-token output limit/.test(e?.message ?? "") && /300 token 的輸出上限/.test(e.message), "its message names the cap, in both languages", e?.message);
   ok(p.exit!(1, "") === null && seen.length === 0, "the CLI's non-zero exit after it adds no refusal", JSON.stringify(seen)); }
+// a misspelt Studio tool (mcp__studio__mc_progress for explain_progress, 13 minutes into a paid page) is the model's slip: the CLI
+// answers it "No such tool available" and runs nothing, so the round goes on and readiness stays; only a run of them stops it
+{ const { p, seen } = fresh();
+  const call = (n: number, name = "mcp__studio__mc_progress") => p.line({ type: "assistant", message: { model: MODEL, content: [{ type: "tool_use", id: `g${n}`, name, input: {} }] } });
+  const answer = (n: number) => p.line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: `g${n}`, is_error: true, content: "<tool_use_error>Error: No such tool available: mcp__studio__mc_progress</tool_use_error>" }] } });
+  const ended = (es: any[]) => es.find((e) => e.type === "turnEnd") as any;
+  const first = call(1), back = answer(1);
+  ok(!ended(first) && first.some((e) => e.type === "toolStart") && seen.length === 0, "a call to a Studio tool the round was not given does not end the round or invalidate readiness", JSON.stringify({ first, seen }));
+  ok(back.some((e: any) => e.type === "toolEnd" && /No such tool available/.test(e.error ?? "")), "the CLI's refusal of it is kept as that call's error", JSON.stringify(back));
+  for (let n = 2; n <= 5; n++) { const es = call(n); ok(!ended(es), `unknown tool call ${n} of 5 still goes on`, JSON.stringify(es)); answer(n); }
+  const e = ended(call(6));
+  ok(e?.code === "unknownTool" && /mc_progress/.test(e.message) && seen.length === 0, "the sixth in a row stops the round, naming the tool; readiness stays", JSON.stringify({ e, seen })); }
+{ const { p, seen } = fresh(); let n = 0, ends = 0;
+  const call = (name: string) => { ends += p.line({ type: "assistant", message: { model: MODEL, content: [{ type: "tool_use", id: `s${++n}`, name, input: {} }] } }).filter((e) => e.type === "turnEnd").length; };
+  for (let k = 0; k < 4; k++) { for (let i = 0; i < 3; i++) call("mcp__studio__mc_progress"); call("mcp__studio__read"); }
+  ok(ends === 0 && seen.length === 0, "slips spread over a long round, each corrected, never stop it", JSON.stringify({ ends, seen })); }
+{ const { p, seen } = fresh(); const e = p.line({ type: "assistant", message: { model: MODEL, content: [{ type: "tool_use", id: "b", name: "Bash", input: {} }] } }).find((x) => x.type === "turnEnd") as any;
+  ok(e?.code === "toolsNotLocked" && seen.join() === "toolsNotLocked", "a tool that is not Studio's still stops the round at its first call", JSON.stringify({ e, seen })); }
 { const saved = nativeClaude.invalidate; const calls: string[] = []; (nativeClaude as any).invalidate = (c: string) => { calls.push(c); };
   try { nativeClaude.observe(CUT); nativeClaude.observe({ type: "result", subtype: "error_during_execution", is_error: true, result: "boom" }); } finally { (nativeClaude as any).invalidate = saved; }
   ok(calls.join() === "cliError", "a host event at the output cap is observed without invalidating; a real CLI error still invalidates", JSON.stringify(calls)); }
