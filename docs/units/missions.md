@@ -243,14 +243,15 @@ A Task, PR or open card is Unfiled when no active or paused Mission references i
   then the goal's first line and 「完成條件 0/2 · 2 個 repo ▾」, which unfolds the whole goal (editable), the Done when chips
   (each with ×, and + 完成條件) and the repositories (its PRs' and its checkouts'; one with no checkout here dashed; "+
   folder" adds one from Finder as a material). A folder material that is a git checkout of a GitHub repository is that
-  repository (`src/terminal-missions.ts` reads its origin as it reads a project's), so it counts and shows as a repo; a
-  plain folder counts and shows as a folder (「1 個 repo · 1 個資料夾」). The fold is open before 開工 (no lead has run on the Mission) and closed
+  repository (`src/terminal-missions.ts` reads its origin as it reads a project's, each git given 2 s), so it counts and
+  shows as a repo; a folder inside a checkout, and a plain folder, count and show as folders (「1 個 repo · 1 個資料夾」). The fold is open before 開工 (no lead has run on the Mission) and closed
   after; a paused or done Mission says so before the count (已暫停 ·, 已完成 ·). ⋯ (Studio's menu: arrows, Esc back to ⋯)
   holds pause or resume (reopen when done), Mark done, 開工 while the dock has no live lead but shows other panes or an ended
   one, open a terminal, the dock's layout (Single or Grid), the lead on the Terminals page, 開 workflow 任務…, link a Task or
   PR by hand…, add from Unfiled, materials and asks, and delete.
   - **One line when something waits** on the captain, amber, with one action named after it: the lead asking (its ask),
-    a card (處理), a PR waiting on the captain (「#21 可合併：<title>」 with 合併 #21, which opens it on the Pull requests
+    a card (處理), a PR waiting on the captain (「#21 已 review、CI 綠，等你 merge」 from PR watch's approvals and CI (`ci` on its open row), else
+    「#21 可合併：<title>」, with 合併 #21, which opens it on the Pull requests
     page; 看 #N for a fix or a missed service), an answered ask (確認), and the lead quiet at its prompt (terminal state
     `waiting`: 「主 agent 在等你回覆它的計畫」, or 「…在等你回覆」 once it has PRs, with 回覆, which gives its terminal the keys)
     when nothing else waits, since it most likely waits on that. More than one: the first, and 「還有 n 件」 unfolds the rest.
@@ -262,12 +263,13 @@ A Task, PR or open card is Unfiled when no active or paused Mission references i
     round runs, that Task and its step (「#22 R-14 build」); the ones waiting on the captain first and ringed amber; each
     with an aria-label that says it (「#21 可合併，等你 merge」). Chips that do not fit beside the tabs fold into one,
     「PR 4 · 1 等你」: the tabs keep their width. A chip opens the **PR popover** over the terminal (a dialog: Enter opens it
-    on its first control, arrows move, Esc or a click elsewhere closes it and the focus goes back to the chip): per PR its
+    on its first control, arrows move, Esc or a click elsewhere closes it and the focus goes back to the chip; Tab out of it
+    closes it, and Esc in a terminal is always the terminal's): per PR its
     number and title (to the Pull requests page), 開 PR (GitHub), its repository and branch, a labelled track (review ·
     fix · merge · 部署 · 上線), its stage word and what it waits on (PR watch's words), its environments, hand mark (Undo)
     and missed services, its workflow Task's rounds with 看沙盒窗格 and 交給 workflow, × (off this Mission), and how Studio
     picked it up, from its `source` (`lead-hook`: 「主 agent 執行 gh pr create 時自動加入 · 12:06」; `branch`: 「在分支 <b> 上
-    找到」; `run`: a workflow Task of the Mission opened it; `manual`, or none: 「手動加入」, with its time only when `at` is
+    找到」, 「在 workflow R-14 的分支 <b> 上找到」 for a PR handed to a workflow; `run`: a workflow Task of the Mission opened it; `manual`, or none: 「手動加入」, with its time only when `at` is
     known). A `mission-pr-linked` event on the page's stream (`{mission, pr, source}`) refetches; on that Mission's page it
     says so in Studio's raised toast (`.toast.x-toast`, above the terminal's input line: 「#21 已加入追蹤（主 agent 剛開的
     PR）」, 「…（在分支 <b> 上找到）」) and the new chip pulses twice; the keys stay where they were.

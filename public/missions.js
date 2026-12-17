@@ -449,10 +449,13 @@ function waitItems(d, id) {
     act: () => h("button", { type: "button", class: "btn sm primary", "data-lead-reply": lw.lead.id, onclick: (e) => { e.stopPropagation(); TM?.dockFocus?.(lw.lead.id, true); } }, T("Reply", "回覆")) };
   if (leadItem && lw.asks) out.push(leadItem);
   for (const c of d.pending.cards) out.push({ attrs: { "data-pending-card": c.id }, text: [h("span", { class: "kind k-card" }, T("Card", "卡片")), " ", LX(c.title) || c.id],
-    act: () => h("a", { class: "btn sm primary", href: `#/run/${enc(c.run)}?card=${enc(c.id)}` }, T("Answer", "處理")) });
+    act: () => h("a", { class: "btn sm primary", href: `#/run/${enc(c.run)}?card=${enc(c.id)}`, "data-pending-card-go": c.id }, T("Answer", "處理")) });
   for (const p of byYou(d.prs).filter((x) => x.you)) {
-    const n = prNum(p), missed = p.missed?.length ? p.missed : null;
+    const n = prNum(p), missed = p.missed?.length ? p.missed : null, w = p.watch;
+    // ready to merge: what PR watch knows of it (its approvals all in, its CI green), else its title
+    const why = p.stage === "merge" && w?.kind === "open" ? [w.approvals?.readable && !(w.approvals.missing || []).length ? T("reviewed", "已 review") : null, w.ci === "SUCCESS" ? T("CI green", "CI 綠") : null].filter(Boolean) : [];
     out.push({ attrs: { "data-pending-pr": p.id }, text: missed ? [h("b", {}, n), T(" a release may have missed ", " 的 release 可能漏掉 "), missed.join(", ")]
+      : why.length ? [h("b", {}, n), " ", T(`${why.join(", ")}: waits on you to merge`, `${why.join("、")}，等你 merge`)]
       : [h("b", {}, n), " ", W(STAGE_WORD[p.stage]), p.title && p.title !== p.id ? [T(": ", "："), h("span", { class: "rm-wait-u" }, p.title)] : null],
       act: () => h("a", { class: "btn sm primary", href: `#/prs?pr=${enc(p.id)}`, "data-pending-pr-go": p.id }, p.stage === "merge" && !missed ? T(`Merge ${n}`, `合併 ${n}`) : T(`Open ${n}`, `看 ${n}`)) });
   }
@@ -518,7 +521,7 @@ const labelledTrack = (p) => { const at = STAGES.indexOf(p.stage), words = STAGE
 function provOf(d, p) {
   const s = p.source && typeof p.source === "object" ? p.source : { via: "manual", at: null }, at = s.at ? hm(s.at) : "", run = handedTo(d, p), code = (x) => h("code", {}, x);
   const how = s.via === "lead-hook" ? [T("Picked up when the lead agent ran ", "主 agent 執行 "), code("gh pr create"), T("", " 時自動加入")]
-    : s.via === "branch" ? (s.branch ? [T("Found on branch ", "在分支 "), code(s.branch), T("", " 上找到")] : [T("Found on a branch of the Mission's folders", "在任務目標資料夾的分支上找到")])
+    : s.via === "branch" ? (s.branch ? (run ? [T(`Found on workflow ${run}'s branch `, `在 workflow ${run} 的分支 `), code(s.branch), T("", " 上找到")] : [T("Found on branch ", "在分支 "), code(s.branch), T("", " 上找到")]) : [T("Found on a branch of the Mission's folders", "在任務目標資料夾的分支上找到")])
     : s.via === "run" ? [T("Opened by a workflow Task of this Mission", "這個任務目標的 workflow 任務開的 PR")] : [T("Added by hand", "手動加入")];
   return h("div", { class: "rm-prov", "data-pr-source": ["lead-hook", "branch", "run"].includes(s.via) ? s.via : "manual" }, icon("eye", "ic"),
     h("span", {}, ...how, at ? ` · ${at}` : "", run ? [h("br"), T(`Handed to workflow ${run}`, `交給 workflow ${run}`)] : null));
@@ -559,6 +562,8 @@ function popRow(d, id, p, k) {
 }
 function popover(d, id) {
   const u = uiOf(id), list = byYou(d.prs); if (!u.pop || !list.length) return null; const k = { i: 0 };
+  // a PR whose branch Studio was not told: the Pull requests page's own list has it (read once, then on its own events)
+  if (list.some((p) => !p.source?.branch) && window.crewTerminals?.prs === null) window.crewTerminals.loadPrs?.();
   const el = h("div", { class: "rm-pop", role: "dialog", "aria-label": T("This Mission's PRs", "這個任務目標的 PR"), "data-pr-pop": "1", onclick: (e) => e.stopPropagation() },
     h("div", { class: "rm-pop-h" }, h("b", {}, `PR · ${list.length}`), h("span", { class: "faint" }, T("Followed by itself: PRs the lead agent opens, PRs on the branches of the Mission's folders", "自動追蹤：主 agent 開的 PR、任務資料夾分支上的 PR")),
       h("button", { type: "button", class: "btn ghost icon", "data-pop-x": "1", "aria-label": T("Close", "關閉"), onclick: () => { u.pop = false; own(); focusNow(u.ret); } }, icon("x", "ic sm"))),
@@ -568,8 +573,18 @@ function popover(d, id) {
 }
 // the menu and the popover close on Esc (the focus back on what opened them) and on a click elsewhere; arrows move in them
 addEventListener("click", (e) => { const u = curId() && MS.ui.get(curId()); if (!u || !(u.menu || u.pop) || e.target.closest?.(".rm-menu, .rm-pop, .rm-prs")) return; u.menu = false; u.pop = false; own(); });
+// Tab out of the menu or the popover closes it at once, the focus going where it went: they are taken off the page in place
+// (no redraw while the focus moves)
+document.addEventListener("focusout", (e) => {
+  const u = curId() && MS.ui.get(curId()), to = e.relatedTarget; if (!u || !(u.menu || u.pop) || !to || to.closest?.(".rm-menu, .rm-pop, .rm-prs")) return;
+  u.menu = false; u.pop = false;
+  for (const m of document.querySelectorAll(".rm-menu.open")) { m.classList.remove("open"); m.querySelector(':scope > [role="menu"]')?.remove(); m.querySelector("[data-mission-menu]")?.setAttribute("aria-expanded", "false"); }
+  document.querySelectorAll(".rm-pop").forEach((x) => x.remove());
+  document.querySelectorAll('[data-pr-chip][aria-expanded="true"], [data-pr-sum][aria-expanded="true"]').forEach((x) => x.setAttribute("aria-expanded", "false"));
+}, true);
 addEventListener("keydown", (e) => {
   const u = curId() && MS.ui.get(curId()); if (!u || !(u.menu || u.pop)) return;
+  if (document.activeElement?.closest?.(".xterm")) return; // a terminal's Esc is its program's (it interrupts Claude Code)
   if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); u.menu = false; u.pop = false; own(); focusNow(u.ret); return; }
   const box = document.activeElement?.closest?.('.rm-menu [role="menu"], .rm-pop');
   if (!box || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
@@ -963,7 +978,7 @@ function terminalsSec(d, id) {
   const TM = window.crewTerminals; if (!TM?.dockEl) return null;
   TM.dockRedraw = () => { if (curId() === id) own(); };
   TM.dockSoft = () => { if (curId() === id) redraw(); }; // the list read again behind the page (a Task moved on): no focus is taken
-  if (TM.prs === null) TM.loadPrs?.(); // the popover's branches: the Pull requests page's own list
+  TM.needPrs = () => { const u = MS.ui.get(id); return curId() === id && !!u?.pop && (MS.pages.get(id)?.data?.prs || []).some((p) => !p.source?.branch); };
   return TM.dockEl(id, dockOpts(d, id));
 }
 function materialsSec(d, id) {
@@ -1027,7 +1042,7 @@ function viewMission(id) {
 function paint(live) {
   const id = curId(), d = id && MS.pages.get(id)?.data, page = d && document.querySelector(`#view > [data-mission-page="${CSS.escape(id)}"].rm-page:not([data-loading])`);
   if (!page) return false;
-  const TM = window.crewTerminals, swap = TM?.swap || ((a, b) => a.replaceWith(b));
+  const TM = window.crewTerminals, swap = TM?.swap || ((a, b) => a.replaceWith(b)), was = focusKey();
   const parts = { head: () => rmHead(d, id), notes: () => rmNotes(d, id), line: () => rmLine(d, id), more: () => rmMore(d, id) };
   for (const [k, make] of Object.entries(parts)) {
     const old = page.querySelector(`[data-rm="${k}"]`); if (!old) return false;
@@ -1037,9 +1052,21 @@ function paint(live) {
     swap(old, make());
   }
   const dock = page.querySelector("[data-mission-dock]");
-  if (dock && TM?.dockEl && !TM.dockPatch(dock, id, dockOpts(d, id))) swap(dock, terminalsSec(d, id));
-  fitChips(); placeSheet(); return true;
+  if (dock && TM?.dockEl && !TM.dockPatch(dock, id, dockOpts(d, id))) {
+    // the dock changes kind (Single, Grid, empty): drawn anew, but a live update waits while one of its terminals has the keys
+    const typing = document.activeElement?.closest?.(".xterm") && dock.contains(document.activeElement);
+    if (live && typing) { if (!dock.dataset.held) { dock.dataset.held = "1"; dock.addEventListener("focusout", () => setTimeout(() => { if (curId() === id) redraw(); }, 0), { once: true }); } }
+    else swap(dock, terminalsSec(d, id));
+  }
+  fitChips(); placeSheet();
+  // a control that lost the focus to the redraw gets it back; the PR chips folded or unfolded meanwhile: the other form of them
+  const a = document.activeElement;
+  if (was && (!a || a === document.body || !a.isConnected)) (document.querySelector(was) || (/data-pr-(sum|chip)/.test(was) ? document.querySelector("[data-pr-sum], [data-pr-chip]") : null))?.focus({ preventScroll: true });
+  return true;
 }
+/** the focused control's key (its first data- attribute), outside a terminal */
+function focusKey() { const a = document.activeElement; if (!a || a === document.body || a.closest?.(".xterm")) return null; const at = [...a.attributes].find((x) => x.name.startsWith("data-"));
+  return at ? `${a.tagName.toLowerCase()}[${at.name}="${CSS.escape(at.value)}"]` : null; }
 // a press in progress: a redraw now would replace the pressed button before its click, so a live one waits for its end
 let pressing = false;
 addEventListener("pointerdown", () => { pressing = true; }, true);

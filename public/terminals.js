@@ -646,7 +646,8 @@ async function loadPrs(force = false) {
   if (!force && Date.now() - TM.prsAt < 60000) return; TM.prsAt = Date.now();
   try { const r = await fetch("/api/prs"); if (!r.ok) return; const j = await r.json(); TM.prs = [...(j.rows || []), ...(j.merged || [])]; if (onPage()) redraw(); else if (/^#\/mission\//.test(location.hash)) TM.dockSoft?.(); } catch {}
 }
-window.liveListen?.("prs", () => { if (onPage() || /^#\/mission\//.test(location.hash)) loadPrs(true); });
+// on a Mission page only while its PR popover is open and a PR there has no branch of its own (TM.needPrs)
+window.liveListen?.("prs", () => { if (onPage() || (/^#\/mission\//.test(location.hash) && TM.needPrs?.())) loadPrs(true); });
 // the Mission page reads the same: a terminal's mark and words, and the pull request list (its PR popover's branches)
 TM.markEl = markEl; TM.stateText = stateText; TM.asking = asking; TM.loadPrs = loadPrs;
 const prOf = (t, branch) => (!branch || !TM.prs ? null : TM.prs.find((r) => !!t.project?.id && r.project?.id === t.project.id && r.headRef === branch) || null);
@@ -1196,9 +1197,11 @@ function dockHead(t, grid) {
 /** what the dock holds and how: the same key, and a redraw only changes its headers, never a pane's terminal. A lead the
  *  page says waits on the captain (o.leadWaits: quiet at its prompt, the page's waiting line names it) is marked asking. */
 function dockNow(mid, o = {}) {
-  const ts = dockTerms(mid).map((t) => o.leadWaits && t.role === "lead" && t.running && t.state === "waiting" && !asking(t) ? { ...t, reason: "question" } : t), focus = ts.some((t) => t.id === TM.dockSt.focus) ? TM.dockSt.focus : ts[0]?.id || null;
-  const grid = TM.dockSt.layout === "grid" && ts.length > 1 && innerWidth > 760;
-  return { ts, focus, grid, key: `${ts.map((t) => t.id).join(",")}|${grid ? "grid" : `one:${focus}`}` };
+  const ts = dockTerms(mid).map((t) => o.leadWaits && t.role === "lead" && t.running && t.state === "waiting" && !asking(t) ? { ...t, reason: "question" } : t);
+  // the pane shown in Single is held by id: a terminal added, ended or moved in the tab order never changes it
+  if (ts.length && !ts.some((t) => t.id === TM.dockSt.focus)) TM.dockSt.focus = ts[0].id;
+  const focus = ts.length ? TM.dockSt.focus : null, grid = TM.dockSt.layout === "grid" && ts.length > 1 && innerWidth > 760;
+  return { ts, focus, grid };
 }
 /** the tab row: the tabs (they keep their width), + (open a terminal on this Mission), then the page's PR chips */
 function dockRow(mid, now, o) {
@@ -1229,7 +1232,7 @@ TM.dockEl = (mid, o = {}) => {
   if (TM.list === null && !TM.loading) { TM.loading = true; load().finally(() => { TM.loading = false; TM.dockRedraw?.(); }); }
   const now = dockNow(mid, o), { ts, focus, grid } = now;
   TM.dockIds = new Set(ts.map((t) => t.id)); queueMicrotask(muxSync);
-  const sec = (...kids) => h("section", { class: "ms-sec ms-dock", "data-sec": "terminals", "data-mission-dock": mid, "data-dock-key": ts.length ? now.key : "", "aria-label": T("Terminals", "終端機") }, ...kids);
+  const sec = (...kids) => h("section", { class: "ms-sec ms-dock", "data-sec": "terminals", "data-mission-dock": mid, "aria-label": T("Terminals", "終端機") }, ...kids);
   // no terminal yet: the PR chips (PRs linked before 開工) still have their row, over the empty dock
   const chips = !ts.length ? o.chips?.() || null : null;
   if (!ts.length) return sec(chips ? h("div", { class: "ms-dock-h" }, h("span", { class: "x-grow" }), chips) : null,
@@ -1239,24 +1242,43 @@ TM.dockEl = (mid, o = {}) => {
           "它先跟你談好怎麼做再動手；它開的 PR，Studio 會自己追蹤到上線。它不在沙箱內，以你的使用者權限執行。")),
         h("button", { type: "button", class: "btn primary", "data-mission-start-lead": "dock", onclick: o.start }, icon("play", "ic sm"), T("Start", "開工")))
       : h("p", { class: "faint" }, T("No terminal on this Mission now.", "這個任務目標現在沒有終端機。"))), chips ? o.pop?.() || null : null);
-  const pane = (t, span) => h("div", { class: `wt-pane ms-dpane${t.id === focus ? " focus" : ""}${t.sandbox ? " ro" : ""}`, "data-dock-pane": t.id, role: "tabpanel", "aria-label": labelOf(t), style: span > 1 ? `grid-column:span ${span}` : null,
-    onmousedown: () => { if (TM.dockSt.focus !== t.id) { TM.dockSt.focus = t.id; document.querySelectorAll("[data-dock-pane]").forEach((x) => x.classList.toggle("focus", x === document.querySelector(`[data-dock-pane="${CSS.escape(t.id)}"]`)));
-      document.querySelectorAll("[data-dock-tab]").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.dockTab === t.id))); } } },
-    dockHead(t, grid), t.sandbox ? sbPane(t.sandbox).host : pane0(t).host);
   let body;
-  if (grid) { const cols = ts.length === 2 ? 1 : 2, span = dockSpans(ts.length, cols); body = h("div", { class: `ms-dock-panes grid${ts.length === 2 ? " lead2" : ""}`, style: `--cols:${cols}` }, ts.map((t, i) => pane(t, span[i]))); }
-  else body = h("div", { class: "ms-dock-panes one" }, pane(ts.find((t) => t.id === focus) || ts[0], 1));
+  if (grid) { const cols = ts.length === 2 ? 1 : 2, span = dockSpans(ts.length, cols); body = h("div", { class: `ms-dock-panes grid${ts.length === 2 ? " lead2" : ""}`, style: `--cols:${cols}` }, ts.map((t, i) => dockPane(t, span[i], now, i))); }
+  else body = h("div", { class: "ms-dock-panes one" }, dockPane(ts.find((t) => t.id === focus) || ts[0], 1, now, 0));
   return sec(dockRow(mid, now, o), body, o.pop?.() || null);
 };
-/** A redraw of the dock that keeps every pane's terminal where it is: when it holds the same panes the same way, only the
- *  tab row, the pane headers, the focus mark and the popover are drawn anew (true); otherwise nothing is touched (false)
- *  and the caller draws the dock anew. */
+/** one pane of the dock: its header and its terminal's host (the same element for as long as the terminal is shown) */
+function dockPane(t, span, now, order) {
+  return h("div", { class: `wt-pane ms-dpane${t.id === now.focus ? " focus" : ""}${t.sandbox ? " ro" : ""}`, "data-dock-pane": t.id, role: "tabpanel", "aria-label": labelOf(t),
+    style: `${span > 1 ? `grid-column:span ${span};` : ""}order:${order}`,
+    onmousedown: () => { if (TM.dockSt.focus !== t.id) { TM.dockSt.focus = t.id; document.querySelectorAll("[data-dock-pane]").forEach((x) => x.classList.toggle("focus", x === document.querySelector(`[data-dock-pane="${CSS.escape(t.id)}"]`)));
+      document.querySelectorAll("[data-dock-tab]").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.dockTab === t.id))); } } },
+    dockHead(t, now.grid), t.sandbox ? sbPane(t.sandbox).host : pane0(t).host);
+}
+/** A redraw of the dock that never moves, rebuilds or refits a pane's terminal. Single: the tab row is drawn anew (a
+ *  terminal added, ended or moved in the order is a tab), and the one pane only when the pane shown changes (a tab chosen,
+ *  or its terminal gone). Grid: a pane is added or taken off in place, and the order and the cells are CSS (order, span),
+ *  so no pane element moves. Always: the pane headers, the focus mark and the popover. false: the dock changed kind (empty,
+ *  Single or Grid) and the caller draws it anew. */
 TM.dockPatch = (secEl, mid, o = {}) => {
-  const now = dockNow(mid, o); if (!now.ts.length || secEl.dataset.dockKey !== now.key) return false;
-  TM.dockIds = new Set(now.ts.map((t) => t.id));
+  const now = dockNow(mid, o), body = secEl.querySelector(":scope > .ms-dock-panes");
+  if (!now.ts.length || !body || body.classList.contains("grid") !== now.grid) return false;
+  const ids = now.ts.map((t) => t.id);
+  if (ids.length !== TM.dockIds.size || ids.some((id) => !TM.dockIds.has(id))) { TM.dockIds = new Set(ids); queueMicrotask(muxSync); }
   const row = secEl.querySelector(":scope > .ms-dock-h"); if (row) swapKeep(row, dockRow(mid, now, o));
+  if (now.grid) {
+    const cols = ids.length === 2 ? 1 : 2, span = dockSpans(ids.length, cols);
+    body.style.setProperty("--cols", String(cols)); body.classList.toggle("lead2", ids.length === 2);
+    for (const el of [...body.children]) if (!ids.includes(el.dataset.dockPane)) el.remove();
+    now.ts.forEach((t, i) => { let el = body.querySelector(`:scope > [data-dock-pane="${CSS.escape(t.id)}"]`);
+      if (!el) body.append(el = dockPane(t, span[i], now, i));
+      el.style.order = String(i); el.style.gridColumn = span[i] > 1 ? `span ${span[i]}` : ""; });
+  } else {
+    const shown = body.firstElementChild, want = now.ts.find((t) => t.id === now.focus) || now.ts[0];
+    if (shown?.dataset.dockPane !== want.id) { const nw = dockPane(want, 1, now, 0); if (shown) shown.replaceWith(nw); else body.append(nw); }
+  }
   for (const t of now.ts) {
-    const pe = secEl.querySelector(`[data-dock-pane="${CSS.escape(t.id)}"]`); if (!pe) continue;
+    const pe = body.querySelector(`:scope > [data-dock-pane="${CSS.escape(t.id)}"]`); if (!pe) continue;
     pe.classList.toggle("focus", t.id === now.focus);
     const old = pe.querySelector(":scope > .wt-ph"); if (old) swapKeep(old, dockHead(t, now.grid));
   }

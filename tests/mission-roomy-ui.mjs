@@ -69,11 +69,14 @@ try {
   const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
   browser = withSession(await chromium.launch({ headless: true }), base, TOKEN);
   // feed: which of PRS the page's read of M-02 carries (the backend's PR tracking, stubbed)
-  const feed = { prs: [] };
+  const feed = { prs: [], cards: [], taskPr: null, sbs: [] };
   const context = async ({ width = 1440, height = 900, chat = false, theme = "light" } = {}) => {
     const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: theme });
     await ctx.addInitScript((chat) => { Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" }); try { localStorage.setItem("crew.lang", "zh-TW"); localStorage.setItem("crew.onboarding.journey.dismissed.v1", "1"); localStorage.setItem("crew.chatOpen", chat ? "1" : "0"); } catch {} }, chat);
-    await ctx.route(/\/api\/missions\/M-02$/, async (r) => { if (r.request().method() !== "GET") return r.continue(); try { const res = await r.fetch(); const j = await res.json(); j.prs = feed.prs; j.mission.prs = feed.prs.map((p) => p.id); await r.fulfill({ response: res, json: j }); } catch {} });
+    await ctx.route(/\/api\/missions\/M-02$/, async (r) => { if (r.request().method() !== "GET") return r.continue(); try { const res = await r.fetch(); const j = await res.json(); j.prs = feed.prs; j.mission.prs = feed.prs.map((p) => p.id);
+      if (feed.cards.length) j.pending.cards = feed.cards; if (feed.taskPr) j.mission.taskPr = feed.taskPr; await r.fulfill({ response: res, json: j }); } catch {} });
+    // the Mission's workflow Tasks as the server lists them (sandbox panes), fed here
+    await ctx.route(/\/api\/terminals$/, async (r) => { if (r.request().method() !== "GET" || !feed.sbs.length) return r.continue().catch(() => {}); try { const res = await r.fetch(); const j = await res.json(); j.sandboxes = feed.sbs; await r.fulfill({ response: res, json: j }); } catch {} });
     await ctx.route(/\/api\/missions$/, async (r) => { if (r.request().method() !== "GET") return r.continue(); try { const res = await r.fetch(); const j = await res.json(); for (const m of j.missions) if (m.id === "M-02") m.prs = { ...m.prs, total: feed.prs.length, merge: feed.prs.filter((p) => p.stage === "merge").length }; await r.fulfill({ response: res, json: j }); } catch {} });
     return ctx; };
   const ready = async (p, id) => { await p.goto(`${base}/?window=studio#/mission/${id}`); await p.waitForSelector(`[data-mission-page="${id}"]:not([data-loading]) [data-mission-dock]`, { timeout: 20000 }); await p.waitForTimeout(500); };
@@ -179,11 +182,76 @@ try {
   ok(await sum.count() === 1 && (await sum.innerText()).replace(/\s+/g, " ").trim() === "PR 4 · 1 等你" && await q.locator("[data-pr-chip]").count() === 0, "four PRs that do not fit fold into 「PR 4 · 1 等你」", await sum.innerText().catch(() => ""));
   ok(await q.locator(".ms-dtab").evaluateAll((es) => es.length > 0 && es.every((t) => t.scrollWidth <= t.clientWidth + 1)), "the tabs keep their labels");
   ok(/4 個 PR，1 個等你/.test(await sum.getAttribute("aria-label")), "the folded chip says it for a screen reader", await sum.getAttribute("aria-label"));
+  await sum.focus(); await q.evaluate(() => window.crewMissions.paint(true));
+  ok((await active(q)) === "data-pr-sum=1", "a live redraw keeps the keyboard on the folded chip", await active(q));
+  await q.evaluate(() => LIVE.es.dispatchEvent(new MessageEvent("prs", { data: "{}" }))); await q.waitForTimeout(1500);
+  ok((await active(q)) === "data-pr-sum=1", "and so does a PR event's refetch", await active(q));
   const fq = await q.evaluate(() => { const m = document.getElementById("main"); return m.scrollHeight - m.clientHeight; });
   ok(fq <= 0, "1280x720 with Firstmate open: the page does not scroll either", String(fq));
   await sum.click(); ok(await q.locator(".rm-pop [data-pr-row]").count() === 4 && (await q.locator(".rm-pop [data-pr-row]").first().getAttribute("data-pr-row")) === "acme/lab#21", "it opens all four, the one waiting first");
   ok(!(await q.locator('.rm-pop [data-pr-row="acme/lab#24"] [data-pr-source]').getAttribute("data-pr-source")).localeCompare("manual"), "no source at all reads as by hand");
   await shot(q, "F-1280fm-light.png"); await c2.close();
+
+  // ---------- a live update never takes the keys from the lead's terminal (a terminal added, ended, reordered; Single and Grid) ----------
+  feed.prs = PRS.slice(0, 2);
+  const c4 = await context(), t = await c4.newPage(); t.on("pageerror", (e) => errors.push(`keys: ${e}`));
+  await ready(t, "M-02");
+  const typed = (s) => t.evaluate((s) => [...document.querySelectorAll("[data-dock-pane] .xterm-rows > div")].map((d) => d.textContent).join("\n").includes(s), s);
+  const inLead = () => t.evaluate(() => !!window.__xt && window.__xt.isConnected && document.activeElement?.closest?.(".xterm") === window.__xt);
+  const sb = (n, live) => ({ id: `S-R-${n}`, run: `R-${n}`, mission: "M-02", pr: null, title: `Task ${n}`, status: live ? "running" : "succeeded", live, node: "build", nodeLabel: "build", round: 1, rounds: 1, worktree: null, branch: null,
+    startedAt: `2026-12-16T0${n % 10}:00:00.000Z`, endedAt: live ? null : "2026-12-16T09:00:00.000Z", chain: [] });
+  const wrun = () => t.evaluate(() => LIVE.es.dispatchEvent(new MessageEvent("wrun", { data: "{}" })));
+  for (const layout of ["one", "grid"]) {
+    // Grid holds a workflow Task's pane throughout, so it stays Grid while terminals come and go
+    const keep = layout === "grid" ? [sb(30, false)] : [];
+    if (layout === "grid") { feed.sbs = keep; await wrun(); await t.waitForSelector('[data-dock-tab="S-R-30"]', { timeout: 8000 });
+      await t.locator("[data-mission-menu]").click(); await t.locator('.rm-menu [data-dock-layout="grid"]').click(); await t.waitForSelector(".ms-dock-panes.grid"); }
+    const lead = (await t.evaluate(() => fetch("/api/terminals").then((x) => x.json()))).terminals.find((x) => x.role === "lead" && x.mission === "M-02" && x.running);
+    await t.locator(`[data-dock-pane="${lead.id}"] .xterm`).click(); await t.evaluate((id) => { window.__xt = document.querySelector(`[data-dock-pane="${id}"] .xterm`); }, lead.id);
+    await t.keyboard.type(`q${layout}`);
+    const tabs0 = await t.locator("[data-dock-tab]").count();
+    const made = await t.evaluate((dir) => fetch("/api/terminals", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mission: "M-02", preset: "shell", cwd: dir, cols: 80, rows: 24 }) }).then((x) => x.json()), notes);
+    ok(await until(async () => (await t.locator("[data-dock-tab]").count()) === tabs0 + 1) && await inLead(), `${layout}: a terminal joins the Mission: a new tab${layout === "grid" ? " and pane" : ""}, the lead's xterm the same element with the keys`, await active(t));
+    feed.sbs = [...keep, sb(31, false), sb(32, true)]; await wrun();
+    ok(await until(async () => (await t.locator("[data-dock-tab]").count()) === tabs0 + 3, 6000) && await inLead(), `${layout}: two workflow Tasks join (sandbox panes): the lead keeps the keys`, await active(t));
+    const order0 = await t.locator("[data-dock-tab]").evaluateAll((es) => es.map((e) => e.dataset.dockTab).join());
+    feed.sbs = [...keep, sb(31, true), sb(32, false)]; await wrun();
+    ok(await until(async () => (await t.locator("[data-dock-tab]").evaluateAll((es) => es.map((e) => e.dataset.dockTab).join())) !== order0, 6000) && await inLead(), `${layout}: their order changes (the live one first): the lead keeps the keys`, await active(t));
+    await t.evaluate((id) => fetch(`/api/terminals/${id}/kill`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), made.terminal.id);
+    feed.sbs = keep; await wrun();
+    ok(await until(async () => (await t.locator("[data-dock-tab]").count()) === tabs0, 8000) && await inLead() && (layout === "one" || await t.locator(".ms-dock-panes.grid [data-dock-pane]").count() === tabs0), `${layout}: they end and leave the dock: the lead keeps the keys`, await active(t));
+    await t.keyboard.type("zz");
+    ok(await until(() => typed(`q${layout}zz`)), `${layout}: what is typed before and after reaches the lead, nothing lost`, await t.evaluate(() => [...document.querySelectorAll("[data-dock-pane] .xterm-rows > div")].map((d) => d.textContent).filter((x) => x.trim()).slice(-3).join(" | ")));
+    await t.keyboard.press("Enter");
+  }
+  await t.locator("[data-mission-menu]").click(); await t.locator('.rm-menu [data-dock-layout="one"]').click(); await t.waitForSelector(".ms-dock-panes.one"); feed.sbs = []; await wrun();
+  // Esc in a terminal is its program's; Tab out of the menu or the popover closes it
+  await t.locator("[data-mission-menu]").click(); await t.waitForSelector('.rm-menu [role="menu"]');
+  for (let i = 0; i < 25 && await t.locator('.rm-menu [role="menu"]').count(); i++) { await t.keyboard.press("Tab"); await t.waitForTimeout(30); }
+  ok(await t.locator('.rm-menu [role="menu"]').count() === 0 && (await active(t)) !== "BODY", "Tab out of ⋯ closes it, the focus where it went", await active(t));
+  await t.locator('[data-pr-chip="acme/lab#22"]').click(); await t.waitForSelector(".rm-pop");
+  await t.evaluate(() => { window.__esc = 0; document.addEventListener("keydown", (e) => { if (e.key === "Escape") window.__esc++; }, true); document.querySelector("[data-dock-pane] .xterm textarea")?.focus(); });
+  await t.keyboard.press("Escape");
+  ok(await until(async () => !(await t.locator(".rm-pop").count())) && await t.evaluate(() => window.__esc === 1), "the focus moving into the terminal closes the popover, and Esc there reaches the terminal (never taken by the page)", String(await t.evaluate(() => window.__esc)));
+  // a live update keeps the keyboard on the waiting line's action (a card's 處理)
+  feed.cards = [{ id: "c-1", run: "R-31", kind: "ask", title: { en: "Pick a name", "zh-TW": "選一個名字" } }]; await t.evaluate(() => window.crewMissions.reload());
+  await t.waitForSelector("[data-pending-card-go]").catch(() => {});
+  const goCard = t.locator('.rm-wait[data-pending-card] a.btn').first(); await goCard.focus();
+  await t.evaluate(() => window.crewMissions.paint(true));
+  ok(await t.evaluate(() => document.activeElement?.closest?.(".rm-wait")?.hasAttribute("data-pending-card") === true), "a live redraw keeps the keyboard on the waiting line's action", await active(t));
+  feed.cards = [];
+  // the amber line says what PR watch knows of a PR to merge; a branch pickup of a PR handed to a workflow says which
+  feed.prs = [{ ...PRS[0], watch: { id: "acme/lab#21", repo: "acme/lab", envs: [], kind: "open", ci: "SUCCESS", next: null, approvals: { readable: true, missing: [] } } }, PRS[1]]; feed.taskPr = { "R-14": "acme/lab#22" };
+  await t.evaluate(() => window.crewMissions.reload()); await t.waitForTimeout(800);
+  ok((await t.locator(".rm-wait[data-pending-pr] .rm-wait-t").innerText()).trim() === "#21 已 review、CI 綠，等你 merge", "the waiting line: 「#21 已 review、CI 綠，等你 merge」 from PR watch's approvals and CI", await t.locator(".rm-wait[data-pending-pr]").innerText());
+  await t.locator('[data-pr-chip="acme/lab#22"]').click(); await t.waitForSelector('.rm-pop [data-pr-row="acme/lab#22"]');
+  ok(/^在 workflow R-14 的分支 ci\/run-tests 上找到 · 12:09/.test((await t.locator('.rm-pop [data-pr-row="acme/lab#22"] .rm-prov').innerText()).trim()), "a branch pickup of a PR handed to workflow R-14: 「在 workflow R-14 的分支 … 上找到」", await t.locator('.rm-pop [data-pr-row="acme/lab#22"] .rm-prov').innerText());
+  await t.keyboard.press("Escape"); feed.taskPr = null;
+  // a PR event on a Mission page reads the Pull requests list only when the open popover needs a branch it was not told
+  let reads = 0; await t.route(/\/api\/prs$/, (r) => { reads++; return r.continue(); });
+  await t.evaluate(() => LIVE.es.dispatchEvent(new MessageEvent("prs", { data: "{}" }))); await t.waitForTimeout(800);
+  ok(reads === 0, "a PR event with the popover closed reads no Pull requests list", String(reads));
+  await t.unroute(/\/api\/prs$/); await c4.close();
 
   // ---------- paused ----------
   const c3 = await context(), r = await c3.newPage(); r.on("pageerror", (e) => errors.push(`paused: ${e}`));
@@ -200,8 +268,11 @@ try {
     await ready(s, "M-02");
     ok(await s.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll at ${width} ${theme}`);
     ok(!COST.test(await s.locator("[data-mission-page]").innerText()), `no cost words at ${width} ${theme}`);
-    if (width === 390) { const fab = await s.evaluate(() => { const d = document.querySelector(".ms-dock").getBoundingClientRect(), f = document.getElementById("chatFab")?.getBoundingClientRect(); const m = document.getElementById("main"); m.scrollTop = m.scrollHeight; return { wrap: getComputedStyle(document.querySelector(".rm-wait-t")).whiteSpace }; });
-      ok(fab.wrap === "normal", "390: the amber line may wrap"); }
+    if (width === 390) { const fab = await s.evaluate(async () => { const m = document.getElementById("main"); m.scrollTop = m.scrollHeight; await new Promise((r) => requestAnimationFrame(r));
+        const d = document.querySelector(".ms-dock").getBoundingClientRect(), f = document.getElementById("chatFab").getBoundingClientRect();
+        return { wrap: getComputedStyle(document.querySelector(".rm-wait-t")).whiteSpace, dockBottom: Math.round(d.bottom), fabTop: Math.round(f.top), fabShown: getComputedStyle(document.getElementById("chatFab")).display !== "none" }; });
+      ok(fab.wrap === "normal", "390: the amber line may wrap");
+      ok(fab.fabShown && fab.dockBottom <= fab.fabTop, "390: scrolled to its end, the dock ends above the Firstmate button", JSON.stringify(fab)); }
     await shot(s, `D-${width}-${theme}.png`); await c.close();
   }
   ok(!readdirSync(join(home, ".claude")).length, "the stand-in wrote nothing to the (temporary) ~/.claude");

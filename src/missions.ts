@@ -231,7 +231,7 @@ export function prWatchOf(row: PrRow | null) {
   const base = { id: row.id, repo: txt(v.repo) ?? "", envs };
   if (row.open) {
     const n = obj(v.next), a = obj(v.approvals);
-    return { ...base, kind: "open" as const,
+    return { ...base, kind: "open" as const, ci: typeof v.ci === "string" ? v.ci : null,
       next: n && typeof n.rule === "string" ? { rule: n.rule as string, kind: String(n.kind ?? ""), who: strs(n.who), reason: txt(n.reason), since: txt(n.since) } : null,
       approvals: a ? { readable: a.readable === true, missing: arr(a.missing).map(obj).filter(Boolean) } : null };
   }

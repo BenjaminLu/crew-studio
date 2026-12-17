@@ -264,11 +264,13 @@ branch, open it on the Terminals page); in Grid it starts with the pane's mark a
 it off the dock). A sandbox pane keeps 沙盒 · 唯讀 and 在 Terminal 接手 in either. A phone sees the panes and no 開工,
 交給 workflow or 接手.
 
-A redraw of the page never moves, rebuilds or refits a terminal: while the dock holds the same panes the same way
-(`TM.dockPatch`, keyed on the panes and the layout), only its tab row, its pane headers, the focus mark and the PR popover
-are drawn anew, each control that had the focus getting it back (`TM.swap`); the dock is drawn whole only when its panes
-change (one started, ended, closed, another chosen in Single). The waiting line coming or going changes the dock's height,
-and the panes refit to it, as on any resize.
+A redraw of the page never moves, rebuilds or refits a live terminal (`TM.dockPatch`): its tab row, pane headers, focus
+mark and PR popover are drawn anew, each control that had the focus getting it back (`TM.swap`). In Single the pane shown
+is held by id, so a terminal that starts, ends or moves in the order (a sandbox going live) is only a tab; the pane
+changes only when another tab is chosen or its terminal leaves. In Grid a pane is added or taken off in place, and the
+order and the cells are CSS (`order`, the span), so no pane element moves. The dock is drawn whole only when it changes
+kind (empty, Single, Grid); a live update then waits while one of its terminals has the keys. The waiting line coming or
+going changes the dock's height, and the panes refit to it, as on any resize.
 A terminal page's keys stay the Terminals page's; on the Mission page keys go to the focused terminal.
 
 ## Tabs, panes and keys

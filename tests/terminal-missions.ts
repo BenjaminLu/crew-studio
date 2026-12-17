@@ -63,10 +63,12 @@ const port = missionPort({ store, projects, home, picker });
 // page counts the first as a repo: docs/units/missions.md "UI")
 {
   const lab = repo("lab", "https://github.com/acme/lab.git"), local = repo("local"), store2 = new MissionStore(join(root, "data2"));
-  const mf = store2.create({ title: "Folders", materials: [{ kind: "folder", ref: lab, title: "lab" }, { kind: "folder", ref: local, title: "local" }, { kind: "folder", ref: notes, title: "notes" }] });
+  const sub = join(lab, "docs"); mkdirSync(sub, { recursive: true });
+  const mf = store2.create({ title: "Folders", materials: [{ kind: "folder", ref: lab, title: "lab" }, { kind: "folder", ref: local, title: "local" }, { kind: "folder", ref: notes, title: "notes" }, { kind: "folder", ref: sub, title: "docs" }] });
   const fs = missionPort({ store: store2, projects: () => [], home, picker }).list().find((m) => m.id === mf.id)!.folders;
   ok(fs.find((f) => f.path === lab)?.repo === "acme/lab" && fs.find((f) => f.path === lab)?.kind === "folder", "a folder material that is a checkout of github.com/acme/lab names acme/lab", JSON.stringify(fs));
   ok(fs.find((f) => f.path === local)?.repo === null && fs.find((f) => f.path === notes)?.repo === null, "a git folder with no GitHub origin, and a plain folder, name none", JSON.stringify(fs));
+  ok(fs.find((f) => f.path === sub)?.repo === null, "a folder inside a checkout (lab/docs) is no repository: only a checkout's own top folder is", JSON.stringify(fs));
 }
 
 const mk = () => new Terminals({ dataDir: data, projects, missions: port, transcripts: false, shell: "/bin/sh", env: { PATH: "/usr/bin:/bin", HOME: home } });
