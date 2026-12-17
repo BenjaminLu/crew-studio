@@ -703,11 +703,14 @@ terminals.o.missions = missionPort({ store: missionRoutes.store, home: homedir()
 let autolinkToken: { at: number; token: string | null } | null = null;
 const autolink = createAutolink({ store: missionRoutes.store,
   github: () => { if (!autolinkToken || Date.now() - autolinkToken.at > 60_000) autolinkToken = { at: Date.now(), token: findToken(DATA).token }; return autolinkToken.token ? githubPort(autolinkToken.token) : null; },
-  leads: () => terminals.list().filter((t) => t.role === "lead").map((t) => ({ id: t.id, mission: t.mission, startedAt: t.startedAt, endedAt: t.endedAt, running: t.running })),
+  leads: () => terminals.list().filter((t) => t.role === "lead").map((t) => ({ id: t.id, mission: t.mission, cwd: t.cwd, startedAt: t.startedAt, endedAt: t.endedAt, running: t.running })),
   folders: (id) => terminals.missions().find((m) => m.id === id)?.folders ?? [],
   run: (id) => { const r: any = runtime.engine.get(id); if (!r) return null; const pr = r.ctx?.pr;
     return { id: r.id, createdAt: typeof r.createdAt === "string" ? r.createdAt : null, pr: pr && typeof pr === "object" && typeof pr.url === "string" ? pr.url : null, child: typeof r.ctx?.childRun === "string" ? r.ctx.childRun : null }; },
-  follow: (id) => { prWatch.followPr(id); },
+  // PR watch follows each auto-linked PR tagged with its Mission, apart from the captain's own list; the sweep takes a tag off
+  // (unlinked, Mission done, live in production)
+  follow: (id, mission) => { prWatch.followPr(id, mission); }, unfollow: (id, mission) => { prWatch.unfollowPr(id, mission); }, followed: () => prWatch.autoFollows(),
+  live: (id) => { try { const v: any = prWatch.view(); return (v.merged ?? []).some((r: any) => String(r.id).toLowerCase() === id.toLowerCase() && (r.ship?.live === true || r.tab === "live")); } catch { return false; } },
   emit: (e) => send("mission-pr-linked", e),
   log: (summary, data) => { try { studioLog.emit({ type: "mission.pr-linked", workflow: "missions", summary, data }); } catch {} } });
 { const t = setInterval(() => autolink.tick(), 20_000); (t as any).unref?.(); process.once("exit", () => clearInterval(t)); }

@@ -42,6 +42,8 @@ import { oneLine, PR_SIGNALS, RetroStore, shipEvents, signal, type ShipEvent, ty
 
 export const APPLY_WORKFLOW = "pr-watch-apply-depends", FOLLOW_WORKFLOW = "pr-follow";
 export const INTERVAL_MS = 5 * 60_000;
+/** The most single pull requests Missions follow by themselves (apart from the captain's own 100). */
+export const AUTO_MAX = 200;
 // tests shorten the timer (never below a second); production keeps five minutes
 const interval = () => { const v = Number(process.env.CREW_PR_WATCH_INTERVAL_MS); return Number.isFinite(v) && v >= 1000 ? v : INTERVAL_MS; };
 const CAPTAIN = /^captain\b/i;
@@ -100,7 +102,7 @@ async function call(api: string, token: string, method: "GET" | "POST" | "PATCH"
 /** One GET of the GitHub API (api.github.com, or CREW_GITHUB_API's loopback test server), with PR watch's own guards: a path
  *  only, no redirect followed, a bounded body, a 15-second timeout, a rate limit thrown as RateLimited. What other parts of
  *  Studio read GitHub with (src/mission-autolink.ts). */
-export const readGitHub = (token: string, path: string, signal?: AbortSignal) => call(apiBase(), token, "GET", path, undefined, signal);
+export const readGitHub = (token: string, path: string, signal?: AbortSignal, etags?: EtagCache) => call(apiBase(), token, "GET", path, undefined, signal, etags);
 /** A refresh reads at most this many times; past it the refresh fails and the last list stays (src: docs/units/pr-watch.md). */
 export const READ_BUDGET = 1500, MAX_ROWS = 60, MAX_MERGED = 40;
 /** Find environments automatically reads at most this many times, of which at most DISCOVER_FILES manifest files. */
@@ -151,7 +153,11 @@ export type Settings = {
 export const DEFAULT_SETTINGS: Settings = { which: { mine: true, assigned: true, reviewRequested: false }, evidence: { accounts: [], checks: [], labels: [] }, requiredReviewers: [], environments: [], groups: [], shortForm: false, messageLang: null, opsRules: structuredClone(Rel.DEFAULT_OPS_RULES), follow: { enabled: false }, sending: { targets: [], contacts: [], slackTeam: null } };
 /** by: who set it. external-cli: a pull request list grant's prs_deps (grant names which), shown as such until the captain sets it again */
 type Dep = { on: string[]; by: "captain" | "accepted" | "github" | "external-cli"; grant?: string; at: string };
-export type State = { schema: 1; settings: Settings; watch: { repos: string[]; prs: string[]; excluded: string[] }; order: string[] | null; deps: Record<string, Dep>; applied: Record<string, { block: string; on: string[]; at: string }>; groups: Record<string, string>;
+export type State = { schema: 1; settings: Settings; watch: { repos: string[]; prs: string[]; excluded: string[];
+  /** single pull requests Studio follows for a Mission that linked them by itself (src/mission-autolink.ts): PR → the
+   *  Missions that asked (its tags). Apart from the captain's own `prs`, with its own cap: an auto-follow never takes one of
+   *  the captain's places, and goes once no Mission asks any more (unlinked, Mission done, live in production) */
+  auto?: Record<string, string[]> }; order: string[] | null; deps: Record<string, Dep>; applied: Record<string, { block: string; on: string[]; at: string }>; groups: Record<string, string>;
   /** merged pull requests followed until production (key: the id in lower case): when Studio first saw each in every
    *  production environment; and the ones dropped 14 days after that, so they never come back */
   shipped: Record<string, { id: string; mergedAt: string; liveAt: string | null }>; retired: string[];
@@ -312,6 +318,10 @@ export function createPrWatch(d: PrWatchDeps) {
   const read = <T>(f: string, def: () => T): T => { try { return existsSync(f) ? { ...def(), ...JSON.parse(readFileSync(f, "utf8")) } : def(); } catch { return def(); } };
   const write = (f: string, v: unknown) => { mkdirSync(dir, { recursive: true, mode: 0o700 }); const tmp = `${f}.${process.pid}.tmp`; writeFileSync(tmp, JSON.stringify(v, null, 1), { mode: 0o600 }); renameSync(tmp, f); };
   let state: State = read(stateFile, fresh);
+  // the Missions' auto-follows, as stored: PR id → Mission tags; anything of another shape (a hand-edited file) is dropped
+  { const a: any = state.watch?.auto; const ok: Record<string, string[]> = {};
+    if (a && typeof a === "object" && !Array.isArray(a)) for (const [id, t] of Object.entries(a)) if (R.splitId(id) && Array.isArray(t) && t.length && t.every((x) => typeof x === "string" && x.length <= 64)) ok[id] = t as string[];
+    if (state.watch) { if (Object.keys(ok).length) state.watch.auto = ok; else delete state.watch.auto; } }
   // saved settings pass the same checks as new ones before anything runs them; an environment that fails is dropped and
   // the page says which (a template saved by an older Studio must never run)
   let settingsWarning: { en: string; tw: string } | null = null;
@@ -339,6 +349,8 @@ export function createPrWatch(d: PrWatchDeps) {
   const disabled = () => process.env.CREW_PR_WATCH === "0";
   const eq = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const has = (xs: string[], v: string) => xs.some((x) => eq(x, v));
+  /** every single pull request followed: the captain's own, then the Missions' auto-follows not among them */
+  const singles = (s: State = state) => { const out = [...s.watch.prs]; for (const id of Object.keys(s.watch.auto ?? {})) if (!has(out, id) && !has(s.watch.excluded, id)) out.push(id); return out; };
   let engine: Engine | null = null;
 
   // ---------- the poller subscription ----------
@@ -348,7 +360,7 @@ export function createPrWatch(d: PrWatchDeps) {
   let tokenSeen: { at: number; token: string | null } | null = null;
   const tokenNow = () => { if (disabled()) return null; if (!tokenSeen || now() - tokenSeen.at > 60_000) tokenSeen = { at: now(), token: findToken(d.dataDir).token }; return tokenSeen.token; };
   function ensure(): { token: string | null } {
-    const any = state.watch.repos.length + state.watch.prs.length > 0, token = any ? tokenNow() : null;
+    const any = state.watch.repos.length + singles().length > 0, token = any ? tokenNow() : null;
     if (!token || !any) { sub?.cancel(); sub = null; return { token }; }
     if (sub && sub.token === token) return { token };
     sub?.cancel(); sub = null; let authority: ReadAuthority;
@@ -366,7 +378,7 @@ export function createPrWatch(d: PrWatchDeps) {
       const next = await collect(g, signal);
       signal.throwIfAborted();
       // the watch list may have changed while GitHub answered: what was removed meanwhile stays removed
-      const w = state.watch, watched = (r: { id: string; repo: string; single: boolean }) => r.single ? has(w.prs, r.id) : has(w.repos, r.repo) && !has(w.excluded, r.id);
+      const w = state.watch, one = singles(), watched = (r: { id: string; repo: string; single: boolean }) => r.single ? has(one, r.id) : has(w.repos, r.repo) && !has(w.excluded, r.id);
       next.rows = next.rows.filter(watched); next.merged = (next.merged ?? []).filter(watched);
       snap = next; write(snapFile, snap); followShipped(next); queueMicrotask(() => { void followUp().catch(() => {}); void judgeNew().catch(() => {}); }); live.error = null; live.backoffUntil = null; live.failures = 0;
     } catch (e: any) {
@@ -399,7 +411,7 @@ export function createPrWatch(d: PrWatchDeps) {
       // the go-live signals: only what changed since the last one written (an environment per transition, never a service)
       const sh = shipEvents(emitted[k], r); if (sh.events.length) { emitted[k] = sh.next; owed.push(...sh.events); changed = true; } }
     for (const [k, v] of Object.entries(state.shipped)) {
-      const sp = R.splitId(v.id), followed = (sn.merged ?? []).some((r) => r.id.toLowerCase() === k) || (!!sp && (has(state.watch.repos, sp.repo) || has(state.watch.prs, v.id)));
+      const sp = R.splitId(v.id), followed = (sn.merged ?? []).some((r) => r.id.toLowerCase() === k) || (!!sp && (has(state.watch.repos, sp.repo) || has(singles(), v.id)));
       if (v.liveAt && now() - Date.parse(v.liveAt) > R.LIVE_KEEP_MS) { delete state.shipped[k]; retire(k); changed = true; }
       else if (!followed) { delete state.shipped[k]; delete emitted[k]; changed = true; } }
     // a record whose pull request is no longer followed at all (shipped dropped it) goes too
@@ -449,7 +461,7 @@ export function createPrWatch(d: PrWatchDeps) {
         if (list.length < CLOSED_PER || !last || Date.parse(String(last.updated_at ?? "")) < since) break;
       }
       return out; };
-    for (const id of s.watch.prs) { const sp = R.splitId(id); if (!sp) continue;
+    for (const id of singles(s)) { const sp = R.splitId(id); if (!sp) continue;
       try { const p = await g.get(`${repoPath(sp.repo)}/pulls/${sp.number}`); if (p?.state === "open") found.set(id.toLowerCase(), { pr: p, repo: sp.repo, single: true }); else { out.single[id] = p?.merged_at ? "merged" : "closed"; if (p?.merged_at) followMerged(p, sp.repo, true); } }
       catch (e) { if (e instanceof RateLimited || e instanceof OverBudget) throw e; out.errors.push({ target: id, ...why(e) }); }
     }
@@ -948,7 +960,9 @@ export function createPrWatch(d: PrWatchDeps) {
       enabled: !disabled(), connected: !!tok.token, settingsWarning, me: snap.me, refreshedAt: snap.at, refreshing: live.refreshing, error: live.error, backoffUntil: live.backoffUntil, errors: snap.errors, intervalMs: interval(),
       settings: state.settings, envConfig: state.envConfig ?? null, suggest: snap.suggest ?? { evidenceAccounts: [] }, sending: sendingView(),
       watch: { repos: state.watch.repos.map((repo) => { const p = projects.find((x) => x.github?.repository && eq(x.github.repository, repo)); return { repo, count: repoCount(repo), project: p ? { id: p.id, name: p.name || p.id } : null }; }),
-        prs: state.watch.prs.map((id) => ({ id, state: snap.single[id] ?? (rows.some((r) => eq(r.id, id)) ? "open" : null) })), excluded: state.watch.excluded },
+        prs: state.watch.prs.map((id) => ({ id, state: snap.single[id] ?? (rows.some((r) => eq(r.id, id)) ? "open" : null) })), excluded: state.watch.excluded,
+        // what Missions follow by themselves (src/mission-autolink.ts), apart from the captain's list
+        auto: Object.entries(state.watch.auto ?? {}).map(([id, missions]) => ({ id, missions, state: snap.single[id] ?? (rows.some((r) => eq(r.id, id)) ? "open" : null) })) },
       rows, rules: R.RULES, count: rows.filter((r) => r.next.kind === "approve" || r.next.kind === "merge").length, merged: mergedRows(snap, state),
       proposal: { pending: pendingDeps.length > 0 || rows.some((r) => r.proposedPosition) && !!rows.length, deps: pendingDeps, order: proposal, accepted: !!state.order },
       connector: { available: false, en: "No messaging connector is connected to Studio: copy the message and send it yourself.", tw: "Studio 沒有接上任何訊息 connector：複製訊息後自己送出。" },
@@ -965,21 +979,37 @@ export function createPrWatch(d: PrWatchDeps) {
   }
   function unwatch(b: any) {
     if (typeof b?.repo === "string") { if (!R.repoOk(b.repo)) throw new Error("Name a watched repository"); state.watch.repos = state.watch.repos.filter((r) => !eq(r, b.repo)); state.watch.excluded = state.watch.excluded.filter((x) => !eq(R.splitId(x)?.repo ?? "", b.repo));
-      snap.rows = snap.rows.filter((r) => !eq(r.repo, b.repo) || has(state.watch.prs, r.id)); snap.merged = (snap.merged ?? []).filter((r) => !eq(r.repo, b.repo) || has(state.watch.prs, r.id)); write(snapFile, snap); }
+      snap.rows = snap.rows.filter((r) => !eq(r.repo, b.repo) || has(singles(), r.id)); snap.merged = (snap.merged ?? []).filter((r) => !eq(r.repo, b.repo) || has(singles(), r.id)); write(snapFile, snap); }
     else if (typeof b?.pr === "string" && R.splitId(b.pr)) { const id = b.pr;
+      // the captain unwatching a PR a Mission follows ends that follow too: their choice stands
+      if (state.watch.auto) for (const k of Object.keys(state.watch.auto)) if (eq(k, id)) delete state.watch.auto[k];
       if (has(state.watch.prs, id)) state.watch.prs = state.watch.prs.filter((x) => !eq(x, id));
       else if (!has(state.watch.excluded, id)) state.watch.excluded.push(id);
       snap.rows = snap.rows.filter((r) => !eq(r.id, id)); snap.merged = (snap.merged ?? []).filter((r) => !eq(r.id, id)); write(snapFile, snap); }
     else throw new Error("Name a repository or a pull request");
     save();
   }
-  /** Follow one pull request (a Mission linked it by itself, src/mission-autolink.ts): added to the single watch list unless
-   *  a watched repository already covers it or the captain excluded it from the list (their choice stands). */
-  function followPr(id: string): boolean {
-    const sp = R.splitId(id); if (!sp) return false;
-    if (has(state.watch.prs, id) || has(state.watch.excluded, id) || has(state.watch.repos, sp.repo) || state.watch.prs.length >= 100) return false;
-    state.watch.prs.push(R.prId(sp.repo, sp.number)); save(); ensure(); void refresh().catch(() => {}); return true;
+  /** Follow one pull request for a Mission that linked it by itself (src/mission-autolink.ts), tagged with that Mission: kept
+   *  in its own list (`watch.auto`, at most AUTO_MAX), never in the captain's. Nothing is added when the captain excluded it
+   *  (their choice stands); a tag is added even when a watched repository covers it, so the follow outlives a repository
+   *  unwatched later. */
+  function followPr(id: string, tag: string): boolean {
+    const sp = R.splitId(id); if (!sp || typeof tag !== "string" || !tag || tag.length > 64 || has(state.watch.excluded, id)) return false;
+    const auto = state.watch.auto ?? {}, k = Object.keys(auto).find((x) => eq(x, id));
+    if (k && has(auto[k], tag)) return false;
+    if (!k && Object.keys(auto).length >= AUTO_MAX) return false;
+    auto[k ?? R.prId(sp.repo, sp.number)] = [...(k ? auto[k] : []), tag]; state.watch.auto = auto;
+    save(); ensure(); void refresh().catch(() => {}); return true;
   }
+  /** A Mission no longer asks PR watch to follow a PR (unlinked, done, live in production): its tag goes, and the follow
+   *  with its last tag. The captain's own watches are never touched. */
+  function unfollowPr(id: string, tag: string): boolean {
+    const auto = state.watch.auto ?? {}, k = Object.keys(auto).find((x) => eq(x, id)); if (!k || !has(auto[k], tag)) return false;
+    const left = auto[k].filter((x) => !eq(x, tag)); if (left.length) auto[k] = left; else delete auto[k];
+    state.watch.auto = auto; save(); ensure(); return true;
+  }
+  /** The auto-follows: PR → the Missions that asked. */
+  const autoFollows = (): Record<string, string[]> => structuredClone(state.watch.auto ?? {});
   const validIds = (v: unknown, max = 400) => { if (!Array.isArray(v) || v.length > max) throw new Error("Send a list of pull requests"); const ids = v.map(String); if (ids.some((x) => !R.splitId(x))) throw new Error("A pull request is owner/repo#number"); return ids.filter((x, i) => ids.findIndex((y) => eq(y, x)) === i); }; // a repeated id (any case) counts once
 
   // ---------- the captain-only card that writes the block ----------
@@ -1520,7 +1550,7 @@ export function createPrWatch(d: PrWatchDeps) {
   /** A proposal of how each watched repository's environments are detected: its GitHub environments that have a
    *  deployment, and the manifest lines of a GitOps/config repository that name its image. Reads only (GET), within
    *  DISCOVER_BUDGET; past it the proposal holds what was read and says so. Nothing is saved: envs/accept does that. */
-  const watchedRepos = () => [...new Map([...state.watch.repos, ...state.watch.prs.map((id) => R.splitId(id)?.repo ?? "")].filter(Boolean).map((r) => [r.toLowerCase(), r] as const)).values()];
+  const watchedRepos = () => [...new Map([...state.watch.repos, ...singles().map((id) => R.splitId(id)?.repo ?? "")].filter(Boolean).map((r) => [r.toLowerCase(), r] as const)).values()];
   const noToken = () => Object.assign(new Error("GitHub is not connected: Studio has no token"), { tw: "GitHub 尚未連線：Studio 沒有權杖" });
   const rateLimited = () => Object.assign(new Error("GitHub rate limit: wait a little and search again"), { tw: "GitHub 限流：請稍等再搜尋一次" });
   /** where a search runs now, for the dialog's progress line (GET /api/prs/envs/progress) */
@@ -1836,7 +1866,7 @@ export function createPrWatch(d: PrWatchDeps) {
       case "envs/cancel": discoverStop?.abort(); return { ok: true, running: !!discovering };
       case "envs/discover": if (actor) throw new Error("Only the captain looks for environments"); return await discoverEnvs(b);
       case "envs/accept": if (actor) throw new Error("Only the captain accepts environments"); return await acceptEnvs(b, actor);
-      case "refresh": { const { token } = ensure(); if (!state.watch.repos.length && !state.watch.prs.length) return view(); if (!token) return { ...view(), error: disabled() ? { en: "The pull request list is off (CREW_PR_WATCH=0)", tw: "PR 列表已關閉（CREW_PR_WATCH=0）" } : { en: "GitHub is not connected: Studio has no token", tw: "GitHub 尚未連線：Studio 沒有權杖" } };
+      case "refresh": { const { token } = ensure(); if (!state.watch.repos.length && !singles().length) return view(); if (!token) return { ...view(), error: disabled() ? { en: "The pull request list is off (CREW_PR_WATCH=0)", tw: "PR 列表已關閉（CREW_PR_WATCH=0）" } : { en: "GitHub is not connected: Studio has no token", tw: "GitHub 尚未連線：Studio 沒有權杖" } };
         await refresh().catch(() => {}); return view(); }
       case "watch": { const got = watchUrl(b?.url); ensure(); kick(); return { ...view(), added: got }; }
       case "unwatch": unwatch(b); ensure(); return view();
@@ -1993,5 +2023,5 @@ export function createPrWatch(d: PrWatchDeps) {
     try { return json(await act(p.slice("/api/prs/".length), b)); }
     catch (e: any) { return e instanceof NoSuchAction ? json({ error: "not found" }, 404) : fail(e); }
   }
-  return { handle, install, view, count, refresh, ensure, tools, followPr, followShipped, timeline, judge: judgeNew, stop: () => { sub?.cancel(); sub = null; }, get state() { return state; }, get snapshot() { return snap; } };
+  return { handle, install, view, count, refresh, ensure, tools, followPr, unfollowPr, autoFollows, followShipped, timeline, judge: judgeNew, stop: () => { sub?.cancel(); sub = null; }, get state() { return state; }, get snapshot() { return snap; } };
 }

@@ -195,26 +195,37 @@ A Mission's PRs are picked up from what its lead agent does (`src/mission-autoli
 docs/units/web-terminal.md "The Mission's lead agent"). No plan form, no command the agent must remember.
 
 - **The hook (fast path).** Each Bash call of the lead (its subagents' calls come through the same hook) is posted to
-  `POST /api/terminals/<id>/hook`. Only a call whose command runs `gh pr create` (gh by name or path, anywhere in the
-  command line; `gh pr view` and the like do not count) is read, and of its output only `https://github.com/<owner>/<repo>/pull/<n>`
-  addresses (each part checked, at most five). The payload is untrusted: nothing else of it is kept, and it never reaches
-  a brief or prompt.
+  `POST /api/terminals/<id>/hook`, a successful one (`PostToolUse`, output in `tool_response`) or a failed one
+  (`PostToolUseFailure`, output in `error`). Only a call whose command runs `gh pr create` (gh by name or path, anywhere in
+  the command line; `gh pr view` and the like do not count) is read, and of its output only
+  `https://github.com/<owner>/<repo>/pull/<n>` addresses (each part checked, at most five). The payload is untrusted:
+  nothing else of it is kept, and it never reaches a brief or prompt.
 - **The branch backstop.** At most once a minute (a 20-second timer, a pass at most every 60 s), only for an active or
-  paused Mission with a running lead or one that ended within the hour: each of its folders that is a git checkout gives
-  its local branch names (`refs/heads`, shared by its worktrees) and its GitHub repository (a registered repository, else
-  its `origin` on github.com). One read per repository (`GET /repos/<repo>/pulls?state=all`, the newest 50) finds the open
-  or merged PRs whose head is one of those branches. At most ten repositories a Mission a pass.
+  paused Mission with a running lead or one that ended within the hour. It looks at the Mission's own folders only: its
+  folder materials, and each lead's folder with the git worktrees inside it; never a checkout the Mission knows only
+  because one of its linked PRs is of that repository (a registered project's checkout may hold any other work). Of each,
+  only branches a lead could have made its own count, read from git's reflogs (whole seconds) after the first lead's
+  start: a branch a scanned working tree checked out (its `HEAD` reflog), the branch it is on when its `HEAD` moved (a
+  commit, a reset), and a branch created then (its first reflog entry). git runs without blocking Studio. The checkout's
+  GitHub repository is its `origin` on github.com. Its pull list (`GET /repos/<repo>/pulls?state=all&sort=created`, 30 a
+  page, page by page while the PRs are newer than the lead, at most ten pages) is read once a pass for every Mission on
+  it, with its ETag (a 304 costs no rate limit); the open or merged PRs whose head is one of those branches are the
+  candidates. At most ten repositories a Mission a pass.
 - **A Task of the Mission.** `crew-studio run start` in the lead (`CREW_STUDIO_MISSION`) or with `--mission` files the
   proposal under the Mission (`tasks`); the Task its dispatch starts joins `tasks` on the next pass; that Task's own PR
   (`ctx.pr.url`) is a candidate, checked against the Task's start.
 - **Checked on GitHub, every one.** A candidate is read again from GitHub with the captain's token (PR watch's
   `readGitHub`: GETs only, no redirect, bounded) and linked only when it exists, was created after the lead (or the Task)
   started (60 s allowed for GitHub's clock), and its author is the captain's GitHub login (`GET /user`). The reference
-  linked is GitHub's own (`base.repo.full_name#number`). A PR the agent only read or mentioned never qualifies.
-- **Linked once.** Not on a done Mission, not a PR already linked, never one the captain unlinked (`prUnlinked`). The link
-  records `prSource` (`via` `lead-hook` with the lead's terminal, `branch` with the branch and the lead whose start it came
-  after, `run` with the Task), asks PR watch to follow the PR (added to its single watch list unless a watched repository
-  covers it or the captain excluded it), writes `mission.pr-linked` to Studio's log and sends `mission-pr-linked`
+  linked is GitHub's own (`base.repo.full_name#number`). A PR the agent only read or mentioned never qualifies. A PR's
+  answer is kept, shared by every Mission (found: ten minutes, as its author and creation time never change; not found:
+  two), so a refused one is not read again at once. A rate limit (403 or 429 that says so) stops every read for two
+  minutes, doubling each time after, to thirty.
+- **Linked once.** Not on a done Mission, not a PR already linked, never one the captain unlinked (`prUnlinked`), and never
+  a PR another Mission links already: two Missions on one checkout never both get it. The link records `prSource` (`via`
+  `lead-hook` with the lead's terminal, `branch` with the branch and the lead whose start it came after, `run` with the
+  Task), asks PR watch to follow the PR for that Mission (`watch.auto`, apart from the captain's own list; docs/units/pr-watch.md
+  "Followed for a Mission": the tag goes on unlink, Mission done, or live in production), writes `mission.pr-linked` to Studio's log and sends `mission-pr-linked`
   `{mission, pr, source}` on the page's live stream; the Mission page reads the Mission again on it.
 
 ## Unfiled

@@ -269,7 +269,7 @@ export type TerminalsOpts = {
   /** Studio's own loopback address (http://127.0.0.1:<port>), for a lead's hook to post to; absent: a lead starts with no hook */
   hookUrl?: () => string | null;
   /** a lead's hook delivered a tool call (its JSON, untrusted): src/mission-autolink.ts reads it, after the answer */
-  onHook?: (lead: { id: string; mission: string | null; startedAt: string; endedAt: string | null; running: boolean }, payload: unknown) => void;
+  onHook?: (lead: { id: string; mission: string | null; cwd: string; startedAt: string; endedAt: string | null; running: boolean }, payload: unknown) => void;
 };
 /** The largest hook payload read (a Bash call's output, as Claude Code hands it to the hook). */
 export const HOOK_MAX = 1024 * 1024;
@@ -278,21 +278,28 @@ const shq = (a: string) => `'${a.replace(/'/g, `'\\''`)}'`;
 /** curl's config-file string: quoted, its backslashes and quotes escaped (a path or address Studio made, never a payload). */
 const curlq = (a: string) => `"${a.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 /**
- * A lead's PostToolUse hook (docs/units/web-terminal.md "The Mission's lead agent"): Claude Code's --settings file, merged
- * with the captain's own settings, with one hook on the Bash tool that posts the call's JSON (on its stdin) to
+ * A lead's tool hooks (docs/units/web-terminal.md "The Mission's lead agent"): Claude Code's --settings file, merged with
+ * the captain's own settings, with the same hook on the Bash tool for PostToolUse and PostToolUseFailure (a `gh pr create`
+ * followed by a command that fails reaches the second), which posts the call's JSON (on its stdin) to
  * POST /api/terminals/<id>/hook. The command is fixed text: curl with a config file (-q: no ~/.curlrc) that holds the address
  * and this terminal's token (so neither shows in `ps`), the payload read from stdin (--data-binary @-), never through a shell.
+ * It never goes through a proxy: the config says noproxy "*", and the command runs without any proxy variable (env -u), so
+ * an http_proxy or ALL_PROXY in the environment (curl sends even 127.0.0.1 through it) never sees the output or the token.
  * It never holds the agent up or breaks it: one second to connect, three in all, five for the hook, every output discarded,
  * and it always exits 0 (Studio down: nothing). Both files are 0600 in data/terminals/hooks (0700).
  */
+/** The proxy variables curl reads, in both spellings: the hook's command runs without any of them. */
+export const PROXY_VARS = ["http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"];
 export function leadHook(dir: string, id: string, base: string, token: string): { settings: string; config: string; command: string } {
   mkdirSync(dir, { recursive: true, mode: 0o700 }); try { chmodSync(dir, 0o700); } catch {}
   const settings = join(dir, `${id}.settings.json`), config = join(dir, `${id}.curl`);
   const curl = existsSync("/usr/bin/curl") ? "/usr/bin/curl" : "curl";
   writeFileSync(config, [`url = ${curlq(`${base}/api/terminals/${id}/hook`)}`, `header = ${curlq("content-type: application/json")}`, `header = ${curlq(`x-crew-hook: ${token}`)}`,
-    "silent", "connect-timeout = 1", "max-time = 3", `output = ${curlq("/dev/null")}`, ""].join("\n"), { mode: 0o600 });
-  const command = `${curl} -q -K ${shq(config)} --data-binary @- >/dev/null 2>&1; exit 0`;
-  writeFileSync(settings, JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command, timeout: 5 }] }] } }, null, 1), { mode: 0o600 });
+    `noproxy = ${curlq("*")}`, "silent", "connect-timeout = 1", "max-time = 3", `output = ${curlq("/dev/null")}`, ""].join("\n"), { mode: 0o600 });
+  const env = existsSync("/usr/bin/env") ? "/usr/bin/env" : "env";
+  const command = `${env} ${PROXY_VARS.map((v) => `-u ${v}`).join(" ")} ${curl} -q -K ${shq(config)} --data-binary @- >/dev/null 2>&1; exit 0`;
+  const one = [{ matcher: "Bash", hooks: [{ type: "command", command, timeout: 5 }] }];
+  writeFileSync(settings, JSON.stringify({ hooks: { PostToolUse: one, PostToolUseFailure: one } }, null, 1), { mode: 0o600 });
   return { settings, config, command };
 }
 /** The project's checkout: its branch, head and commits beyond base (Studio's own git: no hooks, no user config). */
@@ -660,8 +667,9 @@ export class Terminals {
    * The payload is untrusted: it is parsed as JSON and handed on after the answer (src/mission-autolink.ts), never echoed.
    */
   async hookCall(id: string, req: Request): Promise<{ status: number; body?: Record<string, unknown> }> {
-    const t = this.terms.get(id), given = req.headers.get("x-crew-hook") ?? "";
-    const ok = !!t && t.running && t.role === "lead" && !!t.hook && given.length === t.hook.token.length && timingSafeEqual(Buffer.from(given), Buffer.from(t.hook.token));
+    // compared as bytes: a header of other characters (Latin-1) has another byte length, which is a refusal, never a throw
+    const t = this.terms.get(id), given = Buffer.from(req.headers.get("x-crew-hook") ?? "", "utf8"), want = t?.hook ? Buffer.from(t.hook.token, "utf8") : null;
+    const ok = !!t && t.running && t.role === "lead" && !!want && given.length === want.length && timingSafeEqual(given, want);
     if (!ok) return { status: 403, body: { error: "this hook's token does not open this terminal", code: "hookToken" } };
     const len = Number(req.headers.get("content-length") ?? 0); if (len > HOOK_MAX) return { status: 413, body: { error: "too large", code: "tooLarge" } };
     // read up to HOOK_MAX, whatever the request says its length is
@@ -670,7 +678,7 @@ export class Terminals {
     catch { return { status: 400, body: { error: "unreadable", code: "body" } }; }
     const text = Buffer.concat(chunks).toString("utf8");
     let payload: unknown; try { payload = JSON.parse(text); } catch { return { status: 400, body: { error: "send the hook's JSON", code: "json" } }; }
-    const lead = { id: t!.id, mission: t!.mission, startedAt: t!.startedAt, endedAt: t!.endedAt, running: t!.running };
+    const lead = { id: t!.id, mission: t!.mission, cwd: t!.cwd, startedAt: t!.startedAt, endedAt: t!.endedAt, running: t!.running };
     queueMicrotask(() => { try { this.o.onHook?.(lead, payload); } catch {} });
     return { status: 204 };
   }

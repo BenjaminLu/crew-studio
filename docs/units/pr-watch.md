@@ -28,6 +28,13 @@ service a release may have missed), `public/prs.js`,
   after them), then each single pull request, each linked and with an × to stop watching; the menu stays open after an ×.
   Removing one row that came in through its repository records it as excluded; an "excluded N · restore" chip, beside the
   summary, brings them back.
+- **Followed for a Mission** (`watch.auto`, src/mission-autolink.ts): a PR Studio linked to a Mission by itself is followed
+  as a single pull request, tagged with that Mission, in a list of its own (at most 200), never in the captain's: it takes
+  none of the captain's 100 places, and the captain's own watch always goes in. A tag goes when the PR is unlinked from
+  that Mission (or linked there by hand), when the Mission is done or deleted, and once the PR is live in production (its
+  live time is recorded on the Mission first); the follow goes with its last tag. A PR the captain excluded is never
+  followed for a Mission, and the captain removing such a PR ends its follow. `GET /api/prs`'s `watch.auto` lists them
+  (`{id, missions, state}`).
 
 ## Columns, in this order
 
