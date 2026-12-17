@@ -249,13 +249,16 @@ const allPanes = () => [...TM.panes.values(), ...TM.sbPanes.values()];
 function glSync(p) {
   const want = !!(window.WebglAddon && p.term && !p.glOff && p.host.isConnected && p.host.clientWidth && gpu());
   if (want && !p.gl && TM.gl.size < GL_MAX) {
-    try { const a = new window.WebglAddon.WebglAddon(); a.onContextLoss(() => { p.glOff = "lost"; glDrop(p); }); p.term.loadAddon(a); p.gl = a; TM.gl.add(p); refit(p); }
+    try { const a = new window.WebglAddon.WebglAddon(); a.onContextLoss(() => { if (p.gl !== a) return; p.glOff = "lost"; glDrop(p); }); p.term.loadAddon(a); p.gl = a; TM.gl.add(p); refit(p); }
     catch { p.glOff = "failed"; p.gl = null; }
   } else if (!want && p.gl) glDrop(p);
 }
-/** back to the DOM renderer; the slot it frees goes to a terminal on screen that waits for one */
+/** back to the DOM renderer; the slot it frees goes to a terminal on screen that waits for one. The addon's dispose leaves
+ *  its context to the garbage collector, and the browser counts it live until then: past 16 it evicted the oldest context,
+ *  an idle terminal's on screen, which then fell back to the DOM for good. So the context is let go of here. */
 function glDrop(p) {
-  const a = p.gl; if (!a) return; p.gl = null; TM.gl.delete(p); try { a.dispose(); } catch {} refit(p);
+  const a = p.gl; if (!a) return; p.gl = null; TM.gl.delete(p); const gl = a._renderer?._gl;
+  try { a.dispose(); } catch {} try { gl?.getExtension("WEBGL_lose_context")?.loseContext(); } catch {} if (p.term) refit(p);
   for (const q of allPanes()) if (q !== p && !q.gl && TM.gl.size < GL_MAX) glSync(q);
 }
 const rendererOf = (p) => (p?.gl ? "webgl" : "dom");
@@ -263,42 +266,71 @@ TM.rendererOf = rendererOf;
 // Dim text at AA on the GPU too (docs/units/web-terminal.md, "Colours"): the WebGL addon draws a dim cell at half opacity and
 // no page CSS reaches its canvas, so as a program sets SGR 2 the cell's colour becomes its dim form (term-theme.js dimDrawn)
 // and the dim flag comes off; SGR 22 or 0 (or another colour) brings back what the program asked for. xterm's own SGR runs
-// first (its input handler, a private API of the pinned 6.0.0: without it xterm handles SGR as ever). Inverse dim cells
-// keep xterm's own dim. Both renderers draw what is in the buffer, so they agree.
+// first (its input handler, a private API of the pinned 6.0.0: anything of it missing, or a throw, and xterm handles SGR as
+// ever). Inverse dim cells keep xterm's own dim. Both renderers draw what is in the buffer, so they agree.
+// Which colours are such dim forms is kept per terminal ("colour|background|bold" of the cell as drawn -> the program's
+// colour), so the attributes themselves say it: after a cursor save and restore (DECSC/DECRC) the next SGR still gives the
+// program's colour back, and a theme switch draws every dim cell in the new theme's dim forms. A program's own truecolor that
+// is exactly a dim form on the same background reads as dim.
 const CM = 0x3000000, P16 = 0x1000000, P256 = 0x2000000, RGB = 0x3000000, BOLD = 0x8000000, INVERSE = 0x4000000, DIM = 0x8000000;
+const COLOUR = CM | 0xffffff, BAKED_MAX = 4096;
 let LOOK = null; // the theme and its dim forms now (retheme() reads them again)
 const lookNow = () => (LOOK ||= window.crewTermTheme.themeFor(css("--term-surface", css("--surface-2", "#111111")), css("--text", "#dddddd"), css("--accent", "#6699ff")));
+const side = (x) => { const m = x & CM; return m === RGB ? { mode: "rgb", v: x & 0xffffff } : m === P16 ? { mode: "p16", v: x & 0xff } : m === P256 ? { mode: "p256", v: x & 0xff } : { mode: "default", v: 0 }; };
+const dimKey = (fg, bg) => `${fg & 0xffffff}|${bg & COLOUR}|${fg & BOLD ? 1 : 0}`;
+/** the dim form of a program's colour on a background, as a cell's colour bits (RGB) */
+const dimBits = (real, bg, bold, look) => RGB | parseInt(window.crewTermTheme.dimDrawn(side(real), side(bg), bold, look.theme, look.dim).slice(1), 16);
 function dimAA(term) {
-  // the input handler's own parser: its handlers get xterm's parameters as they are (the public one's get a copy)
-  const ih = term._core?._inputHandler; if (!ih?.charAttributes || !ih._parser?.registerCsiHandler) return;
-  const side = (x) => { const m = x & CM; return m === RGB ? { mode: "rgb", v: x & 0xffffff } : m === P16 ? { mode: "p16", v: x & 0xff } : m === P256 ? { mode: "p256", v: x & 0xff } : { mode: "default", v: 0 }; };
-  let mine = null; // { fg: the colour drawn, real: the program's } while a dim colour is drawn
+  const core = term._core, ih = core?._inputHandler, a0 = ih?._curAttrData;
+  if (typeof ih?.charAttributes !== "function" || typeof ih._parser?.registerCsiHandler !== "function" || typeof a0?.fg !== "number" || typeof a0?.bg !== "number") return null;
+  const baked = new Map(); let off = false;
+  const remember = (fg, bg, real) => { baked.set(dimKey(fg, bg), real & COLOUR); if (baked.size > BAKED_MAX) baked.delete(baked.keys().next().value); };
   ih._parser.registerCsiHandler({ final: "m" }, (params) => {
-    const a = ih._curAttrData;
-    if (mine && a.fg === mine.fg && !(a.bg & DIM)) { a.fg = mine.real; a.bg |= DIM; }
-    mine = null; ih.charAttributes(params);
-    if (a.bg & DIM && !(a.fg & INVERSE)) {
-      try { const { theme, dim } = lookNow(), c = parseInt(window.crewTermTheme.dimDrawn(side(a.fg), side(a.bg), !!(a.fg & BOLD), theme, dim).slice(1), 16);
-        mine = { real: a.fg }; a.fg = (a.fg & ~(CM | 0xffffff)) | RGB | c; a.bg &= ~DIM; mine.fg = a.fg; } catch { mine = null; }
-    }
-    return true;
+    if (off) return false;
+    try {
+      const a = ih._curAttrData;
+      if ((a.fg & CM) === RGB && !(a.bg & DIM)) { const real = baked.get(dimKey(a.fg, a.bg)); if (real !== undefined) { a.fg = (a.fg & ~COLOUR) | real; a.bg |= DIM; } }
+      ih.charAttributes(params);
+      if (a.bg & DIM && !(a.fg & INVERSE)) { const bg = a.bg & ~DIM, fg = (a.fg & ~COLOUR) | dimBits(a.fg, bg, !!(a.fg & BOLD), lookNow()); remember(fg, bg, a.fg); a.fg = fg; a.bg = bg; }
+      return true;
+    } catch { off = true; return false; } // xterm's own SGR runs next (SGR is idempotent: a second pass changes nothing)
   });
+  /** the theme changed: every dim cell this hook drew (scrollback, both screens, the saved cursors, the pen) takes the new dim form */
+  const retheme = (look) => {
+    if (off || !baked.size) return;
+    try {
+      const next = new Map(), was = new Map(baked); baked.clear();
+      for (const [k, real] of was) { const [, bg, bold] = k.split("|").map(Number), c = dimBits(real, bg, !!bold, look); next.set(k, c); baked.set(`${c & 0xffffff}|${bg}|${bold}`, real); }
+      const fix = (fg, bg) => { if ((fg & CM) !== RGB) return fg; const c = next.get(dimKey(fg, bg)); return c === undefined ? fg : (fg & ~COLOUR) | c; };
+      const buffers = core._bufferService?.buffers;
+      for (const b of [buffers?.normal, buffers?.alt]) {
+        if (!b) continue;
+        for (let y = 0; y < b.lines.length; y++) { const d = b.lines.get(y)?._data; if (!d) continue; for (let i = 0; i + 2 < d.length; i += 3) d[i + 1] = fix(d[i + 1], d[i + 2]); }
+        if (b.savedCurAttrData) b.savedCurAttrData.fg = fix(b.savedCurAttrData.fg, b.savedCurAttrData.bg);
+      }
+      ih._curAttrData.fg = fix(ih._curAttrData.fg, ih._curAttrData.bg);
+      term.refresh(0, term.rows - 1);
+    } catch { off = true; }
+  };
+  return { retheme, baked };
 }
 /** A terminal drawn into its host: fitted when the host's size changes, and on the GPU while on screen. */
 function mount(p, term, fit) {
-  term.open(p.host); p.term = term; p.fit = fit; unicode11(term); wheelRows(p.host, term); dimAA(term);
-  const sized = () => { try { glSync(p); if (p.host.isConnected && p.host.clientWidth) fit.fit(); } catch {} };
-  try { new ResizeObserver(sized).observe(p.host); } catch {}
+  term.open(p.host); p.term = term; p.fit = fit; unicode11(term); wheelRows(p.host, term); p.dim = dimAA(term);
+  const sized = () => { try { glSync(p); if (p.term && p.host.isConnected && p.host.clientWidth) fit.fit(); } catch {} };
+  try { p.ro = new ResizeObserver(sized); p.ro.observe(p.host); } catch {}
   sized();
 }
 // a renderer measures its cells itself (the canvas's font metrics are not the DOM's): fitted again once it has, a frame later
 const refit = (p) => requestAnimationFrame(() => { try { if (p.term && p.host.isConnected && p.host.clientWidth) p.fit?.fit(); } catch {} });
-function unmount(p) { glDrop(p); try { p.term?.dispose(); } catch {} }
+/** the pane is done: its observer stops (a resize after this never loads an addon on a disposed terminal), its context goes */
+function unmount(p) { try { p.ro?.disconnect(); } catch {} p.ro = null; glDrop(p); const t = p.term; p.term = null; p.dim = null; try { t?.dispose(); } catch {} }
 function pane(t) {
   let p = TM.panes.get(t.id); if (p) return p;
   p = { host: h("div", { class: "wt-xterm", "data-term-host": t.id }), term: null, fit: null, queue: "", sending: Promise.resolve(), flushT: null, sizeT: null, err: null };
   TM.panes.set(t.id, p);
   xterm().then(() => {
+    if (TM.panes.get(t.id) !== p) return; // closed (or restarted) while xterm loaded: nothing to draw into
     // colours that read (public/term-theme.js): the 16 ANSI colours and their dim forms at 4.5:1 on this background, and
     // xterm keeps any other colour a program asks for (256-colour, truecolor) at 4.5:1 too
     const TT = window.crewTermTheme, { theme, dim } = TT.themeFor(css("--term-surface", css("--surface-2", "#111111")), css("--text", "#dddddd"), css("--accent", "#6699ff"));
@@ -327,8 +359,8 @@ function pane(t) {
 // side's colours at once (warm paper or warm black, docs/units/web-terminal.md "Colours"), its scrollback kept
 function retheme() {
   const TT = window.crewTermTheme; if (!TT) return;
-  LOOK = null; const { theme, dim } = lookNow();
-  for (const [id, p] of [...TM.panes, ...TM.sbPanes]) { if (!p.term) continue; try { p.term.options.theme = theme; if (p.dimEl) p.dimEl.textContent = TT.dimCss(`[data-term-host="${CSS.escape(id)}"]`, dim); } catch {} }
+  LOOK = null; const look = lookNow(), { theme, dim } = look;
+  for (const [id, p] of [...TM.panes, ...TM.sbPanes]) { if (!p.term) continue; try { p.term.options.theme = theme; if (p.dimEl) p.dimEl.textContent = TT.dimCss(`[data-term-host="${CSS.escape(id)}"]`, dim); p.dim?.retheme(look); } catch {} }
 }
 try { new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); matchMedia("(prefers-color-scheme: dark)").addEventListener("change", retheme); } catch {}
 // ---------- output: every pane's terminal on one stream (GET /api/terminals/mux) ----------

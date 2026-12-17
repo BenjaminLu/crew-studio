@@ -324,7 +324,10 @@ two full-screen TUIs (colours, CJK, a spinner, streaming text) on the Terminals 
 - A page gets a limited number of WebGL contexts (Chrome loses the oldest past 16) and the Terminals page may hold many
   terminals in its tabs: only a terminal whose host is on the page with a size holds one, at most eight at once. A pane
   that leaves the screen (another tab, a closed pane, the Mission page left) gives its context back, and a terminal on
-  screen that waited takes it; the others are drawn by the DOM renderer meanwhile.
+  screen that waited takes it; the others are drawn by the DOM renderer meanwhile. A context given back is let go of at
+  once (`WEBGL_lose_context`): the addon's own dispose left it to the garbage collector, the browser counted it live until
+  then, and a pane coming and going quickly beside an idle one passed 16 and evicted the idle one's. A closed pane stops
+  watching its size and lets go of its terminal, so nothing is loaded on a disposed terminal.
 - A context the browser loses (the GPU process restarted, too many contexts) sends that terminal back to the DOM
   renderer for good; one the addon cannot make (no WebGL2) does the same.
 - WebGL drawn in software (no GPU, or a blocklisted one: SwiftShader, llvmpipe; `failIfMajorPerformanceCaveat` or the
@@ -333,8 +336,11 @@ two full-screen TUIs (colours, CJK, a spinner, streaming text) on the Terminals 
 - A renderer measures its cells itself (the canvas's font metrics are not the DOM's), so the terminal is fitted again a
   frame after the GPU renderer comes or goes.
 
-`tests/terminal-gpu-ui.mjs` checks the eight-context bound, the slot a closed pane or another tab gives back, the fall
-back after a lost context and the DOM renderer under software WebGL (with a stub addon: a headless browser has no GPU).
+`tests/terminal-gpu-ui.mjs` checks the eight-context bound, the slot a closed pane, another tab or the Mission page
+left gives back, a Task's sandbox pane, the fall back after a lost context and the DOM renderer under software WebGL
+(with a stub addon: a headless browser has no GPU); then the real addon on SwiftShader (its probe answering as a GPU),
+with every context the page makes held as an unrun garbage collector would: only the ones in use stay live, and an idle
+terminal keeps its context while the pane beside it comes and goes 40 times.
 
 What was measured and left out: writes batched per animation frame (xterm already parses on a timer and draws on the
 next frame; batching saved 4 ms a second and added a frame, 16 ms, to every echo), input without the 8 ms wait or over
@@ -372,8 +378,13 @@ opacity, which halves the contrast), on the terminal's background and on each AN
 against that background. The GPU renderer draws dim at half opacity with no hook for the page's CSS, so the colour goes
 into the buffer instead: as a program sets SGR 2, terminals.js runs xterm's own SGR, then gives the cell that dim form as
 its colour and takes the dim flag off (`dimDrawn` in `public/term-theme.js`; 256-colour and truecolor dim cells keep AA
-where their colour has it); SGR 22 or 0 gives back the program's colour. It goes through xterm's input handler, a private
-API of the pinned 6.0.0 (without it SGR is xterm's as before), and leaves an inverse dim cell to xterm. Both renderers
+where their colour has it); SGR 22 or 0 gives back the program's colour. Which colours are such dim forms is kept per
+terminal (the colour, the cell's background and bold, to the program's colour), so the attributes themselves say it: a
+cursor save and restore (DECSC/DECRC) that brings back the dim pen still gives the program's colour back at the next SGR,
+and a theme switch redraws every dim cell already in the terminal (scrollback, both screens, the saved cursors) in the new
+theme's dim forms. A program's own truecolor that is exactly a dim form on the same background reads as dim. It goes
+through xterm's input handler, a private API of the pinned 6.0.0: anything of it missing, or any throw, turns the hook off
+for that terminal and xterm's own SGR runs (dim at half opacity on the GPU); an inverse dim cell is xterm's. Both renderers
 draw what is in the buffer, so they agree; the dim CSS below still draws the cells it covers in the DOM renderer; a colour that does not read on a background stays itself there, and xterm moves it. These
 rules carry no `!important`: a colour xterm sets on a cell itself (its minimum contrast, inline) always wins. Any other colour a program asks for (256-colour, truecolor, as Claude Code's greys
 are) xterm keeps at 4.5:1 itself (`minimumContrastRatio`). The selection (focused and not) and the cursor are 3:1 or more against the surface (WCAG's
