@@ -93,7 +93,25 @@ try {
   const listed = S.homes(home).find((x) => x.id === "claude");
   ok(listed?.exists && listed.skills.some((s) => s.dir === "my-notes" && s.description === "The captain's own note rules"), "the ~/.claude/skills home lists the fake skill", JSON.stringify(listed));
   const r = S.importHome("claude", "my-notes", "captain", home);
-  ok(r.created && r.version.sourceKind === "home" && r.version.source === "~/.claude/skills/my-notes" && S.library().some((s) => s.id === "my-notes") && S.library().length >= 11, "importing from ~/.claude/skills adds it beside the built-in library", JSON.stringify(r.version)); }
+  ok(r.created && r.version.sourceKind === "home" && r.version.source === "~/.claude/skills/my-notes" && S.library().some((s) => s.id === "my-notes") && S.library().length >= 11, "importing from ~/.claude/skills adds it beside the built-in library", JSON.stringify(r.version));
+  // it follows its folder (src/skills.ts followLocal): read again, a changed folder is the next version under the same id and
+  // source (even with another name in its frontmatter); the same folder adds nothing; a folder that is gone keeps the newest
+  (S as any).localHome = home;
+  const lib0 = () => S.library().find((s) => s.id === "my-notes") as any;
+  ok(lib0()?.local?.folder === "~/.claude/skills/my-notes", "a skills-home import follows its folder", JSON.stringify(lib0()?.local));
+  writeFileSync(join(dir, "SKILL.md"), "---\nname: renamed-notes\ndescription: The captain's own note rules, changed\n---\n\nNOTES BODY CHANGED\n");
+  const f1 = (S as any).followLocal?.("my-notes"), f2 = (S as any).followLocal?.("my-notes");
+  ok(f1?.state === "updated" && f1.v === 2 && f1.from === 1 && f2?.state === "same" && f2.v === 2 && lib0()?.current === 2 && lib0()?.source === "~/.claude/skills/my-notes" && !S.library().some((s) => s.id === "renamed-notes")
+    && S.body("my-notes", 2, lib0().sha256).includes("NOTES BODY CHANGED"), "a changed folder is the next version (same id and source); read again unchanged, nothing new", JSON.stringify({ f1, f2 }));
+  rmSync(dir, { recursive: true, force: true });
+  const f3 = (S as any).followLocal?.("my-notes");
+  ok(f3?.state === "unavailable" && f3.v === 2 && /no folder at ~\/\.claude\/skills\/my-notes/.test(f3.reason) && lib0()?.current === 2, "a folder that is gone keeps the newest recorded version, with the reason", JSON.stringify(f3));
+  // a folder import of a folder directly in a skills home follows it too; a folder elsewhere, or nested deeper, is a snapshot
+  const direct = join(home, ".codex", "skills", "codex-notes"), deeper = join(home, ".codex", "skills", "group", "deep-notes"), other = join(checkedTempDir("crew-skill-library-other-"), "other-notes");
+  for (const [d, n] of [[direct, "codex-notes"], [deeper, "deep-notes"], [other, "other-notes"]]) { mkdirSync(d, { recursive: true }); writeFileSync(join(d, "SKILL.md"), `---\nname: ${n}\ndescription: notes\n---\n\n${n}\n`); S.importFolder(d, "captain"); }
+  const loc = (id: string) => (S.library().find((s) => s.id === id) as any)?.local ?? null;
+  ok(loc("codex-notes")?.folder === "~/.codex/skills/codex-notes" && loc("deep-notes") === null && loc("other-notes") === null && (S as any).followLocal?.("other-notes") === null,
+    "a folder directly in ~/.codex/skills follows it; a nested folder or one elsewhere is a snapshot", JSON.stringify([loc("codex-notes"), loc("deep-notes"), loc("other-notes")])); }
 
 console.log(`\nskill-library: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -11,7 +11,11 @@ What:
 - Import a skill from a local folder holding a SKILL.md, from a skills home directory
   (`~/.claude/skills`, `~/.codex/skills`, picked from a list), or from a public https git URL
   (read-only, no credentials). The import is the captain's act in the UI (session cookie plus
-  Origin), and it copies the skill into Studio as an immutable version with its hash.
+  Origin), and it copies the skill into Studio as an immutable version with its hash. A skill
+  from a folder in a skills home follows that folder in the review room: each run reads it again
+  and a change is the next version (docs/units/review-room.md, "A skill from your own skills
+  folder"); the Skills page shows the folder and 「跟著本機更新」. A pin on a workflow node stays
+  the version it names.
 - An agent node keeps its role skill and adds an ordered list of enabled skills. In the
   workflow editor's node panel, the captain turns skills on or off and orders them. Each such
   edit is a new workflow version, and its diff names the skills.

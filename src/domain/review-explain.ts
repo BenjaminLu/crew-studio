@@ -44,6 +44,7 @@ import { sweepHolders } from "../runtime/checks";
 import { hostPython, resolveNode, type Runtime } from "../skillpkg/runtimes";
 import { signal } from "../retro-signals";
 import { BATON_ADAPTER, BATON_PIN, batonUpstreamOf, isBaton, isPinnedBaton } from "./review-baton";
+import { LOCAL_BY, type LocalFollow } from "../skills";
 
 const SKILL_ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
@@ -149,9 +150,12 @@ export type ScriptLine = { script: string; args: string; outcome: "ok" | "fail" 
 type Round = { n: number; job: string | null; status: string; tools: number; cost: any; at: string; ended: string | null; error: string | null; scripts?: ScriptCall[] };
 type XRun = { n: number; kind: "generate" | "ask"; skill: Pin; status: "running" | "done" | "failed" | "stopped"; by: string; at: string; ended: string | null;
   provider: string; model: string; effort: string | null; confirm: string; limitMin: number; rounds: Round[]; cost: any; error: string | null; stop?: string;
-  progress: { at: string; text: string; script?: ScriptLine }[];
+  progress: { at: string; text: string; script?: ScriptLine; /** the run's skills-folder line (the page words it from `local`) */ local?: true }[];
   /** the captain's decision on the version's scripts made with this run's confirmation (docs/units/skill-packages.md §3) */
   decided?: "approved" | "text-only";
+  /** a generation of a skill that follows the captain's own skills folder: what Studio found there before this run (a new
+   *  version, the same content, or the folder unavailable and the newest recorded version used, with why) */
+  local?: LocalFollow;
   /** Studio preparing the version's env (its lockfiles) before the first round: running, done, failed with the reasons, or left
    *  (the run was stopped, or passed its safety limit, while it ran; the prepare itself goes on for the version) */
   prepare?: { state: "running" | "done" | "failed" | "left"; at: string; reasons?: { en: string; zh: string }[] };
@@ -496,7 +500,7 @@ export function installExplainer(d: ExplainerDeps) {
       rounds: kind === "ask" ? { en: "The room's tutor answers in the chat. It never changes the page and never makes a new version: Generate again does that.", zh: "審查室的導師在對話框回答，不會改頁面、也不會產生新版本；要改頁面請按重新產生。" }
         : { en: "No round cap: the skill keeps going until it is satisfied, you stop it, or the safety limit passes. It runs in the background; you can leave the room.", zh: "不限輪數：skill 會一直做到它滿意、你按停止，或到安全時限為止。在背景跑，可以先離開。" },
       materials: (([M, MZ]) => kind === "generate" ? { en: M, zh: MZ } : { en: ["the page you are looking at (its text and the context it embeds), read only", "your question and this room's earlier answers", ...M], zh: ["你正在看的這一版頁面（文字和內嵌的脈絡），唯讀", "你的問題和這間審查室之前的回答", ...MZ] })(k.kind === "doc" ? [DOC_MATERIALS, DOC_MATERIALS_ZH] : [MATERIALS, MATERIALS_ZH]),
-      expected: expected(st, p.id, kind), cost: costs(st, p.id, kind), isolation: ISOLATION, scripts,
+      expected: expected(st, p.id, kind), cost: costs(st, p.id, kind), isolation: ISOLATION, scripts, local: kind === "ask" ? null : localOf(p.id),
       // the version's decision: pending asks the captain to pick with this confirmation (bound to the hashes shown); decided, shown
       decide: dec ? (dec.state === "pending" ? dec : { state: dec.state, via: dec.via, at: dec.at, ready: dec.ready }) : null };
   };
@@ -512,16 +516,30 @@ export function installExplainer(d: ExplainerDeps) {
   };
   /** the skill a room is explained with: the captain's pick, else its first page's, else Studio's default skill */
   // the tutor's board is gone from the page: a room once set to it (tutor) is explained with the default skill like any other
-  const selectedOf = (k: any, st: XState) => st.selected ?? firstOf(k, st)?.sel ?? defaultSel();
+  // a skill that follows the captain's own folder is picked by its id: the newest version, whatever version was current at the pick
+  const selectedOf = (k: any, st: XState) => { const sel = st.selected; if (!sel) return firstOf(k, st)?.sel ?? defaultSel();
+    const s = library().find((x) => x.id === sel.id); return s?.local ? { id: sel.id, v: s.current as number } : sel; };
   /** The built-in baton, exactly as pinned (src/domain/review-baton.ts): its scripts are approved in advance, the captain's
-   *  decision, recorded once in the signed approvals ledger (via builtin-pin). A changed file or another skill decides as before. */
+   *  decision, recorded once in the signed approvals ledger (via builtin-pin). A skill that follows the captain's own skills
+   *  folder is the captain's own code: each version read from it is approved the same way (via local-skills-home), unless the
+   *  captain already decided that version. A changed built-in or any other skill decides as before. */
   const preapproved = new Set<string>();
   const preapprove = (id: string) => {
-    const s = library().find((x) => x.id === id); if (!s || !isPinnedBaton(s)) return;
+    const s = library().find((x) => x.id === id); if (!s) return; const local = !!s.local; if (!local && !isPinnedBaton(s)) return;
     const key = `${s.id}@v${s.current}`, pk: SkillPackages | null = engine.deps.skillPackages ?? null; if (preapproved.has(key) || !pk) return;
-    try { if (pk.isScript(s.id, s.current) && !pk.decision(s.id, s.current)) pk.decide(s.id, s.current, "approved", "captain (built-in baton, approved in advance)", "builtin-pin"); preapproved.add(key); }
+    try { if (pk.isScript(s.id, s.current) && !pk.decision(s.id, s.current)) pk.decide(s.id, s.current, "approved", local ? LOCAL_BY : "captain (built-in baton, approved in advance)", local ? "local-skills-home" : "builtin-pin"); preapproved.add(key); }
     catch { /* not decidable (its files changed on disk since it was recorded): it stays pending and asks */ }
   };
+  /** Before a run (and a pick) of a skill that follows the captain's own skills folder: the folder read again (a changed one is
+   *  the skill's next version) and that version's scripts approved by the captain's standing decision. null: not such a skill. */
+  const followed = new Map<string, LocalFollow>();
+  const follow = (id: unknown): LocalFollow | null => {
+    const sid = String(id ?? ""); if (!SKILL_ID.test(sid)) return null;
+    let r: LocalFollow | null = null; try { r = engine.skillLibrary().followLocal(sid); } catch {}
+    if (!r) return null; followed.set(sid, r); preapprove(sid); return r; };
+  /** what the room says of a follows-local skill: its folder, and what the last read of it found (if it was read) */
+  const localOf = (id: string) => { const s = library().find((x) => x.id === id); if (!s?.local) return null; const f = followed.get(id);
+    return { folder: s.local.folder as string, ...(f && f.v === s.current ? { state: f.state, ...(f.reason ? { reason: f.reason } : {}) } : {}) }; };
   /** Whether opening this room starts the default skill's generation by itself, and why not: once per head (a run Studio started
    *  or tried to start for it, whatever its end, counts: a failure is never retried by itself), only for the default skill (in
    *  a room with no page yet, the one its Mission asked for), only in a room that still takes paid runs, is not archived and has
@@ -587,7 +605,7 @@ export function installExplainer(d: ExplainerDeps) {
     // the captain's own skills (imported from a folder, a skills home or git) first, then the ones Studio ships in its library
     const own = (s: any) => !!s.sourceKind && s.sourceKind !== "builtin", first = firstOf(k, st);
     return { first: first ? { mission: first.mission, skill: first.skill, missing: !first.sel } : null,
-      selected: selectedOf(k, st), tutor: !!st.tutor, auto: autoOf(k), skills: library().map((s) => ({ id: s.id, name: nameOf(s), description: clip(s.description, 300), v: s.current, source: s.sourceKind ?? null, own: own(s) })).sort((a, b) => Number(!a.own) - Number(!b.own)),
+      selected: selectedOf(k, st), tutor: !!st.tutor, auto: autoOf(k), skills: library().map((s) => ({ id: s.id, name: nameOf(s), description: clip(s.description, 300), v: s.current, source: s.sourceKind ?? null, own: own(s), local: s.local?.folder ?? null })).sort((a, b) => Number(!a.own) - Number(!b.own)),
       // each version names the skill version it was made with; a built-in baton's also its upstream commit (from the run's pin)
       versions: st.versions.map((v) => { const pin = st.runs.find((r) => r.n === v.run)?.skill as any, up = batonUpstreamOf(pin);
         return up ? { ...v, skill: { ...v.skill, upstream: up.slice(0, 7) } } : v; }), runs: st.runs.map((r) => ({ ...r, progress: r.progress.slice(-30) })), running: live ? live.run : null, consent: st.consent ?? null,
@@ -839,6 +857,8 @@ export function installExplainer(d: ExplainerDeps) {
       subj = d.subjectRecord(k, s, room);
       run.progress.push({ at: now(), text: "Studio is reading the materials (read-only)" }); save(); d.notify(k);
       const mats = await materials(k, s, room, ws.mat);
+      // the captain's skills folder could not be read: this run is the newest version Studio recorded, and says so
+      if (run.local?.state === "unavailable") { run.progress.push({ at: now(), text: `Studio could not read ${run.local.folder} (${run.local.reason ?? "unavailable"}): this run uses the newest recorded version, v${run.local.v}`, local: true }); save(); d.notify(k); }
       if (run.kind === "ask" && from) mats.push(...versionMaterials(k, from, ws.mat));
       // a version approved with scripts runs on its prepared env: Studio prepares it now (or waits for the prepare in flight);
       // a prepare that fails (or a runtime that is missing) stops the run with its reason
@@ -943,6 +963,8 @@ export function installExplainer(d: ExplainerDeps) {
     }
     // a follow-up runs with the skill that made the version asked about (an older version in the rail may be another skill's)
     const skill = kind === "ask" ? from!.skill.id : a.skill;
+    // a skill that follows the captain's own folder: read now, so the run is the folder as it is (or says why it is not)
+    const local = follow(skill);
     let o0: any = offer(k, skill, kind, prompt, from);
     const standing = () => kind === "ask" && a.confirm !== o0.hash && read(k).consent?.plan === o0.hash;
     // the models are read again before the tutor is settled: for a run about to start, and for an offer that found no tutor (an
@@ -996,7 +1018,7 @@ export function installExplainer(d: ExplainerDeps) {
       st.consent = { plan: plan2, by: clip(by || "captain", 80), at: now() }; }
     else if (kind === "ask" && a.confirm === o0.hash && st.consent) delete st.consent;
     run = { n: (st.runs.at(-1)?.n ?? 0) + 1, kind, skill: pin, status: "running", by: clip(by || "captain", 80), at: now(), ended: null, provider: adm.provider?.id ?? tutor.pick.provider, model: adm.provider?.model ?? tutor.pick.model ?? "",
-      effort: tutor.pick.effort ?? null, confirm: o0.hash, limitMin: o0.limitMin, rounds: [], cost: null, error: null, progress: [], from: from?.n ?? null, version: null, ...(decided ? { decided } : {}), ...(kind === "ask" ? { question, ...(pictures.length ? { attachments: pictures.map((x) => x.ref) } : {}) } : { prompt }), ...(agreed ? { auto: true } : {}), head: s.head, ...(a.opened === true ? { opened: true } : {}) };
+      effort: tutor.pick.effort ?? null, confirm: o0.hash, limitMin: o0.limitMin, rounds: [], cost: null, error: null, progress: [], from: from?.n ?? null, version: null, ...(decided ? { decided } : {}), ...(kind === "generate" && local ? { local } : {}), ...(kind === "ask" ? { question, ...(pictures.length ? { attachments: pictures.map((x) => x.ref) } : {}) } : { prompt }), ...(agreed ? { auto: true } : {}), head: s.head, ...(a.opened === true ? { opened: true } : {}) };
     st.runs.push(run); if (st.runs.length > 500) st.runs.splice(0, st.runs.length - 500); write(k, st);
     if (pictures.length) filesOfRoom(k).markSent(pictures.map((x) => x.ref.id)); // the question keeps them from now on, however it ends
     // the run's workspace: the skill's supporting files (a read-only copy), the output folder (a follow-up's starts as its version)
@@ -1015,7 +1037,7 @@ export function installExplainer(d: ExplainerDeps) {
     // a question reads the version it is about from the materials (version/), read-only: there is no output to change; its files are checked now (a version whose files are gone or changed is refused, not answered without its page)
     if (from) for (const f of from.files) fileOf(k, from, f.path);
     running.set(k.id, { run: run.n, job: null, stop: null }); d.notify(k);
-    try { engine.record(adm.x, "review-room-explain-start", { head: s.head, data: { schema: 1, card: k.id, explain: run.n, kind: run.kind, skill: { id: pin.id, v: pin.v, sha256: pin.sha256, filesSha256: pin.filesSha256 }, provider: run.provider, model: run.model, effort: run.effort, confirm: run.confirm, ...(run.auto ? { consent: true } : {}), ...(run.opened ? { opened: true } : {}), ...(run.kind === "generate" ? { promptSha256: sha(run.prompt ?? "") } : {}), limitMin: run.limitMin, from: run.from, ...(run.attachments ? { attachments: run.attachments.map((x) => x.id) } : {}), ...(decided ? { decided } : {}),
+    try { engine.record(adm.x, "review-room-explain-start", { head: s.head, data: { schema: 1, card: k.id, explain: run.n, kind: run.kind, skill: { id: pin.id, v: pin.v, sha256: pin.sha256, filesSha256: pin.filesSha256 }, provider: run.provider, model: run.model, effort: run.effort, confirm: run.confirm, ...(run.auto ? { consent: true } : {}), ...(run.opened ? { opened: true } : {}), ...(run.kind === "generate" ? { promptSha256: sha(run.prompt ?? "") } : {}), limitMin: run.limitMin, from: run.from, ...(run.attachments ? { attachments: run.attachments.map((x) => x.id) } : {}), ...(decided ? { decided } : {}), ...(run.local ? { local: run.local } : {}),
       scripts: plan ? { run: plan.run, interpreters: plan.interpreters, network: plan.network, credentials: plan.credentials, browser: !!plan.browser } : null } } as any); } catch {}
     void loop(k, s, room, run, adm, ws, skillFiles, from, plan);
     } catch (e: any) {
@@ -1040,12 +1062,14 @@ export function installExplainer(d: ExplainerDeps) {
   return {
     view(id: string) { return viewOf(d.keyOf(id)); },
     /** kind ask: the offer of a follow-up on version v (its own skill; the newest version when v is not given) */
-    offer(id: string, skill: unknown, kind: unknown, v?: unknown, prompt: unknown = null) { const k = d.keyOf(id), st = read(k);
-      if (kind !== "ask") return offer(k, skill, "generate", prompt); const x = st.versions.find((y) => y.n === Number(v)) ?? st.versions.at(-1);
+    /** o.follow (the page's POST, never a GET): a skill that follows the captain's own folder is read again first, so the offer
+     *  names the version the run will be */
+    offer(id: string, skill: unknown, kind: unknown, v?: unknown, prompt: unknown = null, o: { follow?: boolean } = {}) { const k = d.keyOf(id), st = read(k);
+      if (kind !== "ask") { if (o.follow) follow(skill); return offer(k, skill, "generate", prompt); } const x = st.versions.find((y) => y.n === Number(v)) ?? st.versions.at(-1);
       return x ? offer(k, x.skill.id, "ask", null, x) : { error: "There is no output to ask about yet / 還沒有可以追問的產出", code: "not_found" }; },
     /** the room's way of explaining: the built-in tutor (null) or a library skill; free, nothing runs */
     select(id: string, skill: unknown) { const k = d.keyOf(id), st = read(k);
-      if (skill === null || skill === "tutor") { st.selected = null; delete st.tutor; } else { preapprove(String(skill)); const p = pinOf(skill).pin; st.selected = { id: p.id, v: p.v }; delete st.tutor; }
+      if (skill === null || skill === "tutor") { st.selected = null; delete st.tutor; } else { follow(skill); preapprove(String(skill)); const p = pinOf(skill).pin; st.selected = { id: p.id, v: p.v }; delete st.tutor; }
       write(k, st); d.notify(k); return viewOf(k); },
     generate(id: string, a: any, by: string) { return start(id, "generate", { skill: a?.skill, confirm: a?.confirm, prompt: a?.prompt, skillDecision: a?.skillDecision }, by); },
     /** the captain opened the room: the default skill's generation for this head starts by itself when it is due; retry: once more

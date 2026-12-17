@@ -909,7 +909,7 @@ export function createRuntime(d: RuntimeDeps) {
           if (req.method !== "POST" || xr[3] || !["select", "generate", "ask", "attach", "stop", "offer", "auto"].includes(op)) return json({ error: "POST /api/review-room/<room>/explain/(select|generate|ask|attach|stop|offer|auto)" }, 405);
           if (who.kind !== "desktop") return json({ error: "Only the captain on this Mac runs the room's skill / 只有這台 Mac 上的船長能執行審查室的 skill", code: "desktopOnly" }, 403);
           // a generation's offer for the captain's instructions: only ever in a body (never a URL, so never in a log); the GET is the prefill's
-          if (op === "offer") return json(X.offer(id, b?.skill ?? null, b?.kind ?? null, b?.v ?? null, typeof b?.prompt === "string" ? b.prompt : null));
+          if (op === "offer") return json(X.offer(id, b?.skill ?? null, b?.kind ?? null, b?.v ?? null, typeof b?.prompt === "string" ? b.prompt : null, { follow: true }));
           if (op === "select") return json(X.select(id, b?.skill ?? null));
           if (op === "attach") return json(X.attach(id, b ?? {}));
           if (op === "stop") return json(X.stop(id));

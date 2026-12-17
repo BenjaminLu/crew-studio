@@ -47,7 +47,7 @@ export function createSkillRoutes(o: { skills: Skills; defs: () => WorkflowDefs 
     const n = versionOf(asked, lib.current); if (!Number.isFinite(n)) throw new SkillViewError("version is a whole number", 400);
     const got = o.skills.libText(id, n); if (!got) throw new SkillViewError(`skill ${id} has no version ${n}`, 404);
     const { rec, text } = got;
-    return { id, name: rec.name, description: rec.description, fits: lib.fits, source: rec.source, sourceKind: rec.sourceKind, version: rec.n, latest: lib.current,
+    return { id, name: rec.name, description: rec.description, fits: lib.fits, source: rec.source, sourceKind: rec.sourceKind, local: lib.local, version: rec.n, latest: lib.current,
       versions: lib.versions, sha256: rec.sha256, bytes: rec.bytes, createdAt: rec.createdAt, by: rec.by, text, frontmatter: splitFrontmatter(text).fm, ignored: rec.ignored,
       files: o.skills.libFiles(id, rec.n), skipped: rec.skipped, fileCap: SKILL_VIEW_FILE_CAP, usedBy: usedBy()[id] ?? [], usedBySeats: seatsUsing(id), scripts: (() => { try { return o.scripts?.(id, rec.n) ?? null; } catch { return null; } })() };
   };

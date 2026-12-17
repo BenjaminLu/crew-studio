@@ -365,6 +365,8 @@ body[data-focus="room"] .main { overflow: hidden !important; padding: 0 !importa
 .rx-opt { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; width: 100%; text-align: left; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; cursor: pointer; background: var(--surface); color: var(--text); font: inherit; }
 .rx-opt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface)); }
 .rx-opt small { grid-column: 1; color: var(--text-3); }
+.rx-opt .rx-local { grid-column: 1; font-size: 12px; }
+.rx-local .mono { font: 500 11px var(--f-mono, ui-monospace, monospace); }
 .rx-optout { grid-column: 2; grid-row: 1 / span 2; align-self: center; font: 500 11px var(--f-mono, ui-monospace, monospace); color: var(--text-3); white-space: nowrap; }
 .rx-cost { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 13px; background: var(--surface-2); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
 .rx-cost > span:nth-child(odd) { color: var(--text-3); }
