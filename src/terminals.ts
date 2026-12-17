@@ -558,17 +558,17 @@ export class Terminals {
     try { return await this.create({ mission, cwd, preset: "claude", cols: size.cols, rows: size.rows }, by, false, launch); }
     finally { this.leading.delete(mission); }
   }
-  /** The lead's arguments: the permission mode pinned to "default" (Claude Code asks before it edits or runs anything,
-   *  whatever the captain's own settings say: never a bypass), the model, then either `--resume <session>` (the Mission's
+  /** The lead's arguments: the permission mode pinned to "auto" (Claude Code's classifier lets routine steps through and asks
+   *  only for risky ones, whatever the captain's own settings say: never a bypass), the model, then either `--resume <session>` (the Mission's
    *  conversation, no message: nothing is sent) or a new `--session-id` and the brief made now from the Mission. */
   private leadLaunch(mission: string, model: string, session: string | null): OwnLaunch {
     if (session) {
       if (!LEAD_SESSION.test(session)) throw new TermError(500, "the lead's recorded conversation is not a session id", "session");
-      return { role: "lead", model, session, resume: true, args: ["--permission-mode", "default", "--model", model, "--resume", session], shown: `claude --permission-mode default --model ${model} --resume <the conversation of ${mission}>` };
+      return { role: "lead", model, session, resume: true, args: ["--permission-mode", "auto", "--model", model, "--resume", session], shown: `claude --permission-mode auto --model ${model} --resume <the conversation of ${mission}>` };
     }
     const brief = this.o.missions?.brief?.(mission); if (!brief) throw new TermError(501, "the Mission's brief cannot be made here", "brief");
     const id = randomUUID();
-    return { role: "lead", model, session: id, resume: false, args: ["--permission-mode", "default", "--model", model, "--session-id", id, brief], shown: `claude --permission-mode default --model ${model} --session-id <a new conversation> "<the brief of ${mission}>"` };
+    return { role: "lead", model, session: id, resume: false, args: ["--permission-mode", "auto", "--model", model, "--session-id", id, brief], shown: `claude --permission-mode auto --model ${model} --session-id <a new conversation> "<the brief of ${mission}>"` };
   }
   /** A lead started: its conversation is the Mission's now (missions.ts MissionLead), and a new interval opens in `alive`.
    *  The Mission's first lead start is kept; a Mission with no intervals yet (its leads from before Studio recorded them)
@@ -590,7 +590,7 @@ export class Terminals {
   }
   /** A lead's arguments with its hook's settings file (after the permission mode: the brief stays last), and the line shown. */
   private withHook(launch: OwnLaunch, settings: string): { args: string[]; shown: string } {
-    return { args: [...launch.args.slice(0, 2), "--settings", settings, ...launch.args.slice(2)], shown: launch.shown.replace("--permission-mode default ", "--permission-mode default --settings <Studio's PR hook> ") };
+    return { args: [...launch.args.slice(0, 2), "--settings", settings, ...launch.args.slice(2)], shown: launch.shown.replace("--permission-mode auto ", "--permission-mode auto --settings <Studio's PR hook> ") };
   }
   /** The Missions' workflow Tasks as read-only panes (a phone gets no worktree path). */
   sandboxes(desktop = true): Sandbox[] { let l: Sandbox[] = []; try { l = this.o.missions?.sandboxes?.() ?? []; } catch {} return desktop ? l : l.map((x) => ({ ...x, worktree: null })); }

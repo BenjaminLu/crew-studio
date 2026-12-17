@@ -130,11 +130,11 @@ try {
   const lead = r1.j.terminal;
   ok(lead.cwd === ledger && lead.preset === "claude" && lead.kind === "claude" && lead.label === "Lead agent", "it is Claude Code, in the first folder the Mission knows", JSON.stringify({ cwd: lead.cwd, preset: lead.preset, label: lead.label }));
   const argv = await until(() => argsOf()?.length === 7 && argsOf());
-  ok(Array.isArray(argv) && argv[0] === "--permission-mode" && argv[1] === "default" && argv[2] === "--model" && argv[3] === "opus" && argv[4] === "--session-id" && /^[0-9a-f-]{36}$/.test(argv[5]) && argv.length === 7 && argv[6] === port.brief!(m1.id),
-    "claude runs with --permission-mode default, --model opus, a new --session-id and the brief as its first message", JSON.stringify(argv)?.slice(0, 200));
-  ok(!argv?.some((a: string) => /dangerously|bypass|skip-permissions|acceptEdits|^auto$/i.test(a) && a !== argv?.[6]), "the permission mode is pinned to default: never a bypass, whatever the captain's own settings say");
+  ok(Array.isArray(argv) && argv[0] === "--permission-mode" && argv[1] === "auto" && argv[2] === "--model" && argv[3] === "opus" && argv[4] === "--session-id" && /^[0-9a-f-]{36}$/.test(argv[5]) && argv.length === 7 && argv[6] === port.brief!(m1.id),
+    "claude runs with --permission-mode auto, --model opus, a new --session-id and the brief as its first message", JSON.stringify(argv)?.slice(0, 200));
+  ok(!argv?.some((a: string) => /dangerously|bypass|skip-permissions|acceptEdits|dontAsk/i.test(a) && a !== argv?.[6]) && argv?.filter((a: string) => a === "--permission-mode").length === 1, "the permission mode is pinned to auto: never a bypass, whatever the captain's own settings say");
   const session1 = argv?.[5];
-  ok(!lead.command.includes("SECRET") && lead.command.startsWith("claude --permission-mode default --model opus"), "the command line shown names the brief, not its text", lead.command);
+  ok(!lead.command.includes("SECRET") && lead.command.startsWith("claude --permission-mode auto --model opus"), "the command line shown names the brief, not its text", lead.command);
   ok(await until(() => (svc.get(lead.id) as any)?.tail?.includes("Task(PR-1 Ledger schema")), "the lead's output (its subagents' Task(...) lines) is in its terminal");
   const rec = JSON.parse(readFileSync(join(data, "terminals", `${lead.id}.json`), "utf8"));
   ok(rec.role === "lead" && rec.mission === m1.id, "its record keeps the role and the Mission");
@@ -162,11 +162,11 @@ try {
     "Restart of an ended lead while another lead of the Mission runs is refused (409 leadLive, naming it); the ended one stays ended", JSON.stringify(r1Re.j));
   // Restart comes back to the Mission's conversation; with none recorded, it makes the brief again from the Mission as it is now
   const reR = await svc.restart(r4.j.terminal.id);
-  ok(reR.role === "lead" && reR.mission === m1.id && (await until(() => { const a = argsOf(); return a?.[3] === "sonnet" && a?.[1] === "default" && a[4] === "--resume" && a[5] === session1 && a.length === 6; })), "Restart starts the lead the same way (role, permission mode, model), back on the Mission's conversation");
+  ok(reR.role === "lead" && reR.mission === m1.id && (await until(() => { const a = argsOf(); return a?.[3] === "sonnet" && a?.[1] === "auto" && a[4] === "--resume" && a[5] === session1 && a.length === 6; })), "Restart starts the lead the same way (role, permission mode, model), back on the Mission's conversation");
   await sleep(300);
   store.update(m1.id, (m) => { m.goal = "Every payment writes to the new ledger, and the old one is read-only"; m.lead = { ...m.lead!, session: null }; });
   const re = await svc.restart(reR.id);
-  ok(re.role === "lead" && re.mission === m1.id && (await until(() => { const a = argsOf(); return a?.[3] === "sonnet" && a?.[1] === "default" && a?.[4] === "--session-id" && a[5] !== session1 && a?.[6] === port.brief!(m1.id) && a[6].includes("the old one is read-only"); })), "with no conversation recorded, Restart starts a new one with a brief made again from the Mission now");
+  ok(re.role === "lead" && re.mission === m1.id && (await until(() => { const a = argsOf(); return a?.[3] === "sonnet" && a?.[1] === "auto" && a?.[4] === "--session-id" && a[5] !== session1 && a?.[6] === port.brief!(m1.id) && a[6].includes("the old one is read-only"); })), "with no conversation recorded, Restart starts a new one with a brief made again from the Mission now");
   // two Restarts of the same running lead at once: one goes through, the other is refused while it runs; one live lead
   { const [ra, rb] = await Promise.all([call(req("POST", `/api/terminals/${re.id}/restart`, {})), call(req("POST", `/api/terminals/${re.id}/restart`, {}))]);
     await sleep(3200);

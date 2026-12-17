@@ -105,7 +105,7 @@ try {
   writeFileSync(join(fC, ".exit-now"), "");
   for (const m of [mA, mK, mB, mC, mP, mD, mX, mF]) { first[m.id] = await startLead(m.id); }
   const a0 = await until(() => argsOf(mA.id)?.length === 9 && argsOf(mA.id)), uA = a0?.[7];
-  ok(Array.isArray(a0) && a0[0] === "--permission-mode" && a0[1] === "default" && a0[2] === "--settings" && a0[4] === "--model" && a0[5] === "opus" && a0[6] === "--session-id" && UUID.test(uA) && a0[8] === portOf().brief!(mA.id),
+  ok(Array.isArray(a0) && a0[0] === "--permission-mode" && a0[1] === "auto" && a0[2] === "--settings" && a0[4] === "--model" && a0[5] === "opus" && a0[6] === "--session-id" && UUID.test(uA) && a0[8] === portOf().brief!(mA.id),
     "a first start passes a new --session-id (a UUID) and the brief last", JSON.stringify(a0)?.slice(0, 260));
   const recA = store.get(mA.id)!.lead;
   ok(recA?.session === uA && recA?.model === "opus" && recA?.cwd === fA && recA?.firstStartedAt === first[mA.id].terminal.startedAt && recA?.startedAt === first[mA.id].terminal.startedAt,
@@ -148,8 +148,8 @@ try {
   await sleep(600);
   const rA = leadOf(mA.id)!, aR = await until(() => argsOf(mA.id)?.length === 8 && argsOf(mA.id));
   ok(resumed.length === 3 && resumed.includes(rA.id) && rA.id !== first[mA.id].terminal.id, "Studio's start resumes the leads its stop ended (and the one a SIGKILL left open): three", JSON.stringify(resumed));
-  ok(Array.isArray(aR) && aR.join(" ") === `--permission-mode default --settings ${join(data, "terminals", "hooks", `${rA.id}.settings.json`)} --model opus --resume ${uA}`,
-    "it runs claude --permission-mode default --settings <a new hook file> --model opus --resume <the same id>: no brief, nothing sent", JSON.stringify(aR));
+  ok(Array.isArray(aR) && aR.join(" ") === `--permission-mode auto --settings ${join(data, "terminals", "hooks", `${rA.id}.settings.json`)} --model opus --resume ${uA}`,
+    "it runs claude --permission-mode auto --settings <a new hook file> --model opus --resume <the same id>: no brief, nothing sent", JSON.stringify(aR));
   const tokA2 = tokenOf(rA.id);
   ok(tokA2.length === 64 && tokA2 !== tokA && readFileSync(join(out, `env-${mA.id}`), "utf8") === mA.id, "with a new hook token and its CREW_STUDIO_MISSION");
   ok(rA.role === "lead" && rA.mission === mA.id && rA.running && rA.cwd === fA && rA.resumed === true && rA.label === "Lead agent", "a visible lead terminal of the Mission, in the folder it ran in, marked resumed", JSON.stringify(rA).slice(0, 300));

@@ -177,7 +177,7 @@ try {
   const lead = r1.j?.terminal; leadAt = Date.parse(lead?.startedAt);
   const argv = await until(() => argsOf()?.length === 9 && argsOf());
   const hooks = join(data, "terminals", "hooks"), settings = join(hooks, `${lead?.id}.settings.json`), cfg = join(hooks, `${lead?.id}.curl`);
-  ok(Array.isArray(argv) && argv[0] === "--permission-mode" && argv[1] === "default" && argv[2] === "--settings" && argv[3] === settings && argv[4] === "--model" && argv[5] === "opus" && argv[6] === "--session-id" && argv[8] === port.brief!(m1.id),
+  ok(Array.isArray(argv) && argv[0] === "--permission-mode" && argv[1] === "auto" && argv[2] === "--settings" && argv[3] === settings && argv[4] === "--model" && argv[5] === "opus" && argv[6] === "--session-id" && argv[8] === port.brief!(m1.id),
     "the lead runs with --settings (Studio's hook file), the permission mode pinned, the model, its session id, and the brief last", JSON.stringify(argv)?.slice(0, 300));
   const S = JSON.parse(readFileSync(settings, "utf8")), H = S?.hooks?.PostToolUse?.[0], cmd: string = H?.hooks?.[0]?.command ?? "";
   ok(H?.matcher === "Bash" && H.hooks.length === 1 && H.hooks[0].type === "command" && H.hooks[0].timeout === 5 && Object.keys(S).join() === "hooks" && Object.keys(S.hooks).join() === "PostToolUse,PostToolUseFailure"
@@ -187,7 +187,7 @@ try {
   const conf = readFileSync(cfg, "utf8");
   ok(conf.includes(`url = "${base}/api/terminals/${lead?.id}/hook"`) && /header = "x-crew-hook: [0-9a-f]{64}"/.test(conf) && /max-time = 3/.test(conf) && /connect-timeout = 1/.test(conf) && conf.includes('noproxy = "*"'), "the config posts to this terminal's hook address with its token, never through a proxy, with short timeouts", conf);
   ok((statSync(settings).mode & 0o777) === 0o600 && (statSync(cfg).mode & 0o777) === 0o600 && (statSync(hooks).mode & 0o777) === 0o700, "both files are 0600, in a 0700 folder of Studio's data");
-  ok(lead?.command === `claude --permission-mode default --settings <Studio's PR hook> --model opus --session-id <a new conversation> "<the brief of ${m1.id}>"`, "the command line shown names the hook, not its file or token (nor the session id)", lead?.command);
+  ok(lead?.command === `claude --permission-mode auto --settings <Studio's PR hook> --model opus --session-id <a new conversation> "<the brief of ${m1.id}>"`, "the command line shown names the hook, not its file or token (nor the session id)", lead?.command);
   ok(await until(() => { try { return readFileSync(envOut, "utf8") === m1.id; } catch { return false; } }), "the lead's environment has CREW_STUDIO_MISSION, its Mission");
 
   // ---------- the endpoint: only that terminal's own token ----------

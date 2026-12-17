@@ -167,8 +167,8 @@ starts is a terminal the captain sees under it, reads, answers and stops; never 
   confirmation of any kind: the page says what started in one toast, 「用預設 crew 開工：Claude Code · Opus（可在設定改）」.
   The default crew is Claude Code on Opus; Settings → "A Mission's lead agent" (`crew.lead.model`, this device) picks
   another model, which the server checks is a model name (never an option). The terminal is the Claude Code preset (on
-  PATH) with `--permission-mode default` (pinned: whatever the captain's own `~/.claude` settings say, the lead asks before
-  it edits or runs anything; never a bypass flag), `--model <model>`, `--session-id <a new UUID>` and the brief as its first message, under the Mission, `role: "lead"`, in the first folder
+  PATH) with `--permission-mode auto` (pinned: whatever the captain's own `~/.claude` settings say, Claude Code's auto-mode
+  classifier lets routine steps through and asks only for risky ones; never a bypass flag), `--model <model>`, `--session-id <a new UUID>` and the brief as its first message, under the Mission, `role: "lead"`, in the first folder
   the Mission knows (its folder materials, then its PRs' repository checkouts); a Mission that knows none is refused
   (409 `noFolder`) and the page says how to add one. No project registration is asked for. A Mission whose lead
   conversation is recorded gets that conversation back instead (below, "Coming back after Studio restarts").
@@ -248,7 +248,7 @@ again (a deploy, a quit, a reboot), and the Mission's PR tracking must carry on.
 - **Studio's start** (`Terminals.resumeLeads`, which `src/server.ts` calls once it listens, so the hook has its address):
   for each active Mission whose newest lead record says `studio-stopped` (Studio's stop, or a record a SIGKILL left open
   and the next start closed), and whose recorded conversation is that record's, Studio starts the lead again:
-  `claude --permission-mode default --settings <a new hook file> --model <its model> --resume <session>`, in the folder
+  `claude --permission-mode auto --settings <a new hook file> --model <its model> --resume <session>`, in the folder
   it ran in (or, when the Mission no longer knows that folder, in its first folder: Claude Code resumes from another
   folder and says the folder changed), with no message (nothing is sent: it waits for the captain), a new hook token and `CREW_STUDIO_MISSION`. It
   is a lead terminal like any other (role `lead`, under its Mission, on its page and the Terminals page), never headless.
