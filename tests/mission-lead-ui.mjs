@@ -131,7 +131,7 @@ try {
   ok(await p.locator("[data-lead-toast-unsandboxed]").first().innerText() === "不在沙箱內：以你的使用者完整權限執行", "and the toast says the lead is not sandboxed");
   ok(dialogs.length === 0 && await p.locator(".modal, [role=dialog][aria-modal=true]").count() === 0, "no confirmation of any kind");
   const ls = await until(async () => { const l = await leads(p); return l.length === 1 && l; });
-  ok(ls && ls[0].kind === "claude" && ls[0].cwd === notes && /^claude --permission-mode default --settings <Studio's PR hook> --model opus/.test(ls[0].command), "exactly one lead terminal: Claude Code on Opus, in the Mission's first folder, under the Mission", JSON.stringify(ls));
+  ok(ls && ls[0].kind === "claude" && ls[0].cwd === notes && /^claude --permission-mode auto --settings <Studio's PR hook> --model opus/.test(ls[0].command), "exactly one lead terminal: Claude Code on Opus, in the Mission's first folder, under the Mission", JSON.stringify(ls));
   const leadId = ls?.[0]?.id;
   const first = await until(() => p.evaluate(() => document.querySelector("[data-dock-pane]")?.dataset.dockPane));
   ok(first === leadId, "the lead is the dock's first pane", `${first} vs ${leadId}`);
