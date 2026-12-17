@@ -14,7 +14,8 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 //   開工 on a Mission with a conversation resumes it; {fresh: true} starts a new one (new id, the brief), recorded, the
 //   Mission's first lead start kept;
 //   a conversation Claude Code cannot resume ends visibly (a line in the output, `resumeError`) and the next 開工 starts fresh;
-//   the backstop and the hook take PRs created after the Mission's first lead start, not only after this incarnation's;
+//   the backstop and the hook take PRs (and branch activity) inside the intervals the Mission's leads ran (alive), an
+//   earlier incarnation's included, never one the captain opened by hand while no lead ran;
 //   PR watch's auto-follows and prs[].source survive the restart.
 //      bun tests/mission-lead-resume.ts
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -205,25 +206,38 @@ try {
 } catch (e: any) { ok(false, "mission-lead-resume threw", e?.stack ?? String(e)); }
 finally { try { for (const t of svc!.list()) if (t.running) svc!.kill(t.id); await sleep(300); svc!.shutdown(); } catch {} }
 
-// ---------- the backstop and the hook count from the Mission's first lead start ----------
+// ---------- the backstop and the hook count only inside the leads' time ----------
 {
-  const repo = checkedTempDir("crew-lead-resume-repo-"), g = (...a: string[]) => { const r = Bun.spawnSync(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...a], { stdout: "pipe", stderr: "pipe" }); if (!r.success) throw new Error(`git ${a.join(" ")}: ${r.stderr}`); };
-  g("init", "-q", "-b", "main"); g("commit", "-q", "--allow-empty", "-m", "init"); g("remote", "add", "origin", "https://github.com/acme/lib.git");
-  const now = Date.now(), firstAt = now - 10 * 60_000, current = now + 5 * 60_000; // the first lead ten minutes ago; this incarnation's start after the branch and the PR
-  g("checkout", "-q", "-b", "feat/earlier"); g("checkout", "-q", "main"); // made by the earlier incarnation
+  const repo = checkedTempDir("crew-lead-resume-repo-");
+  // a reflog entry takes its time from the committer date: branches made at chosen times, as if made then
+  const g = (at: number | null, ...a: string[]) => { const r = Bun.spawnSync(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...a], { stdout: "pipe", stderr: "pipe",
+    env: { ...process.env, ...(at ? { GIT_COMMITTER_DATE: `@${Math.floor(at / 1000)} +0000` } : {}) } }); if (!r.success) throw new Error(`git ${a.join(" ")}: ${r.stderr}`); };
+  g(null, "init", "-q", "-b", "main"); g(null, "commit", "-q", "--allow-empty", "-m", "init"); g(null, "remote", "add", "origin", "https://github.com/acme/lib.git");
+  const now = Date.now(), M = 60_000;
+  // the first incarnation ran from -60 min to -40 min; the Mission was then paused; this incarnation started -5 min ago
+  const first = { from: now - 60 * M, to: now - 40 * M }, current = now - 5 * M;
+  g(first.from + 10 * M, "branch", "feat/earlier");            // made by the earlier incarnation
+  g(now - 20 * M, "branch", "feat/by-hand");                   // made by the captain while no lead ran
   const s2 = new MissionStore(join(root, "data2"));
   const m = s2.create({ title: "Backstop", materials: [{ kind: "folder", ref: repo, title: "lib" }] as any });
-  s2.update(m.id, (x) => { x.lead = { session: "00000000-0000-4000-8000-000000000001", model: "opus", cwd: repo, firstStartedAt: new Date(firstAt).toISOString(), startedAt: new Date(current).toISOString() }; });
+  s2.update(m.id, (x) => { x.lead = { session: "00000000-0000-4000-8000-000000000001", model: "opus", cwd: repo, firstStartedAt: new Date(first.from).toISOString(), startedAt: new Date(current).toISOString(),
+    alive: [{ terminal: "T-first", from: new Date(first.from).toISOString(), to: new Date(first.to).toISOString() }, { terminal: "T-now", from: new Date(current).toISOString(), to: null }] }; });
   const lead: LeadRef = { id: "T-now", mission: m.id, cwd: repo, startedAt: new Date(current).toISOString(), endedAt: null, running: true };
-  PULLS.clear(); pull("acme/lib", 7, now + 60_000, "feat/earlier"); pull("acme/lib", 8, now + 60_000, "feat/hooked");
+  PULLS.clear();
+  pull("acme/lib", 7, first.from + 12 * M, "feat/earlier");    // opened by the earlier incarnation
+  pull("acme/lib", 10, now - 19 * M, "feat/by-hand");          // the captain's, by hand, while paused
+  pull("acme/lib", 11, now - 25 * M, "feat/earlier");          // on the earlier branch, but opened while paused
+  pull("acme/lib", 8, first.from + 15 * M, "feat/hooked");      // named by the hook below: opened by the earlier incarnation
+  pull("acme/lib", 12, now - 30 * M, "feat/x");                 // named by the hook below: opened while paused
   const al = createAutolink({ store: s2, github: () => github, leads: () => [lead], folders: () => [{ path: repo, label: "lib", kind: "folder", repo: null, project: null }] });
   const got = await al.poll();
   ok(got.includes("acme/lib#7") && s2.get(m.id)!.prSource?.["acme/lib#7"]?.via === "branch" && s2.get(m.id)!.prSource?.["acme/lib#7"]?.terminal === "T-now",
-    "the backstop links a PR created between the Mission's first lead start and this incarnation's start, on a branch made then", JSON.stringify({ got, src: s2.get(m.id)!.prSource }));
-  const hooked = await al.hook(lead, bash("gh pr create --fill", "https://github.com/acme/lib/pull/8"));
-  ok(hooked.includes("acme/lib#8"), "the hook accepts a PR created after the Mission's first lead start, before this incarnation's", JSON.stringify(hooked));
-  s2.update(m.id, (x) => { delete x.lead; }); PULLS.set("acme/lib#9", { repo: "acme/lib", number: 9, author: "captain-dev", createdAt: now + 60_000, open: true, merged: false, head: "feat/x" });
-  ok((await al.hook(lead, bash("gh pr create", "https://github.com/acme/lib/pull/9"))).length === 0, "with no first start recorded, a PR from before this lead's start is still refused");
+    "the backstop links a PR an earlier incarnation opened, on a branch it made", JSON.stringify({ got, src: s2.get(m.id)!.prSource }));
+  ok(!got.includes("acme/lib#10") && !got.includes("acme/lib#11"), "but not a PR the captain opened by hand while no lead ran, on a branch made then or on the earlier one", JSON.stringify(got));
+  const hooked = await al.hook(lead, bash("gh pr create --fill", "https://github.com/acme/lib/pull/8 https://github.com/acme/lib/pull/12"));
+  ok(hooked.includes("acme/lib#8") && !hooked.includes("acme/lib#12"), "the hook accepts a PR created while an earlier incarnation ran, not one created while none did", JSON.stringify(hooked));
+  s2.update(m.id, (x) => { delete x.lead; }); PULLS.set("acme/lib#9", { repo: "acme/lib", number: 9, author: "captain-dev", createdAt: current - 2 * M, open: true, merged: false, head: "feat/x" });
+  ok((await al.hook(lead, bash("gh pr create", "https://github.com/acme/lib/pull/9"))).length === 0, "with no intervals recorded, a PR from before this lead's start is still refused");
   rmSync(repo, { recursive: true, force: true });
 }
 try { studio.stop(true); rmSync(root, { recursive: true, force: true }); } catch {}

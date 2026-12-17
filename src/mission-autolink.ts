@@ -7,15 +7,16 @@
 //   2. The branch backstop. The agent may push and open the PR some other way: once a minute at most, while a Mission has a
 //      running lead (or one that ended within the last hour), Studio looks at the Mission's own folders only: its folder
 //      materials, and each lead's folder with the worktrees under it; never a checkout that came in through a linked PR. Of
-//      those, only branches created or checked out while a lead was alive count (their reflogs, read after the lead's start).
+//      those, only branches created or checked out while a lead was alive count (their reflogs, read inside the leads' time).
 //      The open or merged PRs of that checkout's GitHub repository whose head is one of them are found.
-//   "The lead's start" is the Mission's first lead start (missions.ts MissionLead.firstStartedAt), when Studio recorded one:
-//   a lead that came back to its conversation after Studio restarted is a new terminal, and the PRs its earlier
-//   incarnations opened still count. The backstop still runs only while a lead runs or ended within the hour (its newest
-//   incarnation).
+//   "The leads' time" is the union of the intervals the Mission's lead terminals ran (missions.ts MissionLead.alive), when
+//   Studio recorded them: a lead that came back to its conversation after Studio restarted is a new terminal, and what its
+//   earlier incarnations did still counts, while a PR the captain opened by hand while no lead ran (the Mission paused for
+//   weeks, a shared clone) does not. With none recorded (a lead from before Studio recorded them), from the earliest start of
+//   the leads looked at. The backstop still runs only while a lead runs or ended within the hour (its newest incarnation).
 //   3. A Task the lead started (crew-studio run start, filed under the Mission by CREW_STUDIO_MISSION): its own PR.
 // Every candidate is read again from GitHub (src/pr-watch.ts readGitHub, the captain's token) and linked only when it exists,
-// was created after the lead (or the Task) started, and its author is the captain's GitHub login. The hook's payload is
+// was created inside the leads' time (or after the Task started), and its author is the captain's GitHub login. The hook's payload is
 // untrusted: nothing of it but an owner, a repository name and a number (each checked) is kept, and the reference linked is
 // the one GitHub answers. A PR the agent only read or mentioned never qualifies (no `gh pr create`, or not the captain's
 // new PR). A PR the captain unlinked is never linked again (missions.ts prUnlinked), and a PR another Mission links already
@@ -137,18 +138,22 @@ async function reflog(file: string): Promise<{ at: number; msg: string }[]> {
     return text.split("\n").flatMap((l) => { const [head, msg = ""] = l.split("\t"); const m = /> (\d{1,12}) [+-]\d{4}$/.exec(head ?? ""); return m ? [{ at: Number(m[1]) * 1000, msg }] : []; });
   } catch { return []; }
 }
-/** The branches of one working tree a lead could have made its own: checked out there after `since` (its HEAD reflog), and
- *  the branch it is on when its HEAD moved after `since` (a commit, a reset). */
-async function worktreeBranches(gitDir: string, since: number, out: Set<string>) {
+/** Times a lead was alive: intervals [from, to] (to Infinity while it runs). */
+export type Windows = [number, number][];
+/** `t` falls inside one of the intervals, `skew` allowed at each end */
+export const inside = (w: Windows, t: number, skew: number) => w.some(([f, e]) => t >= f - skew && t <= e + skew);
+/** The branches of one working tree a lead could have made its own: checked out there inside the leads' time (its HEAD
+ *  reflog), and the branch it is on when its HEAD moved then (a commit, a reset). A reflog keeps whole seconds. */
+async function worktreeBranches(gitDir: string, w: Windows, out: Set<string>) {
   const log = await reflog(join(gitDir, "logs", "HEAD"));
-  for (const e of log) { if (e.at < since) continue; const m = /^checkout: moving from .+ to (.+)$/.exec(e.msg); if (m) out.add(m[1].trim()); }
-  if (log.some((e) => e.at >= since)) { try { const h = (await Bun.file(join(gitDir, "HEAD")).text()).trim(); const m = /^ref: refs\/heads\/(.+)$/.exec(h); if (m) out.add(m[1]); } catch {} }
+  for (const e of log) { if (!inside(w, e.at, 1000)) continue; const m = /^checkout: moving from .+ to (.+)$/.exec(e.msg); if (m) out.add(m[1].trim()); }
+  if (log.some((e) => inside(w, e.at, 1000))) { try { const h = (await Bun.file(join(gitDir, "HEAD")).text()).trim(); const m = /^ref: refs\/heads\/(.+)$/.exec(h); if (m) out.add(m[1]); } catch {} }
 }
-/** Branches created after `since` (the first entry of their reflog, in the repository's shared logs). */
-async function createdBranches(commonDir: string, since: number, out: Set<string>) {
+/** Branches created inside the leads' time (the first entry of their reflog, in the repository's shared logs). */
+async function createdBranches(commonDir: string, w: Windows, out: Set<string>) {
   const root = join(commonDir, "logs", "refs", "heads"); let files: string[] = [];
   try { files = (await readdir(root, { recursive: true, withFileTypes: true })).filter((d) => d.isFile()).map((d) => join((d as any).parentPath ?? (d as any).path ?? root, d.name)).slice(0, MAX_REFS); } catch { return; }
-  for (const f of files) { const first = (await reflog(f))[0]; if (first && first.at >= since && /^branch: Created/.test(first.msg)) out.add(f.slice(root.length + 1).split(sep).join("/")); }
+  for (const f of files) { const first = (await reflog(f))[0]; if (first && inside(w, first.at, 1000) && /^branch: Created/.test(first.msg)) out.add(f.slice(root.length + 1).split(sep).join("/")); }
 }
 
 // ---------- the links ----------
@@ -216,11 +221,14 @@ export function createAutolink(d: AutolinkDeps) {
   }
   /** The lead whose start a PR came after: the latest one that started before it (with the skew). */
   const leadFor = (leads: LeadRef[], created: number) => leads.filter((l) => Date.parse(l.startedAt) - SKEW_MS <= created).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0] ?? null;
-  /** The Mission's lead conversation started: its first lead start (MissionLead.firstStartedAt), or `fallback` (a lead's own
-   *  start) when that is earlier or none is recorded. */
-  const sinceOf = (mission: string, fallback: number) => { const f = Date.parse(String(d.store.get(mission)?.lead?.firstStartedAt ?? "")); return Number.isFinite(f) && !(f > fallback) ? f : fallback; };
-  /** A PR the checks accept: the captain's, created after `since`. */
-  const accept = (p: Pull, me: string, since: number) => !!me && eq(p.author, me) && p.createdAt >= since - SKEW_MS;
+  /** The leads' time: the intervals the Mission's lead terminals ran (MissionLead.alive; one still open runs on), or, with
+   *  none recorded, from `fallback` (a lead's own start) on. */
+  const windowsOf = (mission: string, fallback: number): Windows => {
+    const w: Windows = (d.store.get(mission)?.lead?.alive ?? []).map((a) => [Date.parse(a.from), a.to === null ? Infinity : Date.parse(a.to)] as [number, number]).filter(([f, e]) => Number.isFinite(f) && !Number.isNaN(e));
+    return w.length ? w : [[fallback, Infinity]];
+  };
+  /** A PR the checks accept: the captain's, created inside `w` (GitHub's clock allowed SKEW_MS). */
+  const accept = (p: Pull, me: string, w: Windows) => !!me && eq(p.author, me) && inside(w, p.createdAt, SKEW_MS);
 
   /** The hook: a lead's Bash call, as Claude Code posted it. Answers the references linked. */
   async function hook(lead: LeadRef, payload: unknown): Promise<string[]> {
@@ -228,13 +236,13 @@ export function createAutolink(d: AutolinkDeps) {
     const cands = hookPrs(payload); if (!cands.length) return [];
     const g = gh(); if (!g) return [];
     const own = Date.parse(lead.startedAt); if (!Number.isFinite(own)) return [];
-    const since = sinceOf(lead.mission, own), out: string[] = [];
+    const w = windowsOf(lead.mission, own), out: string[] = [];
     try {
       const me = await g.me();
       for (const c of cands) {
         const m = d.store.get(lead.mission); if (!m || m.prs.some((x) => eq(x, `${c.repo}#${c.number}`)) || wasUnlinked(m, `${c.repo}#${c.number}`)) continue;
         const p = await pullOf(g, c.repo, c.number);
-        if (!p || !accept(p, me, since)) continue;
+        if (!p || !accept(p, me, w)) continue;
         const ref = `${p.repo}#${p.number}`;
         if (link(lead.mission, ref, { via: "lead-hook", at: iso(now()), terminal: lead.id, branch: null })) out.push(ref);
       }
@@ -256,10 +264,10 @@ export function createAutolink(d: AutolinkDeps) {
   /** The Mission's own checkouts and the branches a lead could have made its own there, by GitHub repository. Scanned: its
    *  folder materials, and each lead's folder with the git worktrees inside it. A checkout that is the Mission's only
    *  because one of its linked PRs is of that repository is not (it may be shared with any other work). A branch counts when
-   *  a working tree scanned checked it out after the first lead's start, or is on it and moved since, or when it was created
-   *  after that start. */
-  async function branchesOf(mission: string, leads: LeadRef[], since: number): Promise<Map<string, { repo: string; branches: Set<string> }>> {
-    const out = new Map<string, { repo: string; branches: Set<string> }>(), at = since - 1000; // a reflog keeps whole seconds
+   *  a working tree scanned checked it out inside the leads' time `w`, or is on it and moved then, or when it was created
+   *  then. */
+  async function branchesOf(mission: string, leads: LeadRef[], w: Windows): Promise<Map<string, { repo: string; branches: Set<string> }>> {
+    const out = new Map<string, { repo: string; branches: Set<string> }>();
     let folders: MissionFolder[] = []; try { folders = d.folders(mission); } catch {}
     const roots: { path: string; repo: string | null; lead: boolean }[] = [
       ...folders.filter((f) => f.kind === "folder").map((f) => ({ path: f.path, repo: null, lead: false })),
@@ -279,9 +287,9 @@ export function createAutolink(d: AutolinkDeps) {
       const k = repo.toLowerCase(), e = out.get(k) ?? { repo, branches: new Set<string>() };
       for (const t of trees) {
         if (seen.has(t)) continue; seen.add(t);
-        const gd = await gitA(t, ["rev-parse", "--absolute-git-dir"]); if (gd.ok && gd.out) await worktreeBranches(gd.out, at, e.branches);
+        const gd = await gitA(t, ["rev-parse", "--absolute-git-dir"]); if (gd.ok && gd.out) await worktreeBranches(gd.out, w, e.branches);
       }
-      if (!seen.has(`common:${common}`)) { seen.add(`common:${common}`); await createdBranches(common, at, e.branches); }
+      if (!seen.has(`common:${common}`)) { seen.add(`common:${common}`); await createdBranches(common, w, e.branches); }
       out.set(k, e);
     }
     return out;
@@ -328,14 +336,14 @@ export function createAutolink(d: AutolinkDeps) {
       for (const [mission, leads] of busyNow) {
         const m = d.store.get(mission); if (!m || m.status === "done") continue;
         const own = Math.min(...leads.map((l) => Date.parse(l.startedAt)).filter(Number.isFinite)); if (!Number.isFinite(own)) continue;
-        const since = sinceOf(mission, own);
+        const w = windowsOf(mission, own), since = Math.min(...w.map(([f]) => f));
         let n = 0;
-        for (const { repo, branches } of (await branchesOf(mission, leads, since)).values()) {
+        for (const { repo, branches } of (await branchesOf(mission, leads, w)).values()) {
           if (n++ >= MAX_REPOS || !branches.size) continue;
           const k = repo.toLowerCase();
           if (!lists.has(k)) { try { lists.set(k, await g.pulls(repo, since)); rateMs = RATE_MS; } catch (e) { if (e instanceof RateLimited) throw e; lists.set(k, []); } }
           for (const p of lists.get(k)!) {
-            if (!branches.has(p.head) || !(p.open || p.merged) || !accept(p, me, since)) continue;
+            if (!branches.has(p.head) || !(p.open || p.merged) || !accept(p, me, w)) continue;
             // a PR from an earlier incarnation of the conversation (before every lead listed now): the oldest lead listed carries it
             const lead = leadFor(leads, p.createdAt) ?? [...leads].sort((a, b) => a.startedAt.localeCompare(b.startedAt))[0] ?? null, ref = `${p.repo}#${p.number}`;
             if (link(mission, ref, { via: "branch", at: iso(now()), terminal: lead?.id ?? null, branch: p.head })) out.push(ref);
@@ -348,7 +356,7 @@ export function createAutolink(d: AutolinkDeps) {
           const cur = d.store.get(mission); if (!cur || cur.prs.some((x) => eq(x, `${c.repo}#${c.number}`)) || wasUnlinked(cur, `${c.repo}#${c.number}`)) continue;
           const p = await pullOf(g, c.repo, c.number); if (!p) continue;
           const started = r.createdAt ? Date.parse(r.createdAt) : NaN;
-          if (!Number.isFinite(started) || !accept(p, me, started)) continue;
+          if (!Number.isFinite(started) || !accept(p, me, [[started, Infinity]])) continue;
           const ref = `${p.repo}#${p.number}`;
           if (link(mission, ref, { via: "run", at: iso(now()), terminal: null, branch: null, run: r.id })) out.push(ref);
         }

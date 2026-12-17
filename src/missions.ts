@@ -33,16 +33,28 @@ export type Mission = { schema: 1; id: string; title: string; goal: string; stat
   lead?: MissionLead };
 /** A Mission's lead conversation. `session`: the Claude Code session id Studio gave it (`--session-id`), which 開工, Restart
  *  and Studio's own start resume (`--resume`); null once Claude Code could not resume it (the next 開工 starts a new one).
- *  `cwd`: the folder it runs in (a conversation is kept per folder). `firstStartedAt`: the Mission's first lead start, kept
- *  across conversations: the autolink takes the Mission's PRs from then on. `startedAt`: the latest start. */
-export type MissionLead = { session: string | null; model: string; cwd: string; firstStartedAt: string; startedAt: string };
+ *  `cwd`: the folder it runs in. `firstStartedAt`: the Mission's first lead start. `startedAt`: the latest start. `alive`:
+ *  when each lead terminal of the Mission ran (`to` null while it runs; the newest LEAD_ALIVE_MAX): the autolink takes the
+ *  Mission's PRs, and the branch activity they are on, only inside these intervals. */
+export type MissionLead = { session: string | null; model: string; cwd: string; firstStartedAt: string; startedAt: string; alive: LeadAlive[] };
+export type LeadAlive = { terminal: string; from: string; to: string | null };
+export const LEAD_ALIVE_MAX = 200;
+const isTime = (x: unknown) => typeof x === "string" && x.length <= 40 && Number.isFinite(Date.parse(x));
+const aliveOf = (v: unknown): LeadAlive[] | null => v === undefined ? [] : Array.isArray(v) && v.every((a) => a && typeof a === "object" && typeof a.terminal === "string" && a.terminal.length <= 80 && isTime(a.from) && (a.to === null || isTime(a.to)))
+  ? v.slice(-LEAD_ALIVE_MAX).map((a: any) => ({ terminal: a.terminal, from: a.from, to: a.to })) : null;
 /** a session id as Claude Code takes it for --session-id: a UUID */
 export const LEAD_SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** a lead record of the right shape, else null (a hand-edited file) */
 export const leadOf = (v: any): MissionLead | null => v && typeof v === "object" && !Array.isArray(v) && (v.session === null || (typeof v.session === "string" && LEAD_SESSION.test(v.session)))
   && typeof v.model === "string" && v.model.length <= 80 && typeof v.cwd === "string" && v.cwd.startsWith("/") && v.cwd.length <= 4096
-  && [v.firstStartedAt, v.startedAt].every((x) => typeof x === "string" && x.length <= 40 && Number.isFinite(Date.parse(x)))
-  ? { session: v.session, model: v.model, cwd: v.cwd, firstStartedAt: v.firstStartedAt, startedAt: v.startedAt } : null;
+  && [v.firstStartedAt, v.startedAt].every(isTime) && aliveOf(v.alive)
+  ? { session: v.session, model: v.model, cwd: v.cwd, firstStartedAt: v.firstStartedAt, startedAt: v.startedAt, alive: aliveOf(v.alive)! } : null;
+/** A Mission as a page or a write's answer shows it: its lead conversation reduced to whether 開工 resumes one (and since when
+ *  the Mission has had a lead), never its session id, folder or intervals (src/terminals.ts keeps those for the server). */
+export function missionView(m: Mission): Mission {
+  const { lead, ...rest } = m;
+  return (lead ? { ...rest, lead: { resumable: !!lead.session, model: lead.model, firstStartedAt: lead.firstStartedAt, startedAt: lead.startedAt } } : rest) as Mission;
+}
 /** How a PR came into a Mission: the lead's `gh pr create` (its PostToolUse hook), a local branch of one of the Mission's
  *  checkouts, a workflow Task of the Mission that opened it, or the captain's own link. `terminal`: the lead whose start the
  *  PR came after (null otherwise); `branch`: its head branch when found on one (null otherwise); `run`: the Task (via run). */

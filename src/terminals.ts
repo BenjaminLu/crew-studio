@@ -44,7 +44,7 @@ import { readScreen, SCREEN_INPUT_MAX } from "./terminal-screen";
 import { rowBreaks } from "./terminal-rows";
 import { realOf, type MissionInfo, type MissionPort, type Sandbox } from "./terminal-missions";
 import { LEAD_MODEL, LEAD_MODEL_DEFAULT, modelLabel } from "./mission-lead";
-import { LEAD_SESSION, type MissionLead } from "./missions";
+import { LEAD_ALIVE_MAX, LEAD_SESSION, type LeadAlive, type MissionLead } from "./missions";
 import { FolderPickerError } from "./folder-picker";
 /** A line as text only: no C0 or C1 control (a tab stays) and no bidi control, which could show it in another order. */
 const plainText = (l: string) => l.replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
@@ -78,7 +78,11 @@ export type TermView = { id: string; mission: string | null;
    *  it a line, so the page can say it waits for the go (「主 agent 已接回，等你說繼續」) */
   resumed: boolean;
   /** a lead whose earlier conversation Claude Code could not resume: why, in a sentence (the next 開工 starts a new one) */
-  resumeError: string | null };
+  resumeError: string | null;
+  /** a resumed lead stopped at Claude Code's folder trust prompt: it waits for the captain to trust the folder first */
+  resumeTrust: boolean;
+  /** a lead that carries a recorded Claude Code conversation (a session id Studio gave it): 開新對話 means something */
+  conversation: boolean };
 
 // Claude Code's Remote Control link: whoever holds it can drive the session from the Claude app, so it is a secret here.
 // Studio never turns Remote Control on; the captain may, by hand, in any terminal, and its link is removed wherever Studio
@@ -247,13 +251,20 @@ type Term = TermView & { proc: any; ring: Ring; tail: string; rawTail: string; l
   hook?: { token: string; files: string[] } | null;
   /** a lead's Claude Code session id (the conversation it carries), in its record; never in a view */
   session?: string | null;
-  /** the captain sent it a line: an exit after that is theirs, never a refused resume */
-  typed?: boolean };
+  /** a resumed lead's first output as plain text, read for Claude Code's own "No conversation found with session ID: <id>"
+   *  line and its trust prompt: kept for RESUME_SCAN_MS from its start (again from the trust prompt's answer), never after,
+   *  so the old conversation Claude Code redraws is never read for it */
+  early?: { from: number; text: string } | null };
 /** A launch Studio makes itself (never taken from a request body): the lead's role, its arguments (the model and either the
  *  brief with a new session id, or --resume of the Mission's conversation; made by the server) and the command line shown. */
 type OwnLaunch = { role: "lead"; model: string; args: string[]; shown: string; session: string; resume: boolean };
-/** A resumed lead that exits with an error this soon (or says it found no conversation) could not resume. */
-export const RESUME_FAIL_MS = 20_000;
+/** How long a resumed lead's first output is read for Claude Code's own refusal and its trust prompt. */
+export const RESUME_SCAN_MS = 5_000;
+/** Claude Code's own refusal of `--resume <id>` (exit 1, before it draws anything else): that exact line, alone on its row. */
+export const noConversation = (id: string) => new RegExp(`(?:^|\n)[ \t]*No conversation found with session ID: ${id.replace(/[^0-9a-f-]/gi, "")}[ \t]*(?:\r?\n|$)`, "i");
+/** Claude Code's folder trust prompt (2.x: "Quick safety check: Is this a project you created or one you trust?",
+ *  "Yes, I trust this folder"; older: "Do you trust the files in this folder?"), read with its whitespace folded. */
+export const TRUST_PROMPT = /Is this a project you created or one you trust|Yes, I trust this folder|Do you trust the files in this folder/i;
 /** A launch: `mission` and `cwd` (a folder that Mission knows); `from` (a terminal: its Mission and folder, for a new tab or a
  *  split); or the older `project` (its folder, no Mission), still taken from an older page or a script. */
 export type CreateSpec = { mission?: string; cwd?: string; from?: string; project?: string; preset?: string | null; command?: string | null; args?: string[]; cols?: number; rows?: number;
@@ -372,8 +383,8 @@ export class Terminals {
   view(t: Term, desktop = true): TermView {
     // a phone gets the folder's name only (~/…/name), never where it is on the Mac: the Missions' folders are hidden from it too
     const cwd = desktop ? t.cwd : farName(t.cwd), project = desktop ? t.project : { ...t.project, path: farName(t.project.path) };
-    const { id, mission, role, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, state, reason, ask, cols, rows, running, transcriptTruncated, git, review, restored, stopped, resumed, resumeError } = t;
-    return { id, mission, role, cwd, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, state, reason, ask, cols, rows, running, transcriptTruncated, git, review, restored, stopped, resumed, resumeError };
+    const { id, mission, role, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, state, reason, ask, cols, rows, running, transcriptTruncated, git, review, restored, stopped, resumed, resumeError, resumeTrust } = t;
+    return { id, mission, role, cwd, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, state, reason, ask, cols, rows, running, transcriptTruncated, git, review, restored, stopped, resumed, resumeError, resumeTrust, conversation: role === "lead" && !!t.session };
   }
   list(desktop = true): TermView[] { return [...this.terms.values()].sort((a, b) => a.startedAt.localeCompare(b.startedAt)).map((t) => this.view(t, desktop)); }
   get(id: string) { return this.terms.get(id) ?? null; }
@@ -504,9 +515,10 @@ export class Terminals {
   /** The Mission's lead agent: 開工 on its page. At most one runs per Mission: one running already is answered (existing),
    *  never a second. Claude Code (the preset on PATH) with the model asked for (the page's Settings choice, Opus by default).
    *  A Mission whose lead conversation is recorded (missions.ts MissionLead) gets it back (`--resume`, nothing sent), in the
-   *  folder it ran in; `fresh` (開新對話), or no conversation recorded, or its folder no longer one the Mission knows, starts
-   *  a new one: a new session id and the brief the server makes from the Mission (src/mission-lead.ts), in the first folder
-   *  the Mission knows. No confirmation: the captain's click is the start. */
+   *  folder it ran in, or in the Mission's first folder when it no longer knows that one (Claude Code resumes from another
+   *  folder and says so); `fresh` (開新對話), or no conversation recorded, starts a new one: a new session id and the brief
+   *  the server makes from the Mission (src/mission-lead.ts), in the first folder the Mission knows. No confirmation: the
+   *  captain's click is the start. */
   async lead(mission: unknown, model: unknown, size: { cols?: number; rows?: number } = {}, by = "desktop", opts: { fresh?: boolean } = {}): Promise<{ terminal: TermView; existing: boolean; model: string; label: string; resumed: boolean }> {
     const m = this.usableMission(mission);
     const mdl = model === undefined || model === null || model === "" ? LEAD_MODEL_DEFAULT : model;
@@ -514,10 +526,10 @@ export class Terminals {
     const live = this.liveLead(m.id);
     if (live) return { terminal: this.view(live, true), existing: true, model: mdl, label: modelLabel(mdl), resumed: false };
     if (this.leading.has(m.id)) throw new TermError(409, "the lead agent is starting", "starting");
-    const rec = opts.fresh ? null : this.leadRecord(m.id), resume = rec?.session && this.knows(m, rec.cwd) ? rec : null;
-    const folder = m.folders[0]; if (!resume && !folder) throw new TermError(409, `${m.id} knows no folder yet: add one to its materials (or choose one in Finder), or link a pull request of a registered repository`, "noFolder");
-    const terminal = await this.startLead(m.id, resume ? resume.cwd : folder.path, mdl, resume?.session ?? null, size, by);
-    return { terminal, existing: false, model: mdl, label: modelLabel(mdl), resumed: !!resume };
+    const rec = opts.fresh ? null : this.leadRecord(m.id), at = rec?.session ? this.resumeFolder(m, rec) : null;
+    const folder = m.folders[0]; if (!at && !folder) throw new TermError(409, `${m.id} knows no folder yet: add one to its materials (or choose one in Finder), or link a pull request of a registered repository`, "noFolder");
+    const terminal = await this.startLead(m.id, at ?? folder.path, mdl, at ? rec!.session : null, size, by);
+    return { terminal, existing: false, model: mdl, label: modelLabel(mdl), resumed: !!at };
   }
   private leading = new Set<string>();
   private liveLead(mission: string) { return [...this.terms.values()].find((t) => t.running && t.role === "lead" && t.mission === mission) ?? null; }
@@ -525,6 +537,9 @@ export class Terminals {
   private leadRecord(mission: string): MissionLead | null { try { return this.o.missions?.lead?.(mission) ?? null; } catch { return null; } }
   /** the Mission knows this folder now (by real path) */
   private knows(m: MissionInfo, cwd: string) { try { this.knownFolder(m, cwd); return true; } catch { return false; } }
+  /** Where a recorded conversation resumes: the folder it ran in while the Mission knows it, else the Mission's first
+   *  folder (its lead's folder now); null when the Mission knows no folder at all. */
+  private resumeFolder(m: MissionInfo, rec: MissionLead): string | null { return this.knows(m, rec.cwd) ? rec.cwd : m.folders[0]?.path ?? null; }
   /** Starts a lead, holding its Mission from here to the start (a second 開工 or Restart meanwhile is refused). */
   private async startLead(mission: string, cwd: string, model: string, session: string | null, size: { cols?: number; rows?: number }, by: string): Promise<TermView> {
     if (!this.presets().some((p) => p.id === "claude")) throw new TermError(404, "Claude Code (claude) is not on this Mac's PATH", "preset");
@@ -545,12 +560,23 @@ export class Terminals {
     const id = randomUUID();
     return { role: "lead", model, session: id, resume: false, args: ["--permission-mode", "default", "--model", model, "--session-id", id, brief], shown: `claude --permission-mode default --model ${model} --session-id <a new conversation> "<the brief of ${mission}>"` };
   }
-  /** A lead started: its conversation is the Mission's now (missions.ts MissionLead). The Mission's first lead start is kept
-   *  (for one from before Studio recorded it, the oldest lead it lists). A Mission gone meanwhile records nothing. */
+  /** A lead started: its conversation is the Mission's now (missions.ts MissionLead), and a new interval opens in `alive`.
+   *  The Mission's first lead start is kept; a Mission with no intervals yet (its leads from before Studio recorded them)
+   *  gets one for each lead it lists. A Mission gone meanwhile records nothing. */
   private recordLead(t: Term, launch: OwnLaunch) {
     if (!t.mission || !this.o.missions?.setLead) return;
-    const oldest = [...this.terms.values()].filter((x) => x.role === "lead" && x.mission === t.mission).map((x) => x.startedAt).sort()[0] ?? t.startedAt;
-    try { this.o.missions.setLead(t.mission, (cur) => ({ session: launch.session, model: launch.model, cwd: t.cwd, firstStartedAt: cur?.firstStartedAt ?? oldest, startedAt: t.startedAt })); } catch {}
+    const listed = [...this.terms.values()].filter((x) => x !== t && x.role === "lead" && x.mission === t.mission).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    const oldest = listed[0]?.startedAt ?? t.startedAt;
+    try { this.o.missions.setLead(t.mission, (cur) => {
+      const before: LeadAlive[] = cur?.alive?.length ? cur.alive : listed.map((x) => ({ terminal: x.id, from: x.startedAt, to: x.running ? null : x.endedAt ?? x.startedAt }));
+      return { session: launch.session, model: launch.model, cwd: t.cwd, firstStartedAt: cur?.firstStartedAt ?? oldest, startedAt: t.startedAt,
+        alive: [...before, { terminal: t.id, from: t.startedAt, to: null }].slice(-LEAD_ALIVE_MAX) };
+    }); } catch {}
+  }
+  /** A lead ended (on its own, stopped, or with Studio): its interval closes at `at`. */
+  private closeAlive(mission: string | null, id: string, at: string) {
+    if (!mission || !this.o.missions?.setLead) return;
+    try { this.o.missions.setLead(mission, (cur) => (cur && cur.alive.some((a) => a.terminal === id && a.to === null) ? { ...cur, alive: cur.alive.map((a) => (a.terminal === id && a.to === null ? { ...a, to: at } : a)) } : cur)); } catch {}
   }
   /** A lead's arguments with its hook's settings file (after the permission mode: the brief stays last), and the line shown. */
   private withHook(launch: OwnLaunch, settings: string): { args: string[]; shown: string } {
@@ -594,7 +620,7 @@ export class Terminals {
     const command = run ? run.shown : spec.preset ? [preset === "shell" ? this.shell() : PRESETS.find((p) => p.id === preset)!.bin, ...argv.slice(1)].join(" ") : String(spec.command).trim();
     const shown = new LinkRedactor().whole(command);
     const t: Term = { id, mission, role: launch?.role ?? null, own: launch, hook, cwd, project, preset, kind, label, command: shown, by, startedAt: new Date().toISOString(), endedAt: null, exitCode: null, signal: null,
-      state: "working", reason: "starting", ask: null, cols, rows, running: true, transcriptTruncated: false, restored: false, stopped: null, resumed: !!launch?.resume, resumeError: null, session: launch?.session ?? null, git: { start: gitFacts(cwd, project.base), end: null }, review: null, line: "", lineAt: null, inputs: [],
+      state: "working", reason: "starting", ask: null, cols, rows, running: true, transcriptTruncated: false, restored: false, stopped: null, resumed: !!launch?.resume, resumeError: null, resumeTrust: false, conversation: false, session: launch?.session ?? null, early: launch?.resume ? { from: Date.now(), text: "" } : null, git: { start: gitFacts(cwd, project.base), end: null }, review: null, line: "", lineAt: null, inputs: [],
       proc: null, ring: new Ring(this.cap), tail: "", rawTail: "", lastChunk: "", lastOutAt: Date.now(), sawOutput: false, subs: new Set(),
       decoder: new TextDecoder(), redactor: new SecretWindow(false), tFile: this.keepTranscripts ? join(this.dir, `${id}.log`) : null, tBytes: 0, timer: null, spec: { ...again(spec, { mission, cwd, project }, cols, rows), ...(round ? { round } : {}) }, seen: new Set(), linkSeen: false, transcriptName: null };
     if (t.tFile) writeFileSync(t.tFile, "", { mode: 0o600 });
@@ -618,6 +644,7 @@ export class Terminals {
     t.ring.push(d); t.lastOutAt = Date.now(); t.sawOutput = true;
     const text = t.decoder.decode(d, { stream: true });
     t.lastChunk = text; t.tail = (t.tail + stripAnsi(text)).slice(-8000);
+    if (t.early) this.scanEarly(t, text);
     // a Remote Control link may arrive split: look in the raw text that ends here
     t.rawTail = (t.rawTail + text).slice(-4096);
     this.scanLink(t, false);
@@ -629,6 +656,12 @@ export class Terminals {
     for (const s of t.subs) { if (s.phone) { if (ph) this.emit(t, s, this.ev(s, t, "out", ph)); } else this.emit(t, s, this.ev(s, t, "out", b64)); }
     this.evaluate(t);
     clearTimeout(t.timer); t.timer = setTimeout(() => this.evaluate(t), this.idleMs + 50);
+  }
+  /** A resumed lead's first output: kept for Claude Code's own refusal, and its trust prompt said on the view. */
+  private scanEarly(t: Term, text: string) {
+    const e = t.early!; if (Date.now() - e.from > RESUME_SCAN_MS) { t.early = null; return; }
+    e.text = (e.text + stripAnsi(text)).slice(-16384);
+    if (t.running && t.resumed && !t.resumeTrust && TRUST_PROMPT.test(e.text.replace(/\s+/g, " "))) { t.resumeTrust = true; this.pushMeta(t); this.changed(); }
   }
   /** Every Remote Control link in the recent output is learned, to be removed; one still at the very end counts once the
    *  output pauses (the newest, then the others on the screen: boxes side by side). */
@@ -682,7 +715,7 @@ export class Terminals {
   }
   private onExit(t: Term, code: number) {
     if (!t.running) return;
-    t.running = false; t.resumed = false; clearTimeout(t.timer); clearTimeout(t.killTimer); this.endHook(t);
+    t.running = false; t.resumed = false; t.resumeTrust = false; clearTimeout(t.timer); clearTimeout(t.killTimer); this.endHook(t);
     const sig = t.proc?.signalCode ?? null;
     t.exitCode = sig ? null : (typeof code === "number" ? code : null); t.signal = sig; t.endedAt = new Date().toISOString();
     if (this.couldNotResume(t)) this.resumeFailed(t);
@@ -690,6 +723,7 @@ export class Terminals {
     t.git.end = gitFacts(t.cwd, t.project.base);
     try { t.proc.terminal?.close?.(); } catch {}
     this.evaluate(t); this.saveMeta(t);
+    if (t.role === "lead") this.closeAlive(t.mission, t.id, t.endedAt!);
     for (const s of t.subs) this.emit(t, s, this.ev(s, t, "exit", JSON.stringify({ exitCode: t.exitCode, signal: t.signal })));
     this.o.log?.("terminal.exit", `terminal ${t.id} (${t.label}) ended: ${t.signal ? `signal ${t.signal}` : `exit ${t.exitCode}`}`, { id: t.id, project: t.project.id, exitCode: t.exitCode, signal: t.signal });
     // a shell that ended well (exit 0, or the captain's Stop) with nothing to send for review leaves the list (and the
@@ -698,11 +732,13 @@ export class Terminals {
     if (t.kind === "shell" && (t.userStopped || (t.exitCode === 0 && !t.signal)) && nothingToReview(t)) { this.saveMeta(t, { dismissed: true }); if (this.terms.get(t.id) === t) this.terms.delete(t.id); }
     this.changed();
   }
-  /** A resumed lead that ended on its own with an error at once, or saying it found no conversation: Claude Code refused the
-   *  resume (the session's file is gone, or another error). Not one the captain stopped or typed into, nor one Studio stopped. */
+  /** Claude Code refused the resume: the resumed lead ended with an error after printing its own line
+   *  `No conversation found with session ID: <this id>` in its first output (RESUME_SCAN_MS from its start, or from the
+   *  trust prompt's answer). Any other end (a forced update, a wrapper that exits 127, the captain's Ctrl-C or Stop, Studio's
+   *  stop) shows what it printed and keeps the conversation. */
   private couldNotResume(t: Term) {
-    if (!t.own?.resume || t.userStopped || t.typed || t.stopped || t.exitCode === null || t.exitCode === 0) return false;
-    return Date.now() - Date.parse(t.startedAt) < RESUME_FAIL_MS || /no conversation found|could not resume|session .{0,40}not found/i.test(t.tail);
+    if (!t.own?.resume || !t.session || t.userStopped || t.stopped || t.exitCode === null || t.exitCode === 0) return false;
+    return !!t.early && noConversation(t.session).test(t.early.text.replace(/\r/g, ""));
   }
   /** It ends visibly: a line in its output and its view's `resumeError` say why; the Mission's conversation is dropped (when it
    *  is still this one), so the next 開工 starts a new one, with the brief. */
@@ -747,12 +783,28 @@ export class Terminals {
   private records() { return readdirSync(this.dir).filter((f) => RECORD.test(f)); }
   private closeLeftovers() {
     for (const f of this.records()) {
-      try { const m = JSON.parse(readFileSync(join(this.dir, f), "utf8")); if (m && !m.endedAt) { m.endedAt = new Date().toISOString(); m.reason = "studio-stopped"; writeFileSync(join(this.dir, f), JSON.stringify(m, null, 1), { mode: 0o600 }); } } catch {}
+      try { const m = JSON.parse(readFileSync(join(this.dir, f), "utf8")); if (m && !m.endedAt) {
+        // a lead whose Studio died (SIGKILL): its interval closes at the last time its files were written, read before this write
+        if (m.role === "lead" && typeof m.mission === "string" && typeof m.id === "string") this.leftOpen.set(m.id, { mission: m.mission, at: new Date(Math.max(...[f, `${m.id}.log`, `${m.id}.inputs.json`].map((x) => { try { return statSync(join(this.dir, x)).mtimeMs; } catch { return 0; } }))).toISOString() });
+        m.endedAt = new Date().toISOString(); m.reason = "studio-stopped"; writeFileSync(join(this.dir, f), JSON.stringify(m, null, 1), { mode: 0o600 }); } } catch {}
     }
   }
+  /** The leads a SIGKILL of Studio left open: their Mission and when they were last seen (closeAlive at Studio's start). */
+  private leftOpen = new Map<string, { mission: string; at: string }>();
+  /** The oldest records go past `keep`, except a running terminal's and a lead record whose Mission still holds its
+   *  conversation (else the newest lead record with one, per Mission, while no Missions are read here yet). */
   private prune(keep = 100) {
-    const metas = this.records().sort();
-    for (const f of metas.slice(0, Math.max(0, metas.length - keep))) { const id = f.slice(0, -5); if (this.terms.has(id)) continue; for (const x of [f, `${id}.log`, `${id}.inputs.json`]) rmSync(join(this.dir, x), { force: true }); }
+    const metas = this.records().sort(), drop = metas.slice(0, Math.max(0, metas.length - keep)); if (!drop.length) return;
+    const held = this.heldLeads(metas);
+    for (const f of drop) { const id = f.slice(0, -5); if (this.terms.has(id) || held.has(id)) continue; for (const x of [f, `${id}.log`, `${id}.inputs.json`]) rmSync(join(this.dir, x), { force: true }); }
+  }
+  private heldLeads(metas: string[]): Set<string> {
+    const newest = new Map<string, { id: string; at: string; session: string }>();
+    for (const f of metas) { try { const m = JSON.parse(readFileSync(join(this.dir, f), "utf8"));
+      if (m?.role !== "lead" || typeof m.mission !== "string" || typeof m.session !== "string" || typeof m.id !== "string") continue;
+      const held = this.o.missions?.lead ? this.leadRecord(m.mission)?.session === m.session : true; if (!held) continue;
+      const had = newest.get(m.mission); if (!had || String(m.startedAt) > had.at) newest.set(m.mission, { id: m.id, at: String(m.startedAt), session: m.session }); } catch {} }
+    return new Set([...newest.values()].map((x) => x.id));
   }
   /**
    * After a restart: the ended terminals (the 20 newest, not removed) are listed again from their records, marked `restored`,
@@ -777,7 +829,7 @@ export class Terminals {
         startedAt: String(m.startedAt ?? m.endedAt), endedAt: m.endedAt, exitCode: typeof m.exitCode === "number" ? m.exitCode : null, signal: m.signal ?? null,
         state: m.exitCode === 0 && !stopped ? "done" : "exited", reason: "exit", ask: null, cols: Number(m.cols) || 100, rows: Number(m.rows) || 30, running: false,
         transcriptTruncated: !!m.transcriptTruncated, git: { start: facts(m.git?.start), end: facts(m.git?.end) }, review: m.review ?? null, restored: true, stopped, line: "", lineAt: null, inputs,
-        resumed: false, resumeError: typeof m.resumeError === "string" ? m.resumeError.slice(0, 300) : null, session: m.role === "lead" && typeof m.session === "string" && LEAD_SESSION.test(m.session) ? m.session : null,
+        resumed: false, resumeTrust: false, conversation: false, resumeError: typeof m.resumeError === "string" ? m.resumeError.slice(0, 300) : null, session: m.role === "lead" && typeof m.session === "string" && LEAD_SESSION.test(m.session) ? m.session : null,
         transcriptName: m.transcript === `${m.id}.log` ? m.transcript : null,
         proc: null, ring, tail: "", rawTail: "", lastChunk: "", lastOutAt: Date.now(), sawOutput: !!text, subs: new Set(), decoder: new TextDecoder(), redactor: new SecretWindow(false),
         tFile: null, tBytes: Number(m.transcriptBytes) || 0, timer: null, spec: null, seen: new Set(),
@@ -806,18 +858,24 @@ export class Terminals {
    */
   async resumeLeads(): Promise<string[]> {
     const out: string[] = [], todo = [...this.lastLeads.entries()]; this.lastLeads.clear();
+    // nothing runs yet: an interval still open is a lead Studio's death ended (closed when it was last seen), or one whose
+    // end was never written (closed at its start: no time is claimed for it)
+    for (const mm of this.missions()) { const rec = this.leadRecord(mm.id); if (!rec?.alive.some((a) => a.to === null)) continue;
+      try { this.o.missions?.setLead?.(mm.id, (cur) => (cur ? { ...cur, alive: cur.alive.map((a) => (a.to === null ? { ...a, to: this.leftOpen.get(a.terminal)?.at ?? a.from } : a)) } : cur)); } catch {} }
+    this.leftOpen.clear();
     for (const [mission, last] of todo) {
       if (!last.studioStopped || !last.session) continue;
       const m = this.missions().find((x) => x.id === mission); if (!m || m.status !== "active") continue;
       const rec = this.leadRecord(mission); if (!rec?.session || rec.session !== last.session || !LEAD_MODEL.test(rec.model)) continue;
       if (this.liveLead(mission) || this.leading.has(mission)) continue;
-      if (!this.knows(m, rec.cwd)) {
+      const at = this.resumeFolder(m, rec);
+      if (!at) {
         try { this.o.missions?.setLead?.(mission, (cur) => (cur && cur.session === rec.session ? { ...cur, session: null } : cur)); } catch {}
-        this.o.log?.("terminal.resume", `the lead of ${mission} was not resumed: its folder is gone or no longer the Mission's; the next start is a new conversation`, { id: last.id, mission, ok: false });
+        this.o.log?.("terminal.resume", `the lead of ${mission} was not resumed: the Mission knows no folder any more; the next start is a new conversation`, { id: last.id, mission, ok: false });
         continue;
       }
       try {
-        const t = await this.startLead(mission, rec.cwd, rec.model, rec.session, { cols: last.cols, rows: last.rows }, "studio");
+        const t = await this.startLead(mission, at, rec.model, rec.session, { cols: last.cols, rows: last.rows }, "studio");
         out.push(t.id);
         this.o.log?.("terminal.resume", `terminal ${t.id} resumed the lead of ${mission} after Studio restarted`, { id: t.id, from: last.id, mission, ok: true });
       } catch (e: any) { this.o.log?.("terminal.resume", `the lead of ${mission} was not resumed: ${e?.message ?? e}`, { id: last.id, mission, ok: false }); }
@@ -833,7 +891,8 @@ export class Terminals {
     if (typeof data !== "string" || !data || data.length > 65536) throw new TermError(400, "input: a string of at most 64 KiB", "input");
     t.proc.terminal.write(data);
     // a line the captain sent (a terminal's own answers to the program's queries carry no Enter)
-    if (/[\r\n]/.test(data)) { t.typed = true; if (t.resumed) { t.resumed = false; this.pushMeta(t); this.changed(); } }
+    // at the trust prompt, the answer only ends that wait (the first output is read again after it); else the go ends `resumed`
+    if (/[\r\n]/.test(data) && (t.resumed || t.resumeTrust)) { if (t.resumeTrust) { t.resumeTrust = false; t.early = { from: Date.now(), text: "" }; } else t.resumed = false; this.pushMeta(t); this.changed(); }
     this.recordInput(t, data);
   }
   /**
@@ -912,9 +971,10 @@ export class Terminals {
       if (this.leading.has(t.mission)) throw new TermError(409, "the lead agent is starting", "starting");
       const live = [...this.terms.values()].find((x) => x !== t && x.running && x.role === "lead" && x.mission === t.mission);
       if (live) throw new TermError(409, `${t.mission} has a live lead agent already: it is shown instead`, "leadLive", { live: live.id });
-      const rec = this.leadRecord(t.mission), m = this.usableMission(t.mission), resume = rec?.session && this.knows(m, rec.cwd) ? rec : null;
+      const rec = this.leadRecord(t.mission), m = this.usableMission(t.mission), resume = rec?.session ? rec : null;
       launch = this.leadLaunch(t.mission, t.own?.model ?? rec?.model ?? LEAD_MODEL_DEFAULT, resume?.session ?? null);
-      if (resume) spec = { ...spec, cwd: resume.cwd };
+      // where the conversation ran while the Mission knows it, else where this lead ran (checked above)
+      if (resume && this.knows(m, resume.cwd)) spec = { ...spec, cwd: resume.cwd };
       held = t.mission; this.leading.add(held);
     }
     try {
@@ -934,7 +994,7 @@ export class Terminals {
     // a shell with nothing to send for review is not listed again after the restart (the page says once that it ended)
     // (kept on the terminal: its own exit, seen after this while Studio finishes stopping, writes the record again)
     if (t.kind === "shell" && nothingToReview(t)) t.dismissedAtShutdown = true;
-    this.saveMeta(t); } }
+    this.saveMeta(t); if (t.role === "lead") this.closeAlive(t.mission, t.id, t.endedAt!); } }
 
   /** The output stream: a replay of the ring first (the phone's with the link removed), then live output, state, exit. */
   attach(id: string, phone: boolean, device?: string): Response {

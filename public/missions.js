@@ -445,8 +445,9 @@ function rmNotes(d, id) {
  *  lead quiet at its prompt when nothing else waits. Each has one action, named after what it does */
 function waitItems(d, id) {
   const out = [], lw = leadWait(id), TM = window.crewTerminals;
-  const leadItem = lw && { attrs: { "data-pending-lead": lw.lead.id, ...(lw.resumed ? { "data-lead-resumed": "1" } : {}) },
-    text: lw.resumed ? [T("The lead agent is back on its conversation, waiting for your go", "主 agent 已接回，等你說繼續")] : lw.lead.ask ? [T("The lead agent asks: ", "主 agent 在問："), lw.lead.ask] : [d.prs.length ? T("The lead agent waits for your answer", "主 agent 在等你回覆") : T("The lead agent waits for your answer on its plan", "主 agent 在等你回覆它的計畫")],
+  const leadItem = lw && { attrs: { "data-pending-lead": lw.lead.id, ...(lw.lead.resumeTrust ? { "data-lead-trust": "1" } : lw.resumed ? { "data-lead-resumed": "1" } : {}) },
+    text: lw.lead.resumeTrust ? [T("The lead agent waits for you to trust this folder", "主 agent 在等你確認信任這個資料夾")]
+      : lw.resumed ? [T("The lead agent is back on its conversation, waiting for your go", "主 agent 已接回，等你說繼續")] : lw.lead.ask ? [T("The lead agent asks: ", "主 agent 在問："), lw.lead.ask] : [d.prs.length ? T("The lead agent waits for your answer", "主 agent 在等你回覆") : T("The lead agent waits for your answer on its plan", "主 agent 在等你回覆它的計畫")],
     act: () => h("button", { type: "button", class: "btn sm primary", "data-lead-reply": lw.lead.id, onclick: (e) => { e.stopPropagation(); TM?.dockFocus?.(lw.lead.id, true); } }, T("Reply", "回覆")) };
   if (leadItem && (lw.asks || lw.resumed)) out.push(leadItem);
   // a resume Claude Code refused: the next 開工 starts a new conversation (docs/units/web-terminal.md "Coming back after Studio restarts")
@@ -945,8 +946,9 @@ const termsOf = (id) => (window.crewTerminals?.list || []).filter((t) => t.missi
 const liveLead = (id) => termsOf(id).find((t) => t.role === "lead" && t.running) || null;
 /** the newest lead terminal of the Mission, running or not */
 const lastLead = (id) => termsOf(id).filter((t) => t.role === "lead").sort((a, b) => String(b.startedAt || "").localeCompare(String(a.startedAt || "")))[0] || null;
-/** 開工 would resume the lead's last conversation: its newest lead could (no failed resume), or the Mission says so */
-const resumable = (m, id) => { const l = lastLead(id); return l ? !l.resumeError : !!m.lead?.resumable; };
+/** 開工 would resume the lead's last conversation: a session really exists (the Mission says so, and its newest lead carries
+ *  one that did not fail to resume; a lead from before session ids carries none) */
+const resumable = (m, id) => { const l = lastLead(id); return (m.lead ? !!m.lead.resumable : true) && !!l?.conversation && !l.resumeError; };
 // A Mission whose lead had a conversation gets it back on 開工 (the server resumes it); 開新對話 (fresh) starts a new one.
 async function startLead(id, fresh = false) {
   if (MS.leading) return; MS.leading = id; MS.errs.delete(`${id}:lead`); release(); own();

@@ -10,7 +10,7 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 //   captain types into it and it answers; with a live lead ⋯ offers no second 開工 (still one); the model chosen in Settings is
 //   the one started; once the lead ended, 開工 comes back to its conversation (--resume, 「主 agent 已接回，等你說繼續」 in the
 //   amber line) and ⋯ 開新對話 starts a new one; a real Studio restart (SIGTERM, start again) brings the lead back the same
-//   way; a Mission that knows no folder says so and starts nothing;
+//   way, its untrusted folder's trust prompt said first (「主 agent 在等你確認信任這個資料夾」); a Mission that knows no folder says so and starts nothing;
 //   the dock: lead first, then the sandbox pane, then other terminals; Grid and Single (⋯); 看沙盒窗格 brings a pane forward;
 //   a workflow Task of the Mission (its round's output: the transcript route, fed a fixture here, as the Task page reads
 //   it): a read-only pane labelled R-<n> · <node> · 沙盒 · 唯讀 (no input element: typing reaches nothing), and 在 Terminal
@@ -43,6 +43,8 @@ const COST = /\$\s?\d|\bcost\b|\bUSD\b|\bprice\b|\btokens?\b|成本|費用|花�
 const E = "\\033";
 writeFileSync(join(bin, "claude"), [
   "#!/bin/sh",
+  // a folder marked .trust-once: Claude Code's trust prompt first, answered by a line (the mark goes)
+  "if [ -e .trust-once ]; then rm -f .trust-once; printf 'Quick safety check: Is this a project you created or one you trust?\\n \\342\\235\\257 1. Yes, I trust this folder\\n'; read ans; fi",
   `printf '${E}[38;5;173m✻${E}[0m ${E}[1mWelcome to Claude Code${E}[0m (stand-in)\\n\\n'`,
   `printf '${E}[2m> You are the lead agent of a Crew Studio Mission…${E}[0m\\n\\n'`,
   `printf '${E}[38;5;173m●${E}[0m I will carry Payments migration: 2 pull requests in acme/ledger and acme/app.\\n\\n'`,
@@ -258,12 +260,16 @@ try {
   { const c = await context(), q = await c.newPage(); q.on("pageerror", (e) => errors.push(`restart: ${e}`));
     await q.goto(`${base}/?window=studio#/mission/M-01`); await seen(q.locator("[data-mission-dock]"), 20000);
     const was = (await leads(q)).find((t) => t.running);
+    writeFileSync(join(was?.cwd ?? notes, ".trust-once"), ""); // the folder is untrusted for the resume: the trust prompt comes first
     const gone = new Promise((r) => app.once("exit", r)); app.kill("SIGTERM"); await gone;
     app = startApp(); app.stdout.resume(); app.stderr.resume(); await waitUp(base, app);
     await q.goto(`${base}/?window=studio#/mission/M-01`); await seen(q.locator("[data-mission-dock]"), 20000);
     const back = await until(async () => (await leads(q)).find((t) => t.running && t.id !== was?.id), 15000);
     ok(!!was && back?.resumed === true && /--model sonnet --resume <the conversation of M-01>/.test(back.command) && back.cwd === was.cwd, "after Studio restarts, the Mission's lead comes back to its conversation (--resume), in the folder it ran in", JSON.stringify([was?.id, back]));
-    ok(await seen(q.locator("[data-lead-resumed]"), 10000) && /主 agent 已接回，等你說繼續/.test(await q.locator("[data-lead-resumed]").innerText()), "the page's amber line says it is back and waits for the go");
+    ok(await seen(q.locator("[data-lead-trust]"), 10000) && /主 agent 在等你確認信任這個資料夾/.test(await q.locator("[data-lead-trust]").innerText()) && await q.locator("[data-lead-resumed]").count() === 0, "stopped at Claude Code's trust prompt, the amber line says it waits for the folder to be trusted, not 已接回");
+    await shot(q, "mission-lead-trust-1440-light.png");
+    await q.evaluate((id) => fetch(`/api/terminals/${id}/input`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ data: "\r" }) }), back?.id);
+    ok(await seen(q.locator("[data-lead-resumed]"), 10000) && /主 agent 已接回，等你說繼續/.test(await q.locator("[data-lead-resumed]").innerText()), "once trusted, the page's amber line says it is back and waits for the go");
     await shot(q, "mission-lead-resumed-1440-light.png");
     await c.close(); }
   ok(!readdirSync(join(home, ".claude")).length, "the stand-in wrote nothing to the (temporary) ~/.claude");
