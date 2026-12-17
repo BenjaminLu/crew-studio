@@ -8,7 +8,7 @@ Code: `src/terminals.ts` (service and routes), `src/terminal-state.ts` (state he
 `public/terminals.css` (page, panel tab, sidebar count), `public/vendor/xterm-*` (xterm.js 6.0.0, its fit addon 0.11.0 and its
 Unicode 11 addon 0.9.0, pinned, copied by `scripts/vendor-xterm.ts`). Tests: `tests/terminal-state.ts`, `tests/terminals.ts`,
 `tests/terminal-missions.ts`, `tests/terminals-ui.mjs`, `tests/terminals-mission-ui.mjs`, `tests/terminal-focus-ui.mjs`, `tests/terminal-keys.ts`, `tests/terminal-launch.ts`,
-`tests/terminal-panes-ui.mjs`, `tests/terminal-input-ui.mjs`, `tests/terminal-gpu-ui.mjs`, `tests/terminal-theme.ts`, `tests/terminal-reattach-ui.mjs`, `tests/terminal-chrome-ui.mjs` (`bun run test:terminals`); the launch's argv also in `tests/open.ts`. Keys: `public/term-keys.js`. Colours: `public/term-theme.js`. Missions: `src/terminal-missions.ts`. The Mission's lead agent and sandbox panes: `src/mission-lead.ts`, `tests/mission-lead.ts`, `tests/mission-lead-ui.mjs` (`bun run test:missions`).
+`tests/terminal-panes-ui.mjs`, `tests/terminal-input-ui.mjs`, `tests/terminal-gpu-ui.mjs`, `tests/terminal-theme.ts`, `tests/terminal-reattach-ui.mjs`, `tests/terminal-chrome-ui.mjs` (`bun run test:terminals`); the launch's argv also in `tests/open.ts`. Keys: `public/term-keys.js`. Colours: `public/term-theme.js`. Missions: `src/terminal-missions.ts`. The Mission's lead agent and sandbox panes: `src/mission-lead.ts`, `tests/mission-lead.ts`, `tests/mission-lead-resume.ts`, `tests/mission-lead-ui.mjs` (`bun run test:missions`).
 
 ## Focus mode
 
@@ -168,15 +168,17 @@ starts is a terminal the captain sees under it, reads, answers and stops; never 
   The default crew is Claude Code on Opus; Settings → "A Mission's lead agent" (`crew.lead.model`, this device) picks
   another model, which the server checks is a model name (never an option). The terminal is the Claude Code preset (on
   PATH) with `--permission-mode default` (pinned: whatever the captain's own `~/.claude` settings say, the lead asks before
-  it edits or runs anything; never a bypass flag), `--model <model>` and the brief as its first message, under the Mission, `role: "lead"`, in the first folder
+  it edits or runs anything; never a bypass flag), `--model <model>`, `--session-id <a new UUID>` and the brief as its first message, under the Mission, `role: "lead"`, in the first folder
   the Mission knows (its folder materials, then its PRs' repository checkouts); a Mission that knows none is refused
-  (409 `noFolder`) and the page says how to add one. No project registration is asked for.
+  (409 `noFolder`) and the page says how to add one. No project registration is asked for. A Mission whose lead
+  conversation is recorded gets that conversation back instead (below, "Coming back after Studio restarts").
 - **At most one live lead per Mission**: a start while one runs answers that one (`existing: true`) and the page focuses
-  its pane; two clicks at once start one. Once it ended, 開工 starts a new one. Restart of an ended lead while another lead
+  its pane; two clicks at once start one. Once it ended, 開工 starts a new lead terminal on the same conversation. Restart of an ended lead while another lead
   of its Mission runs is refused (409 `leadLive`, naming the live one, which the page shows instead); the ended one stays
   ended. A Restart of a lead holds its Mission until the new lead has started, as 開工 does: a second Restart or a
-  開工 meanwhile is refused (409 `starting`), so two at once never make two leads; a refused or failed one holds nothing. Restart otherwise starts it the same way (role, permission mode, model) with a brief made again from the Mission
-  as it is now. A lead is never filed under another Mission (`PATCH` refuses it) and is never offered File under: a lead
+  開工 meanwhile is refused (409 `starting`), so two at once never make two leads; a refused or failed one holds nothing. Restart otherwise starts it the same way (role, permission mode, model), back on the Mission's
+  conversation; with none recorded, a new one with a brief made again from the Mission as it is now. A lead listed from
+  its record after Studio restarted can be Restarted too (under its Mission, where it ran). A lead is never filed under another Mission (`PATCH` refuses it) and is never offered File under: a lead
   whose Mission was deleted shows under Unfiled and runs on until stopped. A lead whose Mission is marked done runs on too
   (the captain may be mid-conversation); its group and pane chip say the Mission is done. Its record keeps `role`, and a
   restart of Studio lists it with its role.
@@ -225,6 +227,43 @@ starts is a terminal the captain sees under it, reads, answers and stops; never 
   untrusted, to the autolink after the answer. The command line shown says `--settings <Studio's PR hook>`.
   The lead's environment also has `CREW_STUDIO_MISSION=<its Mission>`: `crew-studio run start` there files the run it
   proposes under the Mission (docs/units/cli.md). Restart makes a new hook and token, as it makes a new terminal.
+
+## Coming back after Studio restarts
+
+The captain, 2026-12-17: a Mission's lead must come back to the same Claude conversation after Studio stops and starts
+again (a deploy, a quit, a reboot), and the Mission's PR tracking must carry on. A terminal process never outlives Studio
+(below, "Bounds, lifetime, record"); the conversation does, in Claude Code's own session store, and Studio names it.
+
+- **A fixed session id.** A lead started with no conversation gets `--session-id <a new UUID>` (before the brief, which
+  stays last). The terminal's record keeps `session`; the Mission keeps `lead: {session, model, cwd, firstStartedAt,
+  startedAt}` (docs/units/missions.md "Data"). Neither the session id nor the folder is in a terminal's view or the
+  Mission page's read; the command line shown says `--session-id <a new conversation>`.
+- **Studio's start** (`Terminals.resumeLeads`, which `src/server.ts` calls once it listens, so the hook has its address):
+  for each active Mission whose newest lead record says `studio-stopped` (Studio's stop, or a record a SIGKILL left open
+  and the next start closed), and whose recorded conversation is that record's, Studio starts the lead again:
+  `claude --permission-mode default --settings <a new hook file> --model <its model> --resume <session>`, in the folder
+  it ran in, with no message (nothing is sent: it waits for the captain), a new hook token and `CREW_STUDIO_MISSION`. It
+  is a lead terminal like any other (role `lead`, under its Mission, on its page and the Terminals page), never headless.
+  Its view says `resumed: true` until the captain sends it a line (Enter), and the Mission page's amber
+  line says 「主 agent 已接回，等你說繼續」 (first, with Reply; the lead counts as waiting on the captain). The command line shown says `--resume <the conversation of M-01>`.
+- **Not resumed:** a lead the captain stopped (its record says `stoppedBy: "captain"`, even when Studio's stop came while
+  it was ending), one that exited by itself, one whose resume already failed, and the lead of a paused, done or deleted
+  Mission. A Mission whose recorded folder is gone or no longer one it knows has its conversation dropped (the activity
+  log says so) and the next 開工 starts a new one. A start over the running-terminal cap is logged and left for 開工.
+- **開工 resumes.** `POST /api/terminals/lead` on a Mission with a recorded conversation and no live lead starts a new
+  lead terminal with `--resume` in the conversation's folder (`resumed: true` in the answer; the toast says
+  「接回主 agent 上次的對話」), with the model the page asks for. `{fresh: true}` (⋯ 開新對話（主 agent）, offered while no lead
+  runs and its conversation can be resumed) starts a new conversation: a new session id and a new brief, recorded on
+  the Mission, whose `firstStartedAt` stays. A live lead is answered as ever (`existing: true`), fresh or not.
+- **A resume Claude Code refuses** (the session's file is gone, or `claude` exits with an error within 20 s, or says it
+  found no conversation): the terminal ends visibly, a line `[Crew Studio] Claude Code could not resume the lead's earlier
+  conversation (exit N): the next 開工 starts a new one.` in its output, the same sentence as `resumeError` on its view and
+  in its record, and the Mission page's amber line says 「主 agent 接不回上次的對話：開工會開新對話」 with 開工. The Mission's `session` becomes null, so the
+  next 開工 starts fresh with the brief.
+- **PR tracking carries on** (docs/units/missions.md "PRs Studio links by itself"): the hook and the backstop accept PRs
+  created after the Mission's first lead start (`firstStartedAt`), not only after this incarnation's, so a PR an earlier
+  incarnation opened is still picked up; the backstop still runs while a lead runs or ended within the hour (its newest
+  incarnation). PR watch's auto-follows and `prs[].source` are files and survive the restart.
 
 ## Workflow rounds: read-only sandbox panes
 
@@ -482,7 +521,9 @@ starts ("Not sandboxed: runs with your user's full permissions in <path>"). What
   runs its binary with `args` and nothing more; a custom command runs as `$SHELL -lc <command>`. A `remoteControl` field an
   older page still sends is ignored.
 - `POST /api/terminals` `{mission, round, preset}`: "Take over in Terminal": in that Task's worktree (above).
-- `POST /api/terminals/lead` `{mission, model?, cols?, rows?}`: the Mission's lead agent (above); answers `{terminal, existing, model, label}`.
+- `POST /api/terminals/lead` `{mission, model?, fresh?, cols?, rows?}`: the Mission's lead agent (above): its recorded
+  conversation resumed, or with `fresh: true` a new one; answers `{terminal, existing, model, label, resumed}`. A terminal's
+  view carries `resumed` (back on its conversation, nothing sent yet) and `resumeError` (why a resume failed, else null).
 - `POST /api/terminals/<id>/hook`: a lead's PostToolUse hook (above). The one terminal route outside the session guard
   (`src/csrf.ts` `EXEMPT`): only that terminal's `x-crew-hook` token opens it, from this Mac, with no `Origin`; 204.
 - `PATCH /api/terminals/<id>` `{mission}`: files the terminal under an active or paused Mission that knows its folder (else
@@ -545,7 +586,8 @@ window does) and SIGKILL two seconds later.
   address of a terminal the restart ended (`#/terminals/<id>`) has that address replaced, so the tab does not come back;
   opening the terminal from the list afterwards shows its old output as ever.
 - Studio stopping kills every terminal's process group (SIGHUP then SIGKILL; `tests/terminals.ts` checks a grandchild goes
-  too). Nothing is re-attached on restart: no process, no input, no Restart in place. A terminal still running when Studio
+  too). Nothing is re-attached on restart: no process, no input, no Restart in place (a Mission's lead comes back to its
+  conversation as a new terminal: above, "Coming back after Studio restarts"). A terminal still running when Studio
   stops gets its end and where its checkout stood (its git end) in its record, marked `studio-stopped`; a record left open
   (Studio killed with SIGKILL) is closed as `studio-stopped` on the next start, with no git end. After the restart the
   ended terminals (the 20 newest that were not removed: a shell that removed itself on a clean end is not either, while a

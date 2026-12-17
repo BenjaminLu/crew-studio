@@ -1182,5 +1182,8 @@ if(localExecutionNotice())console.log(`crew-studio: ${localExecutionNotice()}`);
 console.log(`crew-studio: http://127.0.0.1:${server.port}  data=${DATA}  state=${STATE}  board=${board.url} (${board.status().writable ? "answers on" : "read-only"})  github=${gh.state.enabled ? gh.state.repo : "off"}`);
 console.log("crew-studio: use bun run launch or ./crew-studio launch to request the authenticated Board.");
 
+// a Mission's lead that Studio's stop ended comes back to its conversation, waiting for the captain (src/terminals.ts
+// resumeLeads): its hook posts to the address this server now answers on
+void terminals.resumeLeads().then((ids) => { if (ids.length) console.log(`crew-studio: resumed ${ids.length} Mission lead agent${ids.length === 1 ? "" : "s"}`); }).catch((e) => console.warn(`crew-studio: lead resume: ${e?.message ?? e}`));
 const launchAuthority = registerInstance(server.port, DATA, SESSION);
 export const runningInstance = { ...launchAuthority.record, token: SESSION };

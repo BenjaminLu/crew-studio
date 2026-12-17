@@ -19,6 +19,12 @@ One file per Mission: `data/missions/<id>.json` (ids `M-01`, `M-02`, ...). It st
 - `taskPr` (optional): a Task handed one of the Mission's pull requests (交給 workflow) → that PR (`owner/repo#N`, the Mission's spelling). A Task taken off the Mission takes its entry with it; an entry that is no text reads as absent.
 - `prSource` (optional): linked PR → how it came in, `{via, at, terminal, branch, run?}`; `via` is `lead-hook`, `branch`, `run` or `manual` (the captain's link, from the link route or a create). Kept only for a linked PR; unlinking drops it. An entry of another shape reads as absent.
 - `prUnlinked` (optional): the PRs the captain unlinked (the newest 200). Studio never links one of these by itself again; the captain linking it again by hand takes it off.
+- `lead` (optional): the Mission's lead conversation, `{session, model, cwd, firstStartedAt, startedAt}`, written when Studio
+  starts a lead (docs/units/web-terminal.md "Coming back after Studio restarts"). `session` is the Claude Code session id
+  Studio gave it (a UUID), or null once Claude Code could not resume it; `cwd` the folder it runs in; `firstStartedAt` the
+  Mission's first lead start, kept across conversations (the autolink counts from it); `startedAt` the latest start. A
+  value of another shape reads as absent. The page's read (`GET /api/missions/<id>`, and Firstmate's `studio_get`) shows
+  `lead: {resumable, model, firstStartedAt, startedAt}`: never the session id or the folder.
 
 Caps: 100 done items, 200 Tasks, 200 PRs, 500 materials, 500 asks. Writes are atomic (temp file, rename) and run under a per-Mission lock that re-reads the file inside the lock. A file of the wrong shape is skipped as corrupt, so no route trips over it.
 
@@ -207,7 +213,9 @@ docs/units/web-terminal.md "The Mission's lead agent"). No plan form, no command
   folder materials, and each lead's folder with the git worktrees inside it; never a checkout the Mission knows only
   because one of its linked PRs is of that repository (a registered project's checkout may hold any other work). Of each,
   only branches a lead could have made its own count, read from git's reflogs (whole seconds) after the first lead's
-  start: a branch a scanned working tree checked out (its `HEAD` reflog), the branch it is on when its `HEAD` moved (a
+  start (the Mission's `lead.firstStartedAt` when recorded, so a lead that came back to its conversation after Studio
+  restarted still finds the branches and PRs its earlier incarnations made; else the earliest start of the leads it
+  scans): a branch a scanned working tree checked out (its `HEAD` reflog), the branch it is on when its `HEAD` moved (a
   commit, a reset), and a branch created then (its first reflog entry). git runs without blocking Studio. The checkout's
   GitHub repository is its `origin` on github.com. Its pull list (`GET /repos/<repo>/pulls?state=all&sort=created`, 30 a
   page, page by page while the PRs are newer than the lead, at most ten pages) is read once a pass for every Mission on
@@ -218,7 +226,7 @@ docs/units/web-terminal.md "The Mission's lead agent"). No plan form, no command
   (`ctx.pr.url`) is a candidate, checked against the Task's start.
 - **Checked on GitHub, every one.** A candidate is read again from GitHub with the captain's token (PR watch's
   `readGitHub`: GETs only, no redirect, bounded) and linked only when it exists, was created after the lead (or the Task)
-  started (60 s allowed for GitHub's clock), and its author is the captain's GitHub login (`GET /user`). The reference
+  started (for a lead: the Mission's first lead start when recorded; 60 s allowed for GitHub's clock), and its author is the captain's GitHub login (`GET /user`). The reference
   linked is GitHub's own (`base.repo.full_name#number`). A PR the agent only read or mentioned never qualifies. A PR's
   answer is kept, shared by every Mission (found: ten minutes, as its author and creation time never change; not found:
   two), so a refused one is not read again at once. A rate limit (403 or 429 that says so) stops every read for two
@@ -229,6 +237,9 @@ docs/units/web-terminal.md "The Mission's lead agent"). No plan form, no command
   Task), asks PR watch to follow the PR for that Mission (`watch.auto`, apart from the captain's own list; docs/units/pr-watch.md
   "Followed for a Mission": the tag goes on unlink, Mission done, or live in production), writes `mission.pr-linked` to Studio's log and sends `mission-pr-linked`
   `{mission, pr, source}` on the page's live stream; the Mission page reads the Mission again on it.
+- **Across a restart.** `prs`, `prSource` and PR watch's `watch.auto` are files: a Studio restart keeps them, and the lead
+  that comes back to its conversation is a new terminal with a new hook token; the old token opens nothing
+  (`tests/mission-lead-resume.ts`).
 
 ## Unfiled
 
@@ -299,7 +310,7 @@ A Task, PR or open card is Unfiled when no active or paused Mission references i
 - Missions is home: an empty hash opens `#/missions`. The first-run Firstmate welcome is shown above the Missions overview, and redraws in place when the account or Firstmate state changes.
 - Every user value is a text child, never markup, and never passes through `T()`: in 简体中文 only Studio's own words convert, what the captain typed (who, what) stays as typed. Freshness: the page's stream (on a Mission page also the review rooms' events), its reconnect and the tab becoming visible refetch what is open, at most once a second.
 
-Files: `src/missions.ts`, `src/mission-routes.ts`, `src/mission-lead.ts` (the lead's brief), `src/mission-rooms.ts`, `src/mission-intake.ts`, `public/missions.js`, `public/review-mission.js`, `public/missions.css`; tests `tests/missions.ts`, `tests/mission-rooms.ts`, `tests/mission-intake.ts` (drafting samples, sources, the intake and create routes with a stub fetch and runner), `tests/mission-start.ts` (a Task started on a Mission: the link, every refusal, the staffing confirmation), `tests/missions-ui.mjs`, `tests/missions-fixture.ts`, `tests/missions-pr-ui.mjs`, `tests/mission-lead.ts` and `tests/mission-lead-ui.mjs` (the lead agent, the dock, the sandbox panes), `tests/mission-roomy-ui.mjs` (the roomy page: the header, the waiting line, the PR chips and popover, the live pickup) (`bun run test:missions`). `tests/missions-pr-ui.mjs` drives Studio against the fictional GitHub PR watch's suites use and compares each PR on the Mission page and overview with the Pull requests page in the same Studio: open in review, needs a fix, ready to merge, merged on staging only, production partly on (pods), live, marked live by hand (and its Undo), a missed service (and Not needed).
+Files: `src/missions.ts`, `src/mission-routes.ts`, `src/mission-lead.ts` (the lead's brief), `src/mission-rooms.ts`, `src/mission-intake.ts`, `public/missions.js`, `public/review-mission.js`, `public/missions.css`; tests `tests/missions.ts`, `tests/mission-rooms.ts`, `tests/mission-intake.ts` (drafting samples, sources, the intake and create routes with a stub fetch and runner), `tests/mission-start.ts` (a Task started on a Mission: the link, every refusal, the staffing confirmation), `tests/missions-ui.mjs`, `tests/missions-fixture.ts`, `tests/missions-pr-ui.mjs`, `tests/mission-lead.ts`, `tests/mission-lead-resume.ts` (the lead's conversation across a Studio restart) and `tests/mission-lead-ui.mjs` (the lead agent, the dock, the sandbox panes), `tests/mission-roomy-ui.mjs` (the roomy page: the header, the waiting line, the PR chips and popover, the live pickup) (`bun run test:missions`). `tests/missions-pr-ui.mjs` drives Studio against the fictional GitHub PR watch's suites use and compares each PR on the Mission page and overview with the Pull requests page in the same Studio: open in review, needs a fix, ready to merge, merged on staging only, production partly on (pods), live, marked live by hand (and its Undo), a missed service (and Not needed).
 
 ## What phase 1 does not do
 

@@ -98,7 +98,11 @@ export function createMissionRoutes(d: MissionDeps) {
     const runs = d.runs(), rows = rowsNow(), cards = d.openCards(), rr = d.rooms();
     const rowOf = finder(rows);
     m = remember(m, rowOf, save);
-    return { mission: m, pending: missionPending(m, cards),
+    // the lead's conversation as the page reads it: whether 開工 resumes one (and since when the Mission has had a lead),
+    // never its session id or folder (src/terminals.ts keeps those for the server's own start)
+    const { lead, ...rest } = m;
+    const shown = lead ? { ...rest, lead: { resumable: !!lead.session, model: lead.model, firstStartedAt: lead.firstStartedAt, startedAt: lead.startedAt } } : rest;
+    return { mission: shown as Mission, pending: missionPending(m, cards),
       tasks: m.tasks.map((id) => { const r = runs.find((x) => key(x.id) === key(id)); return { id, title: r?.title ?? id, status: r?.status ?? null, found: !!r }; }),
       // the PRs that wait on the captain (a fix, a merge, a service a release may have missed) come first
       // source: how the PR came in ({via: lead-hook | branch | run | manual, at, terminal, branch}; src/mission-autolink.ts)

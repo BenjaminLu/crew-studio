@@ -9,6 +9,10 @@
 //      materials, and each lead's folder with the worktrees under it; never a checkout that came in through a linked PR. Of
 //      those, only branches created or checked out while a lead was alive count (their reflogs, read after the lead's start).
 //      The open or merged PRs of that checkout's GitHub repository whose head is one of them are found.
+//   "The lead's start" is the Mission's first lead start (missions.ts MissionLead.firstStartedAt), when Studio recorded one:
+//   a lead that came back to its conversation after Studio restarted is a new terminal, and the PRs its earlier
+//   incarnations opened still count. The backstop still runs only while a lead runs or ended within the hour (its newest
+//   incarnation).
 //   3. A Task the lead started (crew-studio run start, filed under the Mission by CREW_STUDIO_MISSION): its own PR.
 // Every candidate is read again from GitHub (src/pr-watch.ts readGitHub, the captain's token) and linked only when it exists,
 // was created after the lead (or the Task) started, and its author is the captain's GitHub login. The hook's payload is
@@ -212,6 +216,9 @@ export function createAutolink(d: AutolinkDeps) {
   }
   /** The lead whose start a PR came after: the latest one that started before it (with the skew). */
   const leadFor = (leads: LeadRef[], created: number) => leads.filter((l) => Date.parse(l.startedAt) - SKEW_MS <= created).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0] ?? null;
+  /** The Mission's lead conversation started: its first lead start (MissionLead.firstStartedAt), or `fallback` (a lead's own
+   *  start) when that is earlier or none is recorded. */
+  const sinceOf = (mission: string, fallback: number) => { const f = Date.parse(String(d.store.get(mission)?.lead?.firstStartedAt ?? "")); return Number.isFinite(f) && !(f > fallback) ? f : fallback; };
   /** A PR the checks accept: the captain's, created after `since`. */
   const accept = (p: Pull, me: string, since: number) => !!me && eq(p.author, me) && p.createdAt >= since - SKEW_MS;
 
@@ -220,8 +227,8 @@ export function createAutolink(d: AutolinkDeps) {
     if (!lead.mission) return [];
     const cands = hookPrs(payload); if (!cands.length) return [];
     const g = gh(); if (!g) return [];
-    const since = Date.parse(lead.startedAt); if (!Number.isFinite(since)) return [];
-    const out: string[] = [];
+    const own = Date.parse(lead.startedAt); if (!Number.isFinite(own)) return [];
+    const since = sinceOf(lead.mission, own), out: string[] = [];
     try {
       const me = await g.me();
       for (const c of cands) {
@@ -320,7 +327,8 @@ export function createAutolink(d: AutolinkDeps) {
       const me = await g.me(); if (!me) return [];
       for (const [mission, leads] of busyNow) {
         const m = d.store.get(mission); if (!m || m.status === "done") continue;
-        const since = Math.min(...leads.map((l) => Date.parse(l.startedAt)).filter(Number.isFinite)); if (!Number.isFinite(since)) continue;
+        const own = Math.min(...leads.map((l) => Date.parse(l.startedAt)).filter(Number.isFinite)); if (!Number.isFinite(own)) continue;
+        const since = sinceOf(mission, own);
         let n = 0;
         for (const { repo, branches } of (await branchesOf(mission, leads, since)).values()) {
           if (n++ >= MAX_REPOS || !branches.size) continue;
@@ -328,7 +336,8 @@ export function createAutolink(d: AutolinkDeps) {
           if (!lists.has(k)) { try { lists.set(k, await g.pulls(repo, since)); rateMs = RATE_MS; } catch (e) { if (e instanceof RateLimited) throw e; lists.set(k, []); } }
           for (const p of lists.get(k)!) {
             if (!branches.has(p.head) || !(p.open || p.merged) || !accept(p, me, since)) continue;
-            const lead = leadFor(leads, p.createdAt), ref = `${p.repo}#${p.number}`;
+            // a PR from an earlier incarnation of the conversation (before every lead listed now): the oldest lead listed carries it
+            const lead = leadFor(leads, p.createdAt) ?? [...leads].sort((a, b) => a.startedAt.localeCompare(b.startedAt))[0] ?? null, ref = `${p.repo}#${p.number}`;
             if (link(mission, ref, { via: "branch", at: iso(now()), terminal: lead?.id ?? null, branch: p.head })) out.push(ref);
           }
         }

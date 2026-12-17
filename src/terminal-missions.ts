@@ -14,7 +14,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "./git";
 import type { FolderPicker } from "./folder-picker";
-import { MissionStore, nextMaterialId, type Mission } from "./missions";
+import { MissionStore, nextMaterialId, type Mission, type MissionLead } from "./missions";
 import type { MissionPage } from "./mission-routes";
 import { leadBrief } from "./mission-lead";
 import { roundsOf } from "./task-round";
@@ -34,6 +34,10 @@ export type MissionPort = {
   sandboxes?(): Sandbox[];
   /** the Task worktree of a Mission's Task, for "Take over in Terminal": null when the Task is not the Mission's or has none */
   worktree?(mission: string, run: string): string | null;
+  /** the Mission's lead conversation (missions.ts MissionLead), null when it never had a lead with one */
+  lead?(id: string): MissionLead | null;
+  /** change it, in one write under the Mission's lock: `fn` gets what is recorded now (null: nothing) and answers the record */
+  setLead?(id: string, fn: (cur: MissionLead | null) => MissionLead | null): void;
 };
 /** A workflow Task as Studio's engine keeps it, reduced to what a sandbox pane needs (runInfoOf). */
 export type RunInfo = { id: string; title: string; status: string; /** its agent rounds in all (rounds: the last eight) */ count: number; worktree: string | null; branch: string | null;
@@ -149,6 +153,8 @@ export function missionPort(o: { store: MissionStore; projects: () => TermProjec
       const m = o.store.get(mission); if (!m || !m.tasks.some((t) => t.toLowerCase() === String(run).toLowerCase())) return null;
       const wt = runOf(run)?.worktree ?? null; return wt && existsSync(wt) && isDir(wt) ? wt : null;
     },
+    lead: (id) => o.store.get(id)?.lead ?? null,
+    setLead(id, fn) { o.store.update(id, (m) => { const next = fn(m.lead ?? null); if (next) m.lead = next; else delete m.lead; }); },
     addFolders(id, paths) {
       const now = new Date().toISOString();
       const m = o.store.update(id, (m) => {
