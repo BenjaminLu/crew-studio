@@ -59,6 +59,15 @@ const port = missionPort({ store, projects, home, picker });
   ok(!paths.includes(other) && !paths.includes(join(root, "gone")) && a.folders.length === 3, "a project no PR of the Mission is in, and a folder that is gone, are not among its folders", JSON.stringify(paths));
   ok(b.folders.length === 0 && c.folders.length === 0 && c.status === "done", "a Mission with no folders lists none; a done Mission lists none");
 }
+// a folder material that is a git checkout with a GitHub origin names its repository; a plain folder does not (the Mission
+// page counts the first as a repo: docs/units/missions.md "UI")
+{
+  const lab = repo("lab", "https://github.com/acme/lab.git"), local = repo("local"), store2 = new MissionStore(join(root, "data2"));
+  const mf = store2.create({ title: "Folders", materials: [{ kind: "folder", ref: lab, title: "lab" }, { kind: "folder", ref: local, title: "local" }, { kind: "folder", ref: notes, title: "notes" }] });
+  const fs = missionPort({ store: store2, projects: () => [], home, picker }).list().find((m) => m.id === mf.id)!.folders;
+  ok(fs.find((f) => f.path === lab)?.repo === "acme/lab" && fs.find((f) => f.path === lab)?.kind === "folder", "a folder material that is a checkout of github.com/acme/lab names acme/lab", JSON.stringify(fs));
+  ok(fs.find((f) => f.path === local)?.repo === null && fs.find((f) => f.path === notes)?.repo === null, "a git folder with no GitHub origin, and a plain folder, name none", JSON.stringify(fs));
+}
 
 const mk = () => new Terminals({ dataDir: data, projects, missions: port, transcripts: false, shell: "/bin/sh", env: { PATH: "/usr/bin:/bin", HOME: home } });
 let svc = mk();

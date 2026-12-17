@@ -35,6 +35,9 @@ try {
     await p.addInitScript(([t, l]) => { try { localStorage.setItem('crew.theme', t); localStorage.setItem('crew.lang', l); localStorage.setItem('crew.side', 'open'); localStorage.setItem('crew.chatOpen', '0'); localStorage.setItem('crew.onboarding.journey.dismissed.v1', '1'); } catch {} }, [theme, lang]); return { ctx, p }; };
   const notice = (p) => p.locator('[data-unfiled-notice]').innerText().catch(() => '');
   const pageReady = (p, id) => p.waitForSelector(`[data-mission-page="${id}"]:not([data-loading])`);
+  // Tasks and links, Materials and Asks are a sheet over the dock (⋯ 資料與詢問): open it once the page is drawn
+  const more = async (p) => { if (await p.locator('[data-mission-more]').count()) return; await p.click('[data-mission-menu]'); await p.click('.rm-menu [data-mission-more-open]'); await p.waitForSelector('[data-mission-more]'); };
+  const ready = async (p, id) => { await pageReady(p, id); await more(p); };
 
   const { ctx, p } = await open(1440, 'light');
   // ---- home ----
@@ -87,7 +90,7 @@ try {
   await p.goto(`${base}/#/missions`); await p.waitForFunction(() => /1 Task\b/.test(document.querySelector('[data-unfiled-notice]')?.textContent || ''));
   ok(/^1 Task is in no Mission$/.test((await notice(p)).trim()), 'the line drops by one (1 Task is in no Mission)', await notice(p));
   ok((await p.locator('[data-mission-row="M-01"] [data-pending-count]').innerText()).includes('1 waiting on you'), 'the overview row: 1 waiting on you');
-  await p.goto(`${base}/#/mission/M-01`); await pageReady(p, 'M-01');
+  await p.goto(`${base}/#/mission/M-01`); await ready(p, 'M-01');
   ok(await p.locator(`[data-sec="running"] [data-task-row="${T1}"]`).count() === 1 && (await p.locator(`[data-task-row="${T1}"] a`).first().getAttribute('href')) === `#/run/${T1}`, 'the Mission page lists the Task, linked to its page');
   ok(await p.locator('[data-sec="pending"] [data-pending-card]').count() === 1, 'the open card waits under Waiting on you');
   ok((await p.locator('[data-pending-card] a[href]').first().getAttribute('href')) === `#/run/${T1}?card=${seed.card}`, 'the card links to its card view');
@@ -124,13 +127,13 @@ try {
   // "Choose in Finder…": the dialog is stubbed (it would open a real one on this Mac); the page offers it only when the read says so
   let picks = 0, offer = false;
   await p.route('**/api/missions/M-01', async (route) => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, pathPicker: offer } }); });
-  await p.reload(); await pageReady(p, 'M-01');
+  await p.reload(); await ready(p, 'M-01');
   ok(await p.locator('[data-pick-paths]').count() === 0, 'no Finder button when the read does not offer it (a phone, or not macOS)');
   offer = true;
   await p.route('**/api/missions/pick-paths', (route) => { picks++; return route.fulfill({ json: picks === 1
     ? { paths: [{ path: '/Users/you/specs', folder: true }, { path: '/Users/you/notes.md', folder: false }] }
     : picks === 2 ? { paths: [{ path: '/Users/you/notes.md', folder: false }, { path: '/Users/you/plan.md', folder: false }] } : { cancelled: true } }); });
-  await p.reload(); await pageReady(p, 'M-01');
+  await p.reload(); await ready(p, 'M-01');
   await p.waitForSelector('[data-pick-paths]');
   ok(/Choose in Finder/.test(await p.locator('[data-pick-paths]').innerText()), 'the Mac\'s page offers Choose in Finder…');
   await p.click('[data-pick-paths]');
@@ -160,7 +163,7 @@ try {
     await p.locator('[data-material-ref]').fill(ref); await p.keyboard.press('Tab'); await p.keyboard.type(title); await p.keyboard.press('Enter');
     await p.waitForFunction((k) => document.querySelectorAll('[data-material]').length === k + 1, n); return p.locator('[data-material]').last().getAttribute('data-material'); };
   const row = (id) => p.locator(`[data-material="${id}"]`), state = (id) => row(id).getAttribute('data-material-state');
-  const back = async () => { await p.goto(`${base}/#/mission/M-01`); await pageReady(p, 'M-01'); };
+  const back = async () => { await p.goto(`${base}/#/mission/M-01`); await ready(p, 'M-01'); };
   const inRoom = (id) => p.waitForFunction((x) => location.hash.startsWith(x), `#/room/${id}`, { timeout: 8000 }).then(() => true, () => false);
   const said = (id) => p.locator(`[data-material-error="${id}"]`);
 
@@ -182,16 +185,16 @@ try {
   ok((await row(asked).locator('[data-material-open]').getAttribute('title')) === 'Open its review room', 'a room with a page promises no first page');
 
   // "Got it", then a newer version
-  await api(`rooms/${seed.room}/understood`, { on: true }); await p.reload(); await pageReady(p, 'M-01');
+  await api(`rooms/${seed.room}/understood`, { on: true }); await p.reload(); await ready(p, 'M-01');
   ok(await state(asked) === 'understood' && /✓ Got it/.test(await row(asked).innerText()) && !/newer version/.test(await row(asked).innerText()), 'understood: Got it', await row(asked).innerText());
-  writeFileSync(seed.files.asked, '# Reconcile\n\nNow six fields.\n'); await api(`M-01/materials/${asked}/room`, {}); await p.reload(); await pageReady(p, 'M-01');
+  writeFileSync(seed.files.asked, '# Reconcile\n\nNow six fields.\n'); await api(`M-01/materials/${asked}/room`, {}); await p.reload(); await ready(p, 'M-01');
   ok(/✓ Got it · newer version since/.test(await row(asked).innerText()), 'a version after it is said', await row(asked).innerText());
   await api(`rooms/${seed.room}/understood`, { on: false });
 
   // ---- the room knows its Mission, and the captain's "Got it" ----
   { const crumb = p.locator('[data-room-mission]'), got = p.locator('button[data-room-understood]'), why = p.locator('[data-room-understood-error]'), lit = (v) => p.waitForFunction((x) => document.querySelector('button[data-room-understood]')?.getAttribute('aria-pressed') === x, v, { timeout: 5000 }).then(() => true, () => false);
     const fire = (q) => q.evaluate(() => { window.fires = 0; window.fireMs = []; new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (n.matches?.('[data-room-firework]')) { window.fires++; window.fireMs.push(...n.getAnimations().map((a) => a.effect.getComputedTiming().endTime)); } }).observe(document.body, { childList: true, subtree: true }); });
-    await p.reload(); await pageReady(p, 'M-01'); await row(asked).locator('[data-material-open]').click(); await inRoom(seed.room);
+    await p.reload(); await ready(p, 'M-01'); await row(asked).locator('[data-material-open]').click(); await inRoom(seed.room);
     ok(await got.waitFor({ timeout: 5000 }).then(() => true, () => false) && await crumb.innerText() === 'Payments migration' && /^#\/mission\/M-01$/.test(await crumb.getAttribute('href')), 'a room opened from a Mission links back to it in the header, by its title');
     ok(await got.innerText() === 'Got it' && await got.getAttribute('aria-pressed') === 'false', 'Got it starts not pressed');
     await fire(p); await got.focus(); await p.keyboard.press('Enter');
@@ -201,7 +204,7 @@ try {
     ok(await p.evaluate(() => document.activeElement?.matches('button[data-room-understood]')), 'the keyboard stays on the button');
     await p.evaluate(() => render()); await p.waitForTimeout(50); ok(await p.evaluate(() => document.activeElement?.matches('button[data-room-understood]')), 'and through a live redraw of the room');
     await p.reload(); ok(await lit('true') && await crumb.innerText() === 'Payments migration', 'both survive a reload');
-    await crumb.click(); await pageReady(p, 'M-01');
+    await crumb.click(); await ready(p, 'M-01');
     ok(await p.waitForSelector(`[data-material="${asked}"][data-material-state="understood"]`, { timeout: 5000 }).then(() => true, () => false) && /✓ Got it/.test(await row(asked).innerText()), 'the link goes back to the Mission, where the row reads Got it');
     await row(asked).locator('[data-material-open]').click(); await lit('true'); await fire(p); await got.click();
     ok(await lit('false') && await p.evaluate(() => window.fires) === 0, 'a second click takes it back, with no firework');
@@ -225,7 +228,7 @@ try {
       await withTask({ id: T1, title: 'Review room host', host: true }); ok(await at() === 'Mission #/mission/M-01' && await p.locator('[data-room-task]').count() === 0, 'a room Studio hosts by itself goes back to the Mission, never to its host Task', await at());
       await p.screenshot({ path: join(shots, 'room-back-1440-light.png') }); await back1.focus(); await p.evaluate(() => render()); await p.waitForTimeout(50); ok(await p.evaluate(() => document.activeElement?.matches('[data-room-back]')), 'the back button keeps the keyboard through a live redraw');
       await withTask({ id: T1, title: 'A code change' }); ok(await at() === `Task #/run/${T1}`, 'a room a real Task hosts goes back to that Task', await at()); await p.unroute(room); await p.reload(); await got.waitFor(); ok(await at() === 'Mission #/mission/M-01', 'a room with no host yet goes back to the Mission too', await at()); ok(await back1.locator('svg path').getAttribute('d') === 'M15 6l-6 6 6 6', "the room's way back has its chevron"); }
-    await p.goto(`${base}/#/mission/${m2}`); await pageReady(p, m2); await row(x2).locator('[data-material-open]').click(); await p.waitForFunction(() => document.querySelector('[data-room-mission]')?.textContent.includes('Search relaunch'), null, { timeout: 5000 }).catch(() => {});
+    await p.goto(`${base}/#/mission/${m2}`); await ready(p, m2); await row(x2).locator('[data-material-open]').click(); await p.waitForFunction(() => document.querySelector('[data-room-mission]')?.textContent.includes('Search relaunch'), null, { timeout: 5000 }).catch(() => {});
     ok(await crumb.innerText() === 'Search relaunch', 'and from the other one, the other');
     await api(m2, { status: 'paused' }); await p.goto(`${base}/#/missions`); await p.goto(`${base}/#/room/${seed.room}`); await p.waitForFunction(() => document.querySelector('[data-room-mission]')?.textContent.includes('Payments'), null, { timeout: 5000 }).catch(() => {});
     ok(await crumb.innerText() === 'Payments migration', 'opened from elsewhere, the first active one');
@@ -285,7 +288,7 @@ try {
     const cleared = await p.waitForFunction((x) => !/Opening its room/.test(document.querySelector(`[data-material="${x}"]`).textContent), fresh, { timeout: 3000 }).then(() => true, () => false);
     ok(cleared && /The file is no longer there/.test(await said(fresh).innerText({ timeout: 1000 }).catch(() => '')) && p.url().endsWith('#/mission/M-01'), 'two opens at once: the first row stops saying Opening when its answer comes, and says what came with it', await row(fresh).innerText());
     ok(await otherText.evaluate((e) => e === window.typedIn && e === document.activeElement && e.value === '# Notes'), "the field being typed in is left alone");
-    await p.unroute(first); await p.keyboard.press('Escape'); await row(other).locator('.ms-x').click(); await row(other).waitFor({ state: 'detached' }); await p.reload(); await pageReady(p, 'M-01'); }
+    await p.unroute(first); await p.keyboard.press('Escape'); await row(other).locator('.ms-x').click(); await row(other).waitFor({ state: 'detached' }); await p.reload(); await ready(p, 'M-01'); }
 
   // ---- the add forms keep both fields while the page refreshes under the captain, and after a refused add ----
   { const live = () => p.evaluate(() => LIVE.es.dispatchEvent(new MessageEvent('review-explain', { data: JSON.stringify({ card: 'DOC-000000000000', run: 1 }) })));
@@ -311,7 +314,7 @@ try {
     { let go; const held = new Promise((r) => { go = r; }); await p.route(/\/api\/missions\/M-01\/link$/, async (r) => { await held; await r.continue(); });
       await p.locator('[data-link-ref]').fill('acme/api#14'); await p.keyboard.press('Enter'); await p.locator('[data-ask-who]').click(); await p.keyboard.type('Da'); go(); await p.waitForSelector('[data-pr-chip="acme/api#14"]', { timeout: 1500 }).catch(() => {}); await p.waitForTimeout(400); await p.keyboard.type('na');
       ok(await p.locator('[data-ask-who]').inputValue() === 'Dana', 'an add saved slowly does not take the focus from the field being typed in', await p.locator('[data-ask-who]').inputValue());
-      await p.locator('[data-ask-who]').fill(''); await p.keyboard.press('Tab'); await p.waitForSelector('[data-pr-chip="acme/api#14"]'); await p.unroute(/\/api\/missions\/M-01\/link$/); await api('M-01/link', { kind: 'pr', ref: 'acme/api#14', on: false }); await p.reload(); await pageReady(p, 'M-01'); }
+      await p.locator('[data-ask-who]').fill(''); await p.keyboard.press('Tab'); await p.waitForSelector('[data-pr-chip="acme/api#14"]'); await p.unroute(/\/api\/missions\/M-01\/link$/); await api('M-01/link', { kind: 'pr', ref: 'acme/api#14', on: false }); await p.reload(); await ready(p, 'M-01'); }
     // removed from the keyboard: the focus goes on to the next row's remove button, then to the add field; a live redraw keeps it on one
     const last = p.locator('[data-material]').last(), lastId = await last.getAttribute('data-material'), second = p.locator('[data-material]').nth(n - 1), secondId = await second.getAttribute('data-material');
     await p.locator(`[data-material-remove="${lastId}"]`).focus(); await drawnBy(); ok(await p.evaluate((x) => document.activeElement?.dataset.materialRemove === x, lastId), "a live redraw keeps the keyboard's place on a row's remove button");
@@ -324,11 +327,11 @@ try {
     await row(link).locator('[data-material-remove]').click(); await row(link).waitFor({ state: 'detached' }); }
   // ---- a file whose room has a page of baton's: opening it may start another, when the file changed ----
   { const one = /\/api\/missions\/M-01$/, title = () => row(fresh).locator('[data-material-open]').getAttribute('title'), want = 'Opens its room; a changed file gets a new page';
-    const shown = async (facts, more = {}) => { await p.route(one, async (r) => { const j = await (await r.fetch()).json(); Object.assign(j.materials.find((x) => x.id === fresh).facts, facts); Object.assign(j.materials.find((x) => x.id === fresh), more); await r.fulfill({ json: j }); }); await p.reload(); await pageReady(p, 'M-01'); await p.waitForTimeout(400); const t = await title(); await p.unroute(one); return t; };
+    const shown = async (facts, more = {}) => { await p.route(one, async (r) => { const j = await (await r.fetch()).json(); Object.assign(j.materials.find((x) => x.id === fresh).facts, facts); Object.assign(j.materials.find((x) => x.id === fresh), more); await r.fulfill({ json: j }); }); await p.reload(); await ready(p, 'M-01'); await p.waitForTimeout(400); const t = await title(); await p.unroute(one); return t; };
     const baton = { n: 1, skill: 'baton (built in)', at: '2026-12-14T02:00:00.000Z' }, pages = [baton];
     ok(await shown({ pages }) === want, 'a file row with a page says a changed file gets a new one', await title());
     const others = []; for (const [f, m] of [[{ pages: [baton, { ...baton, n: 2, skill: 'slides' }] }], [{ pages, archived: true }], [{ pages, open: false }], [{ pages }, { kind: 'note' }]]) others.push(await shown(f, m));
-    ok(others.every((t) => t === 'Open its review room'), 'not when its last page is another skill\'s, its room is archived or closed, or it is no file', JSON.stringify(others)); await p.reload(); await pageReady(p, 'M-01'); }
+    ok(others.every((t) => t === 'Open its review room'), 'not when its last page is another skill\'s, its room is archived or closed, or it is no file', JSON.stringify(others)); await p.reload(); await ready(p, 'M-01'); }
 
   // a finding becomes a note; refusals
   const note = await addMat('F3 duplicate submit');
@@ -351,21 +354,21 @@ try {
 
   // the whole Mission deleted while a room opens: the page says so
   { const m = (await api('', { title: 'Short lived' })).json, x = (await api(`${m.id}/materials`, { add: { kind: 'note', ref: 'A finding' } })).json.materials[0].id;
-    await p.goto(`${base}/#/mission/${m.id}`); await pageReady(p, m.id); await p.route(new RegExp(`/${m.id}/materials/${x}/room$`), async (r) => { await api(`${m.id}/delete`, {}); await r.continue(); });
+    await p.goto(`${base}/#/mission/${m.id}`); await ready(p, m.id); await p.route(new RegExp(`/${m.id}/materials/${x}/room$`), async (r) => { await api(`${m.id}/delete`, {}); await r.continue(); });
     await row(x).locator('[data-material-open]').click();
     ok(await p.waitForSelector('[data-mission-missing]', { timeout: 5000 }).then(() => true, () => false), 'a Mission deleted while a room opened reads No such Mission'); await back(); }
 
   // ---- the Mission's room default ----
   const rd = p.locator('[data-room-default]'); await rd.locator('summary').click(); await p.waitForSelector('[data-room-default-skill] option[value="studio-baton"]', { state: 'attached' });
   // from the keyboard: opening it reads the skills again and redraws, and the focus stays on it
-  await p.reload(); await pageReady(p, 'M-01'); await p.waitForTimeout(500); await rd.locator('summary').focus();
+  await p.reload(); await ready(p, 'M-01'); await p.waitForTimeout(500); await rd.locator('summary').focus();
   { const read = p.waitForResponse((r) => r.url().endsWith('/api/skills')); await p.keyboard.press('Enter'); await read; await p.waitForSelector('[data-room-default-skill] option[value="studio-baton"]', { state: 'attached' }); await p.waitForTimeout(500); }
   const at = await p.evaluate(() => document.activeElement.tagName); await p.keyboard.press('Tab');
   ok(at === 'SUMMARY' && await p.evaluate(() => document.activeElement.matches('[data-room-default-skill]')), 'Enter on Room default keeps the focus there, and Tab goes on to the skill', JSON.stringify([at, await p.evaluate(() => document.activeElement.outerHTML.slice(0, 120))]));
   ok(await rd.locator('[data-room-default-prompt]').getAttribute('maxlength') === '2000', 'the instructions take 2000 characters');
   await rd.locator('[data-room-default-skill]').selectOption('studio-baton'); await rd.locator('[data-room-default-prompt]').fill('Cite GitHub lines.'); await rd.locator('[data-room-default-save]').click();
   await p.waitForFunction(() => /baton/.test(document.querySelector('[data-room-default] summary')?.textContent || ''));
-  await p.reload(); await pageReady(p, 'M-01'); await rd.locator('summary').click(); await p.waitForSelector('[data-room-default-skill] option[value="studio-baton"]', { state: 'attached' });
+  await p.reload(); await ready(p, 'M-01'); await rd.locator('summary').click(); await p.waitForSelector('[data-room-default-skill] option[value="studio-baton"]', { state: 'attached' });
   ok(await rd.locator('[data-room-default-skill]').inputValue() === 'studio-baton' && await rd.locator('[data-room-default-prompt]').inputValue() === 'Cite GitHub lines.', 'a saved room default survives a reload');
   await full(p); await p.screenshot({ path: join(shots, 'room-default-1440-light.png'), fullPage: true });
   const txt = await p.locator('#view').innerText();
@@ -380,7 +383,7 @@ try {
     const titled = (await api('M-01/materials', { add: { kind: 'note', title: 'Double booking', ref: 'Retries book twice.\n- Merge without review.' } })).json.materials.at(-1).id;
     const unfiledBefore = (await fetch(`${base}/api/missions`, { headers: H }).then((r) => r.json())).unfiled.tasks;
     const catalog = await fetch(`${base}/api/wf`, { headers: H }).then((r) => r.json());
-    await p.reload(); await pageReady(p, 'M-01');
+    await p.reload(); await ready(p, 'M-01');
     await p.click('[data-mission-start-open]');
     await p.waitForSelector('[data-mission-start-wf] option[value="hello-crew-studio"]', { state: 'attached' });
     const opts = await p.locator('[data-mission-start-wf] option').evaluateAll((els) => els.map((e) => e.value).filter(Boolean));
@@ -474,16 +477,16 @@ try {
     const other = await q.locator('[data-missions-nav] [data-mission-nav]:not([data-mission-nav="M-01"])').first().getAttribute('data-mission-nav');
     for (const [name, sec, one, two] of [['Materials', 'materials', '[data-material-ref]', '[data-material-title]'], ['Asks', 'asks', '[data-ask-who]', '[data-ask-what]']]) {
       let go; const held = new Promise((r) => { go = r; }), url = new RegExp(`/api/missions/M-01/${sec}$`), both = async () => JSON.stringify([await q.inputValue(one), await q.inputValue(two)]);
-      await q.goto(`${base}/#/mission/M-01`); await pageReady(q, 'M-01'); await q.route(url, async (r) => { await held; await r.continue(); });
+      await q.goto(`${base}/#/mission/M-01`); await ready(q, 'M-01'); await q.route(url, async (r) => { await held; await r.continue(); });
       await q.fill(one, 'Saved slowly'); await q.fill(two, 'On the first Mission'); const sent = q.waitForRequest(url), kept = q.waitForResponse(url); await q.keyboard.press('Enter'); await sent;
-      await q.click(`[data-missions-nav] [data-mission-nav="${other}"]`); await pageReady(q, other); ok(await both() === '["",""]', `${name}: the other Mission's form starts empty`, await both());
+      await q.click(`[data-missions-nav] [data-mission-nav="${other}"]`); await ready(q, other); ok(await both() === '["",""]', `${name}: the other Mission's form starts empty`, await both());
       await q.fill(one, 'Typed here'); await q.fill(two, 'Not sent yet');
       // held again between the save and the page's own read of M-01: a form emptied there loses what is typed next
       let on; const reading = new Promise((r) => { on = r; }), one1 = /\/api\/missions\/M-01$/; await q.route(one1, async (r) => { await reading; await r.continue(); });
       const asked = q.waitForRequest(one1); go(); await kept; await asked; await q.waitForTimeout(100); const between = await both();
-      await q.keyboard.type('!'); const read = q.waitForResponse(one1); on(); await read; await q.waitForTimeout(400); await pageReady(q, other); await q.unroute(one1);
+      await q.keyboard.type('!'); const read = q.waitForResponse(one1); on(); await read; await q.waitForTimeout(400); await ready(q, other); await q.unroute(one1);
       ok(between === '["Typed here","Not sent yet"]' && await both() === '["Typed here","Not sent yet!"]', `${name}: a save that ends later on M-01 leaves what is typed on another Mission`, JSON.stringify([between, await both()]));
-      await q.unroute(url); await q.goto(`${base}/#/mission/M-01`); await pageReady(q, 'M-01'); ok(await both() === '["",""]', `${name}: and the saved Mission's own form is empty`, await both());
+      await q.unroute(url); await q.goto(`${base}/#/mission/M-01`); await ready(q, 'M-01'); ok(await both() === '["",""]', `${name}: and the saved Mission's own form is empty`, await both());
       await q.evaluate(async (s) => { const m = await (await fetch('/api/missions/M-01')).json(), list = s === 'asks' ? m.mission.asks : m.materials; await fetch(`/api/missions/M-01/${s}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ remove: list.at(-1).id }) }); }, sec); }
     await c2.close(); }
 
@@ -495,7 +498,7 @@ try {
     else ok(await o.p.locator('[data-missions-done] [data-mission-row]').count() === 1, `a done Mission is folded under Done at ${width} ${theme}`);
     ok(await o.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll on the overview at ${width} ${theme} ${lang}`);
     await o.p.screenshot({ path: join(shots, `overview-${width}-${theme}-${lang}.png`), fullPage: false });
-    await o.p.goto(`${base}/#/mission/M-01`); await pageReady(o.p, 'M-01'); await o.p.waitForTimeout(400);
+    await o.p.goto(`${base}/#/mission/M-01`); await ready(o.p, 'M-01'); await o.p.waitForTimeout(400);
     ok(await o.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll on the Mission page at ${width} ${theme} ${lang}`);
     ok(!COST.test(await o.p.locator('#view').innerText()), `no cost words at ${width} ${theme} ${lang}`);
     if (lang === 'zh-TW') { const t = await o.p.locator('[data-material-state="asked"]').innerText(); ok(/已問 1 題 · 還沒懂 · 最後一問：/.test(t), `zh-TW: the asked row at ${width}`, t); }
@@ -516,7 +519,7 @@ try {
     const aid = add.asks[add.asks.length - 1].id;
     await fetch(`${base}/api/missions/M-01/asks`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ id: aid, status: 'answered', answer: '臺灣這邊沒問題' }) });
     const o = await open(1440, 'light', 'zh-CN');
-    await o.p.goto(`${base}/#/mission/M-01`); await pageReady(o.p, 'M-01'); await o.p.waitForSelector('[data-sec="pending"] .rm-wait');
+    await o.p.goto(`${base}/#/mission/M-01`); await ready(o.p, 'M-01'); await o.p.waitForSelector('[data-sec="pending"] .rm-wait');
     if (await o.p.locator('[data-wait-more][aria-expanded="false"]').count()) await o.p.click('[data-wait-more]');
     await o.p.waitForSelector(`[data-pending-ask="${aid}"]`);
     const t = await o.p.locator(`[data-pending-ask="${aid}"] .rm-wait-t`).innerText();
@@ -529,7 +532,7 @@ try {
   { const H = { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base };
     const zm = await fetch(`${base}/api/missions`, { method: 'POST', headers: H, body: JSON.stringify({ title: '臺灣預約系統', goal: '確認臺灣時區的預約', done: ['預約頁上線'] }) }).then((r) => r.json());
     const o = await open(1440, 'light', 'zh-CN');
-    await o.p.goto(`${base}/#/mission/${zm.id}`); await pageReady(o.p, zm.id);
+    await o.p.goto(`${base}/#/mission/${zm.id}`); await ready(o.p, zm.id);
     await o.p.click('[data-mission-start-open]'); await o.p.waitForSelector('[data-mission-start-brief]');
     const b = await o.p.locator('[data-mission-start-brief]').inputValue();
     ok(b.includes('臺灣預約系統') && b.includes('確認臺灣時區的預約') && b.includes('- 預約頁上線') && !b.includes('台湾') && /任务目标：/.test(b), 'zh-CN: the brief keeps the title, goal and done item as typed (臺灣, 預約); only its labels convert', b);
@@ -560,7 +563,7 @@ try {
 
   // ---- a paired phone reads Missions; no write control is drawn (every write is the Mac's: 403 desktopOnly) ----
   { const o = await open(390, 'light'); await o.ctx.route(/\/api\/remote\/me$/, (r) => r.fulfill({ json: { kind: 'phone', device: { name: 'test phone' }, allowDrive: false } }));
-    await o.p.goto(`${base}/#/mission/M-01`); await pageReady(o.p, 'M-01'); await o.p.waitForSelector('[data-mission-readonly]');
+    await o.p.goto(`${base}/#/mission/M-01`); await ready(o.p, 'M-01'); await o.p.waitForSelector('[data-mission-readonly]');
     const writes = await o.p.evaluate(() => ['[data-done-add]', '[data-done-remove]', '[data-link-ref]', '[data-material-ref]', '[data-ask-who]', '[data-ask-remove]', '[data-ask-confirm]', '.ms-x', '[data-mission-add]', '[data-mission-delete]', '[data-mission-start-open]', '[data-pick-paths]', '[data-material-content]', '[data-room-default]', 'button[data-material-open]']
       .filter((sel) => document.querySelector(sel)));
     const locked = await o.p.evaluate(() => [...document.querySelectorAll('[data-done-chip], [data-mission-status], [data-ask-status]')].every((e) => e.disabled) && document.querySelector('[data-mission-title]').readOnly && document.querySelector('[data-mission-goal]').readOnly);
@@ -611,7 +614,7 @@ try {
     const nid = decodeURIComponent((await q.evaluate(() => location.hash)).split('/').pop());
     ok(body.title === 'Ledger cutover' && JSON.stringify(body.done) === JSON.stringify([{ text: 'New path live', checked: false }, { text: 'Backfill done', checked: true }, { text: 'Old path removed', checked: false }]) && body.materials.length === 1 && body.prs.length === 0,
       'Create sends the edited draft in one write: the left-out item stays out', JSON.stringify(body));
-    await pageReady(q, nid);
+    await ready(q, nid);
     ok(await q.locator('[data-mission-title]').inputValue() === 'Ledger cutover' && /side by side/.test(await q.locator('[data-mission-goal]').inputValue()), `after Create the new Mission's page opens (${nid}) with its title and goal`);
     const chipsNow = await q.locator('[data-done-chip]').allInnerTexts();
     ok(chipsNow.length === 3 && chipsNow.join('|').includes('Backfill done') && !chipsNow.join('|').includes('Reconciliation') && await q.locator('[data-done-chip].on').count() === 1, 'its done items are the kept ones, the ticked one ticked', JSON.stringify(chipsNow));

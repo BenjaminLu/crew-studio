@@ -4,7 +4,7 @@
 //   #/mission/<id>     one Mission, the roomy page: two header lines (title, ⋯; the goal and a fold with Done when and the
 //                      repositories), one line only when something waits on the captain (amber) or it is paused (slate),
 //                      then the dock to the window's foot (the Mission's live terminals, public/terminals.js TM.dockEl), its
-//                      tab row carrying the Mission's PRs as chips and their popover; below the fold Tasks and links,
+//                      tab row carrying the Mission's PRs as chips and their popover; ⋯ 資料與詢問 a sheet with Tasks and links,
 //                      Materials, Asks
 //   #/unfiled          the work no active or paused Mission claims, each with an "Add to Mission" picker
 // A PR's words and chips are the Pull requests page's own (public/prs.js window.crewPrView), from the same PR watch row.
@@ -16,7 +16,7 @@
 const MS = { list: null, listErr: null, pages: new Map(), unfiled: null, unfiledErr: null, at: 0, timer: null, busy: false, again: false,
   draft: "", focusNew: false, newErr: null, open: new Map(), seen: new Set(), errs: new Map(), me: null, finishing: new Set(), picking: null, deleting: null,
   intake: { ref: "", text: "", pasting: false, busy: null, err: null, draft: null, quick: false },
-  mats: new Map(), want: null, roomDefault: new Map(), forms: new Map(), skills: null, explain: null, ui: new Map(), fresh: new Set(), held: false };
+  mats: new Map(), want: null, roomDefault: new Map(), forms: new Map(), skills: null, explain: null, ui: new Map(), fresh: new Set(), held: false, sheet: false };
 const STAGES = ["review", "fix", "merge", "rolling", "live"];
 const STAGE_WORD = { review: ["In review", "審查中"], fix: ["Needs a fix", "待修正"], merge: ["Ready to merge", "可合併"], rolling: ["Rolling out", "部署中"],
   live: ["Live", "已上線"], closed: ["Closed", "已關閉"], unknown: ["Stage unknown", "階段未知"] };
@@ -332,7 +332,7 @@ const addFrom = (id, sec, add, focus) => { const k = `${id}:${sec}`, sent = MS.f
 // ---------- one Mission: the roomy page (docs/units/missions.md "UI") ----------
 // Two quiet header lines (the title and ⋯; the goal and a fold with the done items and repositories), one line only when
 // something waits on the captain (amber) or the Mission is paused (slate), then the dock, which takes the rest of the
-// window: the lead's terminal, its tab row carrying the Mission's PRs as chips. Below the fold: Tasks and links,
+// window: the lead's terminal, its tab row carrying the Mission's PRs as chips. A sheet over the dock: Tasks and links,
 // Materials, Asks. A redraw goes part by part in place (paint): the dock keeps its terminals, a live one never takes a
 // field being typed in, and the control that had the focus has it again.
 const uiOf = (id) => { let u = MS.ui.get(id); if (!u) MS.ui.set(id, u = { goal: null, menu: false, pop: false, hl: null, ret: null, more: false }); return u; };
@@ -348,7 +348,7 @@ const stepOf = (sb) => (sb.chain || []).find((c) => c.outcome === "running")?.la
 const hm = (iso) => { const t = new Date(iso); if (Number.isNaN(+t)) return ""; const z = (n) => String(n).padStart(2, "0");
   return `${new Date().toDateString() === t.toDateString() ? "" : `${t.getMonth() + 1}/${t.getDate()} `}${z(t.getHours())}:${z(t.getMinutes())}`; };
 const focusNow = (sel) => { if (!sel) return; const el = document.querySelector(sel); if (el) el.focus({ preventScroll: true }); };
-/** a menu item that leads below the fold: the page scrolls there and the focus follows */
+/** a menu item that leads into the sheet: it scrolls there and the focus follows */
 const reveal = (sel) => requestAnimationFrame(() => { const el = document.querySelector(sel); if (!el) return; el.scrollIntoView({ block: "center", behavior: "smooth" }); el.focus({ preventScroll: true }); });
 /** the lead waits on the captain: it asks (a question, a menu: its ask) or sits quiet at its prompt (state waiting) */
 function leadWait(id) { const l = liveLead(id); return l && l.state === "waiting" ? { lead: l, asks: !!l.ask || l.reason === "question" } : null; }
@@ -415,10 +415,10 @@ function menuOf(d, id) {
       go: () => TM.dockLayout(TM.dockSt.layout === "grid" ? "one" : "grid") } : null,
     lead ? { k: "lead-term", ic: "expand", l: T("Open the lead agent on the Terminals page", "在「終端機」頁打開主 agent"), href: `#/terminals/${enc(lead.id)}` } : null,
     "-",
-    !r && open && window.crewStart ? { k: "start", ic: "shield", l: T("Start a workflow Task…", "開 workflow 任務…"), go: () => { openStart(d, id); reveal("[data-mission-start-wf]"); } } : null,
-    r ? null : { k: "link", ic: "link", l: T("Link a Task or PR by hand…", "手動連結 Task 或 PR…"), go: () => reveal("[data-link-ref]") },
+    !r && open && window.crewStart ? { k: "start", ic: "shield", l: T("Start a workflow Task…", "開 workflow 任務…"), go: () => { MS.sheet = true; openStart(d, id); reveal("[data-mission-start-wf]"); } } : null,
+    r ? null : { k: "link", ic: "link", l: T("Link a Task or PR by hand…", "手動連結 Task 或 PR…"), go: () => { MS.sheet = true; own(); reveal("[data-link-ref]"); } },
     r ? null : { k: "unfiled", ic: "box", l: T("Add from Unfiled", "從未歸檔加入"), href: "#/unfiled" },
-    { k: "more", ic: "doc", l: T("Materials and asks", "資料與詢問"), go: () => reveal("#msMat") },
+    { k: "more", ic: "doc", attrs: { "data-mission-more-open": "1" }, l: T("Materials and asks", "資料與詢問"), go: () => { MS.sheet = true; own(); focusNow("[data-more-close]"); } },
     "-",
     r ? null : { k: "delete", ic: "trash", l: T("Delete this Mission", "刪除這個任務目標"), danger: true, attrs: { "data-mission-delete": "1" }, go: () => { MS.deleting = id; own(); refocus("[data-delete-cancel]"); } },
   ].filter(Boolean).filter((x, i, a) => x !== "-" || (i > 0 && a[i - 1] !== "-" && i < a.length - 1));
@@ -544,7 +544,7 @@ function popRow(d, id, p, k) {
   // 交給 workflow: the same start as Start a task, with this PR (the Task is filed under it)
   const hand = ro() || d.mission.status === "done" || !window.crewStart ? null : h("button", { type: "button", class: "btn ghost icon ms-hand", "data-pr-hand": p.id, "data-pop-i": "",
     title: T("Hand to a workflow: start a workflow Task on this PR, its round in the workflow's sandbox", "交給 workflow：在這個 PR 開 workflow 任務，回合在 workflow 的沙盒裡跑"), "aria-label": T(`Hand ${p.id} to a workflow`, `把 ${p.id} 交給 workflow`),
-    onclick: (e) => { e.stopPropagation(); u.pop = false; openStart(d, id, p); reveal("[data-mission-start-wf]"); } }, icon("shield", "ic sm"));
+    onclick: (e) => { e.stopPropagation(); u.pop = false; MS.sheet = true; openStart(d, id, p); reveal("[data-mission-start-wf]"); } }, icon("shield", "ic sm"));
   const unlink = ro() ? null : h("button", { type: "button", class: "btn ghost icon ms-x", "data-pr-unlink": p.id, "data-pop-i": String(k.i++), title: T("Take off this Mission", "從這個任務目標移除"), "aria-label": `${T("Take off this Mission", "從這個任務目標移除")}: ${p.id}`,
     onclick: () => act(id, "link", { kind: "pr", ref: p.id, on: false }, "running") }, icon("x", "ic sm"));
   return h("div", { class: `rm-pr${p.you ? " you" : ""}${u.hl === p.id ? " hl" : ""}`, "data-pr-row": p.id, "data-stage": p.stage },
@@ -640,7 +640,7 @@ function prRowView(p, tail, missionId, attrs = {}) {
     h("span", { class: "ms-stage" }, track(p.stage), h("span", { class: `ms-stage-w s-${p.stage}` }, W(STAGE_WORD[p.stage]))), tail,
     extra ? h("div", { class: "ms-pr-sub" }, sub, chips, manual) : null, missed);
 }
-/** below the fold: the Mission's Tasks (the lead's workflow Tasks join on their own), a Task or PR linked by hand, Start a
+/** in the sheet: the Mission's Tasks (the lead's workflow Tasks join on their own), a Task or PR linked by hand, Start a
  *  task (the Tasks page's start, on this Mission) and From Unfiled */
 function tasksSec(d, id) {
   const unlink = (kind, ref) => ro() ? null : h("button", { type: "button", class: "btn ghost icon ms-x", title: T("Take off this Mission", "從這個任務目標移除"), "aria-label": `${T("Take off this Mission", "從這個任務目標移除")}: ${ref}`, onclick: () => act(id, "link", { kind, ref, on: false }, "running") }, icon("x", "ic sm"));
@@ -662,7 +662,30 @@ function tasksSec(d, id) {
     h("div", { class: "card ms-list" }, d.tasks.length ? d.tasks.map(taskRow) : h("div", { class: "ms-empty-row" }, T("No Tasks yet. The workflow Tasks the lead agent starts show here and in the dock. Its PRs are the chips above the terminal.", "還沒有任務。主 agent 開的 workflow 任務會出現在這裡和終端機；它開的 PR 是終端機上方的標籤。")),
       h("div", { class: "ms-foot" }, link, h("div", { class: "ms-plan-acts" }, startButton(d, id), h("a", { class: "btn ghost sm", href: "#/unfiled" }, T("From Unfiled", "從未歸檔加入"))), errBox(id, "running"))));
 }
-function rmMore(d, id) { return h("div", { class: "rm-more", "data-rm": "more" }, tasksSec(d, id), h("div", { class: "ms-cols" }, materialsSec(d, id), asksSec(d.mission, id))); }
+/** Tasks and links, Materials, Asks: a sheet over the dock's panes (below its tab row), opened from ⋯ 資料與詢問 (and by
+ *  link by hand, 開 workflow 任務… and 交給 workflow), so the page never scrolls past its first screen. It stays open across
+ *  the Mission pages of this tab until closed (×, or Esc outside a field) */
+function rmMore(d, id) {
+  if (!MS.sheet) return h("div", { class: "rm-more", "data-rm": "more" });
+  const close = () => { MS.sheet = false; release(); own(); focusNow("[data-mission-menu]"); };
+  return h("div", { class: "rm-more rm-sheet", "data-rm": "more", "data-mission-more": "1", role: "dialog", "aria-labelledby": "rmSheetH" },
+    h("div", { class: "rm-sheet-h" }, h("b", { id: "rmSheetH" }, T("Materials and asks", "資料與詢問")), h("span", { class: "faint" }, T("Tasks and links, materials, asks", "任務與連結、資料、詢問")),
+      h("button", { type: "button", class: "btn ghost icon", "data-more-close": "1", "aria-label": T("Close", "關閉"), title: T("Close", "關閉"), onclick: close }, icon("x", "ic sm"))),
+    tasksSec(d, id), h("div", { class: "ms-cols" }, materialsSec(d, id), asksSec(d.mission, id)));
+}
+/** the sheet starts under the dock's tab row (the tabs and PR chips stay in reach), and ends with the dock */
+function placeSheet() {
+  const page = curId() && document.querySelector(`#view > [data-mission-page="${CSS.escape(curId())}"]`), sheet = page?.querySelector(".rm-sheet"); if (!sheet) return;
+  const scr = page.querySelector(".rm-screen"), dock = page.querySelector("[data-mission-dock]"), row = dock?.querySelector(":scope > .ms-dock-h");
+  if (!scr || !dock) return;
+  sheet.style.top = `${Math.round((row || dock).getBoundingClientRect()[row ? "bottom" : "top"] - scr.getBoundingClientRect().top)}px`;
+}
+// Esc closes the sheet, unless a field or a box of its own has it (the material content box's Esc is its own)
+addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !MS.sheet || !curId() || e.defaultPrevented) return;
+  const a = document.activeElement; if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.closest?.(".xterm, .rm-pop, .rm-menu"))) return;
+  e.preventDefault(); MS.sheet = false; own(); focusNow("[data-mission-menu]");
+});
 /** the built-in baton's name carries "(built in)" beside the captain's own baton: a chip has no room for it */
 const pageSkill = (name) => String(name || "").replace(/ \(built in\)$/, "");
 const BATON = "studio-baton";
@@ -923,7 +946,8 @@ function missionRepos(d, id) {
   const fs = (window.crewTerminals?.missions || []).find((x) => x.id === id)?.folders || [], out = [];
   const add = (name, f) => { const k = name.toLowerCase(); const had = out.find((x) => x.name.toLowerCase() === k); if (had) { had.path ||= f?.path || null; return; } out.push({ name, path: f?.path || null, repo: true }); };
   for (const p of [...d.mission.prs, ...d.materials.filter((x) => x.kind === "pr").map((x) => x.ref)]) { const r = /^([\w.-]+\/[\w.-]+)#\d+$/.exec(p)?.[1]; if (r) add(r, fs.find((f) => f.repo && f.repo.toLowerCase() === r.toLowerCase())); }
-  for (const f of fs) if (f.kind === "repo" && f.repo) add(f.repo, f); else if (f.kind === "folder") out.push({ name: f.label, path: f.path, repo: false });
+  // a checkout (a project, or a folder material whose origin is on GitHub) is its repository; a plain folder stays a folder
+  for (const f of fs) if (f.repo) add(f.repo, f); else if (f.kind === "folder") out.push({ name: f.label, path: f.path, repo: false });
   return out;
 }
 function reposRow(d, id) {
@@ -992,11 +1016,11 @@ function viewMission(id) {
     return h("div", { class: "page ms-page rm-page", "data-mission-page": id, "data-loading": "1" }, h("div", { class: "rm-screen" }, h("div", { class: "skel", style: "height:52px;border-radius:10px" }), h("div", { class: "skel", style: "flex:1;border-radius:12px" })));
   }
   const d = st.data;
-  queueMicrotask(fitChips);
+  queueMicrotask(() => { fitChips(); placeSheet(); });
   return h("div", { class: "page ms-page rm-page", "data-mission-page": id },
-    h("div", { class: "rm-screen" }, rmHead(d, id), rmNotes(d, id), rmLine(d, id), terminalsSec(d, id)), rmMore(d, id));
+    h("div", { class: "rm-screen" }, rmHead(d, id), rmNotes(d, id), rmLine(d, id), terminalsSec(d, id), rmMore(d, id)));
 }
-/** A redraw of a drawn Mission page, part by part: the header, the notes, the waiting line and what is below the fold are
+/** A redraw of a drawn Mission page, part by part: the header, the notes, the waiting line and the sheet are
  *  drawn anew (the focused control found again by its key); the dock only changes its headers, chips and popover while it
  *  holds the same panes (public/terminals.js TM.dockPatch), so no terminal is moved, rebuilt or refitted. A live one leaves
  *  a part with a field being typed in as it is, until that field is left. false: no such page drawn (the caller renders). */
@@ -1014,7 +1038,7 @@ function paint(live) {
   }
   const dock = page.querySelector("[data-mission-dock]");
   if (dock && TM?.dockEl && !TM.dockPatch(dock, id, dockOpts(d, id))) swap(dock, terminalsSec(d, id));
-  fitChips(); return true;
+  fitChips(); placeSheet(); return true;
 }
 // a press in progress: a redraw now would replace the pressed button before its click, so a live one waits for its end
 let pressing = false;

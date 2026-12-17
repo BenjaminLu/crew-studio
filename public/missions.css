@@ -369,8 +369,15 @@ body.ms-roomy .main{padding:12px 20px 14px}
 body.ms-roomy.chat-closed .main{padding-bottom:14px}
 @media (min-width:761px){body.ms-roomy .fab{display:none!important}}
 .page.ms-page.rm-page{display:flex;flex-direction:column;gap:22px;max-width:1400px;width:100%;margin:0 auto}
-.rm-screen{display:flex;flex-direction:column;gap:10px;height:calc(100dvh - 26px);min-height:460px;min-width:0}
-.rm-more{display:grid;gap:20px;min-width:0}
+.rm-screen{display:flex;flex-direction:column;gap:10px;height:calc(100dvh - 26px);min-height:460px;min-width:0;position:relative}
+/* Tasks and links, Materials, Asks: a sheet over the dock's panes, under its tab row (placeSheet sets its top) */
+.rm-more:not(.rm-sheet){display:none}
+.rm-sheet{position:absolute;left:0;right:0;bottom:0;top:52px;z-index:20;overflow:auto;overscroll-behavior:contain;display:grid;gap:18px;align-content:start;padding:0 16px 16px;
+  background:var(--surface);border:1px solid var(--border-strong);border-radius:0 0 12px 12px;box-shadow:var(--shadow-2);min-width:0}
+.rm-sheet-h{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:1;margin:0 -16px;padding:8px 6px 8px 16px;background:var(--surface);border-bottom:1px solid var(--border)}
+.rm-sheet-h b{font-size:14px}
+.rm-sheet-h .faint{flex:1;min-width:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rm-sheet .ms-cols{min-width:0}
 
 /* the header: no card, two quiet lines */
 .rm-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:10px;align-items:center;flex:none;min-width:0}

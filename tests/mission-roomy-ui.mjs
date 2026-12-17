@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { freePort, waitUp, withSession } from "./boot.mjs";
+import { checkedTempDir } from "./lib/git-hygiene.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), root = join(here, ".."), tmp = realpathSync(mkdtempSync(join(tmpdir(), "crew-mission-roomy-ui-")));
 const home = join(tmp, "home"), state = join(tmp, "state"), data = join(tmp, "data"), runtime = join(tmp, "runtime"), bin = join(tmp, "bin");
@@ -37,11 +38,15 @@ writeFileSync(join(bin, "claude"), ["#!/bin/sh", "printf '● 我打算這樣做
   "while read line; do printf 'You said: %s\\r\\n> ' \"$line\"; done"].join("\n") + "\n");
 chmodSync(join(bin, "claude"), 0o755);
 const notes = join(tmp, "notes"); mkdirSync(notes, { recursive: true });
+// a folder material that is a git checkout of a GitHub repository: the header counts it as a repo, a plain folder as a folder
+const ck = checkedTempDir("crew-mission-roomy-ui-repo-"), lab = join(ck, "lab"), G = ["-c", "user.name=T", "-c", "user.email=t@example.invalid"];
+mkdirSync(lab, { recursive: true }); execFileSync("git", ["init", "-q", "-b", "main", lab]); writeFileSync(join(lab, "README.md"), "lab\n");
+execFileSync("git", [...G, "add", "README.md"], { cwd: lab }); execFileSync("git", [...G, "commit", "-q", "-m", "init"], { cwd: lab }); execFileSync("git", ["remote", "add", "origin", "https://github.com/acme/lab.git"], { cwd: lab });
 const at = "2026-12-16T00:00:00.000Z";
 const mission = (o) => writeFileSync(join(data, "missions", `${o.id}.json`), JSON.stringify({ schema: 1, goal: "README 加一節「How to run the tests」，CI 跑同一個指令。", status: "active", emoji: "🧪",
   done: [{ id: "d1", text: "README 有這一節", checked: false, evidence: null }, { id: "d2", text: "CI 是綠的", checked: false, evidence: null }],
   materials: [{ id: "m1", kind: "folder", title: "notes", ref: notes, source: "manual", addedAt: at }], materialSeq: 1, tasks: [], prs: [], asks: [], createdAt: at, updatedAt: at, ...o }));
-mission({ id: "M-01", title: "Before the start" });
+mission({ id: "M-01", title: "Before the start", materials: [{ id: "m1", kind: "folder", title: "notes", ref: notes, source: "manual", addedAt: at }, { id: "m2", kind: "folder", title: "lab", ref: lab, source: "manual", addedAt: at }], materialSeq: 2 });
 mission({ id: "M-02", title: "Docs and CI" });
 mission({ id: "M-03", title: "On hold", status: "paused" });
 // what the backend answers for each PR (PR watch's stage, and how Studio picked it up)
@@ -83,6 +88,21 @@ try {
   ok(Object.values(r1).every((v) => !v), "no hero card, no PR plan or manual PR form above the dock, no back link, no dock title row or status bar, no empty 等你處理 box", JSON.stringify(r1));
   ok(await p.locator('[data-mission-fold][aria-expanded="true"]').count() === 1 && await p.locator(".rm-detail [data-done-chip]").count() === 2 && await p.locator(".rm-detail [data-repo]").count() >= 1, "before 開工 the header is expanded: the goal, the done chips, the repositories");
   ok(await p.locator(".rm-wait").count() === 0, "nothing waits: no amber line");
+  const repos = await p.locator(".rm-detail [data-repo]").evaluateAll((es) => es.map((e) => ({ name: e.dataset.repo, off: e.classList.contains("off") })));
+  ok((await p.locator("[data-mission-fold]").innerText()).replace(/\s+/g, " ").trim() === "完成條件 0/2 · 1 個 repo · 1 個資料夾" && repos.some((r) => r.name === "acme/lab" && !r.off) && repos.some((r) => r.name === "notes"),
+    "a folder that is a checkout of github.com/acme/lab counts and shows as that repo, a plain folder as a folder (「1 個 repo · 1 個資料夾」)", JSON.stringify([await p.locator("[data-mission-fold]").innerText(), repos]));
+  const flat = async (q) => q.evaluate(() => { const m = document.getElementById("main"), s = document.querySelector(".rm-screen"), pg = document.querySelector("[data-mission-page]");
+    return { scroll: m.scrollHeight - m.clientHeight, below: [...pg.children].filter((c) => c !== s && c.getBoundingClientRect().height > 0).length, bottom: Math.round(document.querySelector("[data-mission-dock]").getBoundingClientRect().bottom), h: innerHeight }; });
+  const f1 = await flat(p);
+  ok(f1.scroll <= 0 && f1.below === 0 && f1.bottom <= f1.h && f1.bottom > f1.h - 40, "1440: the page does not scroll; nothing is drawn below the dock, which ends at the window's foot", JSON.stringify(f1));
+  // Tasks and links, Materials and Asks: ⋯ 資料與詢問 opens them in a sheet over the dock; Esc (or ×) closes it
+  ok(await p.locator('[data-sec="materials"], [data-sec="asks"], [data-sec="running"]').count() === 0, "Tasks and links, Materials and Asks are not drawn until asked for");
+  await p.locator("[data-mission-menu]").click(); await p.locator(".rm-menu [data-mission-more-open]").click();
+  ok(await until(async () => (await p.locator('[data-mission-more] [data-sec="materials"], [data-mission-more] [data-sec="asks"], [data-mission-more] [data-sec="running"]').count()) === 3 && (await active(p)) === "data-more-close=1"), "⋯ 資料與詢問 opens them in a sheet, the focus on its close button", await active(p));
+  const f2 = await flat(p), sheet = await p.evaluate(() => { const s = document.querySelector("[data-mission-more]").getBoundingClientRect(), d = document.querySelector("[data-mission-dock]").getBoundingClientRect(); return { inDock: s.top >= d.top - 1 && s.bottom <= d.bottom + 1, scrolls: getComputedStyle(document.querySelector("[data-mission-more]")).overflowY }; });
+  ok(f2.scroll <= 0 && sheet.inDock && sheet.scrolls === "auto", "the sheet lies over the dock and scrolls inside itself; the page still does not scroll", JSON.stringify({ f2, sheet }));
+  await p.keyboard.press("Escape");
+  ok(await until(async () => !(await p.locator("[data-mission-more]").count()) && (await active(p)) === "data-mission-menu=1"), "Esc closes the sheet, the focus back on ⋯", await active(p));
   ok(/開工後，主 agent 的 terminal 在這裡/.test(await p.locator("[data-mission-term-none]").innerText()) && await p.locator('[data-mission-start-lead="dock"]').count() === 1, "the dock offers 開工");
   // ⋯: Enter opens it on its first item, arrows move, Esc closes it with the focus back on ⋯
   await p.focus("[data-mission-menu]"); await p.keyboard.press("Enter");
@@ -159,6 +179,8 @@ try {
   ok(await sum.count() === 1 && (await sum.innerText()).replace(/\s+/g, " ").trim() === "PR 4 · 1 等你" && await q.locator("[data-pr-chip]").count() === 0, "four PRs that do not fit fold into 「PR 4 · 1 等你」", await sum.innerText().catch(() => ""));
   ok(await q.locator(".ms-dtab").evaluateAll((es) => es.length > 0 && es.every((t) => t.scrollWidth <= t.clientWidth + 1)), "the tabs keep their labels");
   ok(/4 個 PR，1 個等你/.test(await sum.getAttribute("aria-label")), "the folded chip says it for a screen reader", await sum.getAttribute("aria-label"));
+  const fq = await q.evaluate(() => { const m = document.getElementById("main"); return m.scrollHeight - m.clientHeight; });
+  ok(fq <= 0, "1280x720 with Firstmate open: the page does not scroll either", String(fq));
   await sum.click(); ok(await q.locator(".rm-pop [data-pr-row]").count() === 4 && (await q.locator(".rm-pop [data-pr-row]").first().getAttribute("data-pr-row")) === "acme/lab#21", "it opens all four, the one waiting first");
   ok(!(await q.locator('.rm-pop [data-pr-row="acme/lab#24"] [data-pr-source]').getAttribute("data-pr-source")).localeCompare("manual"), "no source at all reads as by hand");
   await shot(q, "F-1280fm-light.png"); await c2.close();

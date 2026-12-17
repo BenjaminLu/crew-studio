@@ -100,7 +100,7 @@ authorization changes. The only difference is where the Task is filed.
   a link that fails (the Mission deleted between the check and the link) keeps the Task and answers
   `missionLinked: false`. `mission` never becomes a workflow param. A phone's start is refused as every phone write to
   the run routes is (403 `desktopOnly`).
-- **Page.** Tasks and links (below the dock) has **Start a task** (開任務) beside From Unfiled, under its list; the ⋯ menu's
+- **Page.** Tasks and links (in the 資料與詢問 sheet) has **Start a task** (開任務) beside From Unfiled, under its list; the ⋯ menu's
   開 workflow 任務… opens it too, and 交給 workflow in each PR's popover row opens it with that PR; on the Mac and only while the
   Mission is not done. It opens a panel on the page (no browser dialog of its own):
   - the workflow choice: `/api/wf`'s workflows, the ones the Tasks page offers (selectable, none held);
@@ -242,7 +242,9 @@ A Task, PR or open card is Unfiled when no active or paused Mission references i
   link). Two quiet header lines: the emoji, the title (editable), **Firstmate** (only while its panel is closed) and **⋯**;
   then the goal's first line and 「完成條件 0/2 · 2 個 repo ▾」, which unfolds the whole goal (editable), the Done when chips
   (each with ×, and + 完成條件) and the repositories (its PRs' and its checkouts'; one with no checkout here dashed; "+
-  folder" adds one from Finder as a material). The fold is open before 開工 (no lead has run on the Mission) and closed
+  folder" adds one from Finder as a material). A folder material that is a git checkout of a GitHub repository is that
+  repository (`src/terminal-missions.ts` reads its origin as it reads a project's), so it counts and shows as a repo; a
+  plain folder counts and shows as a folder (「1 個 repo · 1 個資料夾」). The fold is open before 開工 (no lead has run on the Mission) and closed
   after; a paused or done Mission says so before the count (已暫停 ·, 已完成 ·). ⋯ (Studio's menu: arrows, Esc back to ⋯)
   holds pause or resume (reopen when done), Mark done, 開工 while the dock has no live lead but shows other panes or an ended
   one, open a terminal, the dock's layout (Single or Grid), the lead on the Terminals page, 開 workflow 任務…, link a Task or
@@ -269,13 +271,17 @@ A Task, PR or open card is Unfiled when no active or paused Mission references i
     known). A `mission-pr-linked` event on the page's stream (`{mission, pr, source}`) refetches; on that Mission's page it
     says so in Studio's raised toast (`.toast.x-toast`, above the terminal's input line: 「#21 已加入追蹤（主 agent 剛開的
     PR）」, 「…（在分支 <b> 上找到）」) and the new chip pulses twice; the keys stay where they were.
-  - **Below the fold**: Tasks and links (the Mission's Tasks, the workflow Tasks its lead starts joining on the next pass;
-    link a Task or PR by hand; Start a task; From Unfiled), then Materials, then Asks (each with a × that removes it).
-  - A redraw goes part by part in place: the header, the notes under it, the waiting line and what is below the fold are
+  - **Nothing below the dock**: on a desktop the page never scrolls. ⋯ 資料與詢問 opens a sheet over the dock's panes,
+    under its tab row (the tabs and PR chips stay in reach), that scrolls inside itself: Tasks and links (the Mission's
+    Tasks, the workflow Tasks its lead starts joining on the next pass; link a Task or PR by hand; Start a task; From
+    Unfiled), then Materials, then Asks (each with a × that removes it). Link a Task or PR by hand…, 開 workflow 任務… and
+    交給 workflow open it too, on their field. × or Esc (outside a field) closes it and the focus goes back to ⋯; it stays
+    open across this tab's Mission pages until closed.
+  - A redraw goes part by part in place: the header, the notes under it, the waiting line and the sheet are
     drawn anew, the control that had the focus getting it back; a live one leaves a part with a field being typed in as
     it is until that field is left, and waits for a press to end; the dock keeps its terminals (never moved, rebuilt or
     refitted while it holds the same panes).
-  - 390 px: the page scrolls; the waiting line may take two lines; the dock is 70% of the screen and ends above the
+  - 390 px: the page stacks and scrolls; the waiting line may take two lines; the dock is 70% of the screen and ends above the
     Firstmate button; the chips take their own row above the tabs.
 - Deleting: ⋯ → Delete this Mission asks on the page (never a browser dialog), naming the Mission and how many of its Tasks and PRs go back to Unfiled; the focus starts on Cancel. Delete returns to the overview. A phone has no button.
 - A material's row opens its review room, from the keyboard too (a folder's row only lists it: a folder on the Mac opens no room); "Open the original" (a link, a PR) and × are buttons of their own. It shows where its questions stand (Not asked yet; how many were answered and the last one; ✓ Got it, with "newer version since" once the room's head moved) and the room's page versions as chips. A room with no page yet that baton starts by itself says so in the row's title; so does a file whose room has a page of baton's, since opening it reads the file again ("a changed file gets a new page").

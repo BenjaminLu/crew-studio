@@ -94,7 +94,8 @@ export function missionPort(o: { store: MissionStore; projects: () => TermProjec
     for (const x of m.materials) {
       if (x?.kind !== "folder") continue;
       const p = expandPath(x.ref, o.home); if (!p) continue;
-      add({ path: p, label: x.title && x.title !== x.ref ? x.title : base(p), kind: "folder", repo: null });
+      // a folder that is a git checkout of a GitHub repository names it (its origin, as a project's is read): the Mission spans it
+      add({ path: p, label: x.title && x.title !== x.ref ? x.title : base(p), kind: "folder", repo: isDir(p) ? repoOf({ id: "", name: "", path: p }) : null });
     }
     const repos: string[] = [];
     for (const r of [...m.prs, ...m.materials.filter((x) => x?.kind === "pr").map((x) => x.ref)]) { const k = repoOfPr(r); if (k && !repos.some((y) => y.toLowerCase() === k.toLowerCase())) repos.push(k); }
