@@ -361,3 +361,164 @@ button.ms-meta-lead:focus-visible{outline:2px solid var(--brand);outline-offset:
 .ms-unsb{font-size:12px;color:var(--text-3)}
 .ms-lead-note{margin:-4px 0 6px;text-align:right}
 .toast .ms-unsb{color:inherit;opacity:1;font-size:11.5px}
+
+/* ===== the roomy Mission page (docs/units/missions.md "UI"): two header lines, a line only when something waits, then the
+   dock to the window's foot; Tasks and links, Materials and Asks below the fold. Tokens only: ink focus, amber waits,
+   slate running, teal live, brick failed. ===== */
+body.ms-roomy .main{padding:12px 20px 14px}
+body.ms-roomy.chat-closed .main{padding-bottom:14px}
+@media (min-width:761px){body.ms-roomy .fab{display:none!important}}
+.page.ms-page.rm-page{display:flex;flex-direction:column;gap:22px;max-width:1400px;width:100%;margin:0 auto}
+.rm-screen{display:flex;flex-direction:column;gap:10px;height:calc(100dvh - 26px);min-height:460px;min-width:0;position:relative}
+/* Tasks and links, Materials, Asks: a sheet over the dock's panes, under its tab row (placeSheet sets its top) */
+.rm-more:not(.rm-sheet){display:none}
+.rm-sheet{position:absolute;left:0;right:0;bottom:0;top:52px;z-index:20;overflow:auto;overscroll-behavior:contain;display:grid;gap:18px;align-content:start;padding:0 16px 16px;
+  background:var(--surface);border:1px solid var(--border-strong);border-radius:0 0 12px 12px;box-shadow:var(--shadow-2);min-width:0}
+.rm-sheet-h{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:1;margin:0 -16px;padding:8px 6px 8px 16px;background:var(--surface);border-bottom:1px solid var(--border)}
+.rm-sheet-h b{font-size:14px}
+.rm-sheet-h .faint{flex:1;min-width:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rm-sheet .ms-cols{min-width:0}
+
+/* the header: no card, two quiet lines */
+.rm-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:10px;align-items:center;flex:none;min-width:0}
+.rm-head>.pmark.ms-mark{width:34px;height:34px;border-radius:9px;font-size:18px;grid-row:1/3}
+.ms-title-in.rm-title{font-size:17px;font-weight:600;letter-spacing:-.01em;min-width:0;text-overflow:ellipsis;padding:0 6px}
+.rm-acts{display:flex;align-items:center;gap:2px}
+.rm-fm{display:none}
+body.chat-closed .rm-fm{display:inline-flex}
+@media (max-width:760px){body.chat-closed .rm-fm{display:none}}
+.rm-sub{grid-column:2/4;display:flex;align-items:baseline;gap:12px;min-width:0;font-size:13px;color:var(--text-2)}
+.rm-goal1{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rm-dtog{all:unset;cursor:pointer;flex:none;display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--text-2);white-space:nowrap;border-radius:5px;padding:0 4px}
+.rm-dtog:hover,.rm-dtog[aria-expanded="true"]{color:var(--text);background:var(--surface-2)}
+.rm-dtog:focus-visible{outline:2px solid var(--brand)}
+.rm-dtog .ic{width:13px;height:13px}
+.rm-st{color:var(--run);font-weight:600}
+.rm-st.done{color:var(--ok)}
+.rm-detail{grid-column:2/4;display:grid;gap:8px;margin-top:8px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);min-width:0}
+.ms-goal-in.rm-goal{font-size:13.5px;line-height:1.55;color:var(--text);overflow-wrap:anywhere;resize:none;field-sizing:content;min-height:1.6em;margin-left:-6px;width:calc(100% + 6px)}
+.rm-detail .ms-conds,.rm-detail .ms-repos{gap:5px}
+.rm-detail .chip{min-height:24px;padding:1px 9px}
+.rm-detail .ms-cond-add input{min-height:24px;width:150px}
+@media (min-width:761px){@container main (max-width:720px){.rm-goal1{display:none}}}
+@container main (max-width:640px){.rm-detail{grid-column:1/-1}}
+
+/* ⋯: Studio's .fm-pop and .fm-item */
+.rm-menu{position:relative;flex:none}
+.rm-menu .fm-pop{min-width:240px}
+.fm-item.rm-danger{color:var(--bad)}
+.rm-msep{height:1px;background:var(--border);margin:4px 2px}
+.rm-notes{display:grid;gap:8px;flex:none;min-width:0}
+.rm-notes:empty{display:none}
+.rm-notes>.ms-finish{margin-top:0}
+
+/* something waits on you: one amber line and its one action; slate when the Mission is paused; nothing otherwise */
+.rm-lines{display:grid;gap:6px;flex:none;min-width:0}
+.rm-lines:empty{display:none}
+.rm-wait{display:flex;align-items:center;gap:10px;min-height:36px;padding:3px 6px 3px 12px;border-radius:8px;min-width:0;font-size:13px;color:var(--text);
+  background:color-mix(in srgb,var(--human-soft) 75%,var(--surface));border-left:3px solid var(--human)}
+.rm-wait .wt-dot.waiting{box-shadow:0 0 0 2px var(--human-soft),0 0 0 3.5px var(--human);flex:none}
+.rm-wait-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rm-wait-t b{font-weight:600}
+.rm-wait .btn{flex:none}
+.rm-wmore{all:unset;cursor:pointer;flex:none;display:inline-flex;align-items:center;gap:3px;font-size:12px;color:var(--human);font-weight:600;border-radius:5px;padding:2px 6px}
+.rm-wmore:hover{background:color-mix(in srgb,var(--human-soft) 60%,transparent)}
+.rm-wmore:focus-visible{outline:2px solid var(--brand)}
+.rm-wmore .ic{width:12px;height:12px}
+.rm-paused{background:var(--run-soft);border-left-color:var(--run)}
+.rm-paused>.ic{color:var(--run)}
+
+/* the dock takes the height left; its tab row also carries + and the PR chips (no title row, no status bar) */
+.rm-screen>.ms-dock{flex:1;min-height:0;position:relative}
+.rm-page .ms-dock-panes{height:auto;flex:1;min-height:0}
+.rm-page .ms-dock-panes.one{grid-template-rows:minmax(0,1fr)}
+.rm-page .ms-dock-panes.grid.lead2{grid-template-rows:minmax(0,1.75fr) minmax(0,1fr)}
+.rm-page .ms-dock-h{padding:0 8px 0 4px;gap:8px}
+.rm-page .ms-dock-tabs{flex:0 0 auto;max-width:70%}
+.rm-page .ms-dpane{display:flex;flex-direction:column;min-height:0}
+.rm-page .ms-dpane>.wt-xterm{flex:1 1 0;min-height:0;height:auto;overflow:hidden}
+.rm-page .ms-dock-empty{display:grid;place-items:center;flex:1}
+.rm-page .ms-dock-empty p{max-width:400px}
+.ms-dock-plus{width:28px;height:28px;align-self:center;flex:none;color:var(--text-3)}
+.ms-dock-plus .ic{width:15px;height:15px}
+.rm-prs{display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0;flex:1 1 0;overflow:hidden}
+.rm-prc{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border:1px solid var(--border);border-radius:99px;background:var(--surface);color:var(--text-2);font:500 11.5px var(--f-mono);white-space:nowrap;flex:none;cursor:pointer}
+.rm-prc:hover,.rm-prc[aria-expanded="true"]{border-color:var(--border-strong);color:var(--text);background:var(--surface-2)}
+.rm-prc:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.rm-prc .ic{width:12px;height:12px}
+.rm-prc .rm-wf,.rm-prc .rm-w{font-family:var(--f-sans);font-size:11.5px;display:inline-flex;align-items:center;gap:3px}
+.rm-prc.you .rm-w{font-weight:600}
+.rm-prc.sum{font-family:var(--f-sans);font-weight:600;color:var(--text);gap:3px;border-color:var(--border);background:var(--surface);padding:0 8px}
+.rm-prc.you,.rm-prc.sum.you{border-color:color-mix(in srgb,var(--human) 55%,var(--border));color:var(--human);background:color-mix(in srgb,var(--human-soft) 70%,var(--surface))}
+.rm-prc .wt-dot.waiting{width:6px;height:6px;margin-inline:2px 1px}
+.rm-mt{display:inline-flex;gap:2px;align-items:center}
+.rm-mt i{width:5px;height:5px;border-radius:50%;background:var(--border-strong)}
+.rm-mt i.done{background:var(--ok)}.rm-mt i.at{background:var(--accent);width:6px;height:6px}
+.rm-prc.you .rm-mt i.at{background:var(--human)}
+.rm-prc.new{animation:rm-new 1.6s ease-out 2}
+@keyframes rm-new{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--text) 35%,transparent)}100%{box-shadow:0 0 0 7px transparent}}
+
+/* the PR popover: under the chips, over the terminal */
+.rm-pop{position:absolute;right:8px;top:44px;z-index:30;width:min(450px,calc(100% - 16px));max-height:calc(100% - 56px);overflow:auto;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;background:var(--surface);border:1px solid var(--border-strong);border-radius:12px;box-shadow:var(--shadow-2)}
+.rm-pop-h{display:flex;align-items:center;gap:8px;padding:9px 6px 8px 14px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--surface);z-index:1}
+.rm-pop-h b{font-size:13.5px}
+.rm-pop-h .faint{font-size:12px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rm-pr{display:grid;gap:5px;padding:11px 14px;border-top:1px solid var(--border);min-width:0}
+.rm-pop-h+.rm-pr{border-top:0}
+.rm-pr.you{box-shadow:inset 3px 0 0 var(--human)}
+.rm-pr.hl{background:color-mix(in srgb,var(--surface-2) 70%,var(--surface))}
+.rm-pr-t{display:flex;align-items:baseline;gap:8px;min-width:0}
+.rm-pr-t code{font:600 12px var(--f-mono);color:var(--text-2);flex:none}
+.rm-pr-n{font-weight:600;font-size:13.5px;line-height:1.35;flex:1;min-width:0;overflow-wrap:anywhere;color:var(--text);text-decoration:none}
+.rm-pr-n:hover{text-decoration:underline}
+.rm-pr-t .btn{flex:none;align-self:center}
+.rm-pr-w{display:flex;align-items:center;gap:4px;font:11.5px var(--f-mono);color:var(--text-3);min-width:0}
+.rm-pr-w .ic{width:12px;height:12px;flex:none}
+.rm-pr-w code{font:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.rm-pr-w code:first-of-type{flex:none;color:var(--text-2)}
+.rm-pr-s{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:12px;color:var(--text-2);min-width:0}
+.rm-pr-s .ms-stage-w{min-width:0}
+.rm-pr-s .ms-waits{font-size:12px}
+.rm-pr .ms-chain{margin-left:0;flex:none}
+.rm-pr .ms-missed{margin-left:0}
+.rm-pr-s .btn.sm{min-height:24px;padding:1px 9px}
+.rm-prov{font-size:11.5px;line-height:1.4;color:var(--text-3);display:flex;align-items:flex-start;gap:5px;min-width:0}
+.rm-prov .ic{width:12px;height:12px;flex:none;margin-top:2px}
+.rm-prov code{font:11px var(--f-mono)}
+.rm-lt{display:inline-grid;grid-template-columns:repeat(5,auto);align-items:start}
+.rm-lt-s{display:grid;justify-items:center;gap:2px;min-width:44px;position:relative}
+.rm-lt-s::before{content:"";position:absolute;top:4px;left:-50%;right:50%;height:2px;background:var(--border-strong)}
+.rm-lt-s:first-child::before{display:none}
+.rm-lt-s.done::before,.rm-lt-s.at::before{background:var(--ok)}
+.rm-lt-s i{width:10px;height:10px;border-radius:50%;background:var(--surface);border:2px solid var(--border-strong);box-sizing:border-box;z-index:1}
+.rm-lt-s.done i,.rm-lt-s.at.live i{background:var(--ok);border-color:var(--ok)}
+.rm-lt-s.at i{background:var(--accent);border-color:var(--accent)}
+.rm-lt-s.at.you i{background:var(--human);border-color:var(--human)}
+.rm-lt-s small{font-size:10.5px;color:var(--text-3);line-height:1.2}
+.rm-lt-s.at small{color:var(--text);font-weight:600}
+.rm-lt-s.at.you small{color:var(--human)}
+/* Studio's raised toast: above the terminal's input line */
+body.ms-roomy .toast.x-toast{bottom:88px}
+
+/* a phone: the page scrolls, the dock keeps most of a screen and ends above the Firstmate button */
+@media (max-width:760px){
+  body.ms-roomy .main{padding:12px 16px 24px}
+  .rm-screen{height:auto;min-height:0}
+  .rm-screen>.ms-dock{flex:none;height:70vh;min-height:420px}
+  .rm-sub{flex-wrap:wrap;row-gap:2px}
+  .rm-head>.pmark.ms-mark{align-self:start;margin-top:2px}
+  .rm-goal1{flex-basis:100%;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .rm-wait{padding-block:6px}
+  .rm-wait-t{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .rm-page .ms-dock-h{flex-wrap:wrap;padding:6px 8px;row-gap:4px}
+  .rm-page .ms-dock-h .ms-dock-tabs{order:3;flex:1 1 calc(100% - 40px);max-width:none;min-height:32px}
+  .rm-page .ms-dock-h .ms-dock-plus{order:4}
+  .rm-page .ms-dock-h .rm-prs{flex:1 1 100%}
+  .rm-pop{left:6px;right:6px;width:auto;top:84px;max-height:calc(100% - 96px)}
+}
+@media (prefers-reduced-motion: reduce){.rm-prc.new{animation:none}}
+/* a narrow pane in Single keeps its thin header's state and branch: the tab already names it, there is room */
+@container (max-width:560px){.rm-page .ms-dock-panes.one .wt-ph .wt-pb{display:inline-flex}}
+@container (max-width:440px){.rm-page .ms-dock-panes.one .wt-ph .wt-ps{display:inline}}
+.rm-pr-s .t-human{color:var(--human);font-weight:600}
+.rm-pr-t .btn.icon{width:26px;height:26px;min-height:26px}

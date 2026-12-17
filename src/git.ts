@@ -50,8 +50,9 @@ export function gitEnv(extra: Record<string, string> = {}): Record<string, strin
 }
 /** Studio's git argv: no hook, no fsmonitor command (nothing a worktree's content can make Studio's git run) */
 export function gitArgv(args: string[]) { return ["git", "-c", `core.hooksPath=${gitPaths().hooks}`, "-c", "core.fsmonitor=false", ...args]; }
-export function git(cwd: string, args: string[], input?: string): { ok: boolean; code: number | null; out: string; err: string; bytes: Uint8Array } {
-  const r = Bun.spawnSync(gitArgv(args), { cwd, stdin: input ? new TextEncoder().encode(input) : "ignore", stdout: "pipe", stderr: "pipe", env: gitEnv() });
+/** `timeoutMs`: a read on a page's request path (a folder's origin) gives up after it, as a failed git does */
+export function git(cwd: string, args: string[], input?: string, timeoutMs?: number): { ok: boolean; code: number | null; out: string; err: string; bytes: Uint8Array } {
+  const r = Bun.spawnSync(gitArgv(args), { cwd, stdin: input ? new TextEncoder().encode(input) : "ignore", stdout: "pipe", stderr: "pipe", env: gitEnv(), ...(timeoutMs ? { timeout: timeoutMs } : {}) });
   return { ok: r.success, code: r.exitCode, out: r.stdout.toString().replace(/\s+$/, ""), err: r.stderr.toString().trim(), bytes: r.stdout };
 }
 export function must(cwd: string, args: string[]): string { const r = git(cwd, args); if (!r.ok) throw new Error(`git ${args[0]}: ${r.err || r.out}`.slice(0, 500)); return r.out; }

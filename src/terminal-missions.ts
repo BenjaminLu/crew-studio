@@ -55,6 +55,8 @@ export function runInfoOf(r: Run | null | undefined): RunInfo | null {
 }
 export type TermProjectRef = { id: string; name: string; path: string; base?: string; repo?: string | null };
 
+/** the longest a git read of a Mission's folder may take on a request (a slow or hung disk gives no repository) */
+const GIT_MS = 2000;
 const isDir = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
 export const realOf = (p: string) => { try { return realpathSync(p); } catch { return null; } };
 const trim = (p: string) => (p.length > 1 ? p.replace(/\/+$/, "") || "/" : p);
@@ -84,8 +86,18 @@ export function missionPort(o: { store: MissionStore; projects: () => TermProjec
     if (p.repo) return p.repo;
     const hit = remotes.get(p.path); if (hit && Date.now() - hit.at < 60_000) return hit.repo;
     let repo: string | null = null;
-    if (isDir(p.path)) { const r = git(p.path, ["remote", "get-url", "origin"]); if (r.ok) repo = githubRepoOf(r.out); }
+    if (isDir(p.path)) { const r = git(p.path, ["remote", "get-url", "origin"], undefined, GIT_MS); if (r.ok) repo = githubRepoOf(r.out); }
     remotes.set(p.path, { at: Date.now(), repo }); return repo;
+  };
+  // a folder material is a repository only when it is a checkout's own top folder (a folder inside one, ~/notes in a
+  // home kept in git, is not), read once a minute at most per folder, each git given GIT_MS
+  const tops = new Map<string, { at: number; repo: string | null }>();
+  const checkoutRepoOf = (path: string): string | null => {
+    const hit = tops.get(path); if (hit && Date.now() - hit.at < 60_000) return hit.repo;
+    let repo: string | null = null;
+    if (isDir(path)) { const t = git(path, ["rev-parse", "--show-toplevel"], undefined, GIT_MS);
+      if (t.ok && t.out && realOf(t.out) === realOf(path)) { const r = git(path, ["remote", "get-url", "origin"], undefined, GIT_MS); if (r.ok) repo = githubRepoOf(r.out); } }
+    tops.set(path, { at: Date.now(), repo }); return repo;
   };
   function foldersOf(m: Mission): MissionFolder[] {
     const out: MissionFolder[] = [], seen = new Set<string>(), projects = o.projects();
@@ -94,7 +106,8 @@ export function missionPort(o: { store: MissionStore; projects: () => TermProjec
     for (const x of m.materials) {
       if (x?.kind !== "folder") continue;
       const p = expandPath(x.ref, o.home); if (!p) continue;
-      add({ path: p, label: x.title && x.title !== x.ref ? x.title : base(p), kind: "folder", repo: null });
+      // a folder that is a git checkout of a GitHub repository names it (its origin, as a project's is read): the Mission spans it
+      add({ path: p, label: x.title && x.title !== x.ref ? x.title : base(p), kind: "folder", repo: checkoutRepoOf(p) });
     }
     const repos: string[] = [];
     for (const r of [...m.prs, ...m.materials.filter((x) => x?.kind === "pr").map((x) => x.ref)]) { const k = repoOfPr(r); if (k && !repos.some((y) => y.toLowerCase() === k.toLowerCase())) repos.push(k); }

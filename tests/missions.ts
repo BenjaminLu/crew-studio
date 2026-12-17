@@ -244,9 +244,10 @@ ok((await call("POST", "/api/missions/M-01/delete", {})).j.ok === true && (await
 
 // ---- PR tracking: PR watch's own row, read defensively ----
 {
-  const openView = { id: "acme/api#5", repo: "acme/api", envs: [{ name: "staging", on: true, production: false }], next: { rule: "changes", kind: "fix", who: ["dev"], matched: [] }, approvals: { readable: true, missing: [{ kind: "count", n: 1 }] } };
+  const openView = { id: "acme/api#5", repo: "acme/api", envs: [{ name: "staging", on: true, production: false }], next: { rule: "changes", kind: "fix", who: ["dev"], matched: [] }, approvals: { readable: true, missing: [{ kind: "count", n: 1 }] }, ci: "SUCCESS" };
   const w = prWatchOf({ id: "acme/api#5", open: true, merged: false, next: "fix", envs: [], view: openView });
   ok(w?.kind === "open" && w.next?.rule === "changes" && w.next.who.join() === "dev" && w.approvals?.missing.length === 1 && w.envs[0].on === true && w.repo === "acme/api", "prWatchOf: an open row keeps PR watch's next step, approvals and envs", JSON.stringify(w));
+  ok(w?.kind === "open" && w.ci === "SUCCESS" && prWatchOf({ id: "acme/api#6", open: true, merged: false, next: "review", envs: [], view: { ...openView, ci: 7 } } as any)?.ci === null, "prWatchOf: an open row keeps its CI state (a string, else none): the Mission page says 「CI 綠」 from it");
   const c = (service: string, verdict: string | null, ok: any = null) => ({ env: "production", service, verdict: verdict ? { verdict, reason: "r", refs: [], at: "t" } : null, ok, reach: [{ big: "x" }] });
   const mergedView = { id: "acme/api#6", repo: "acme/api", tab: "live", mergedAt: "2026-12-01T00:00:00Z", lags: true,
     envs: [{ name: "production", on: true, production: true, pods: [{ service: "api", path: "p/api.yaml", tag: "v2-abc", on: true }, { service: "worker", path: "p/worker.yaml", tag: "v1-def", on: false }] }],

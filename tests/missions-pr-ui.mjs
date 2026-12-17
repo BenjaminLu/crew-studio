@@ -49,7 +49,7 @@ async function studio(gh, name) {
 }
 const until = async (f, ms = 30000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f()) return true; await new Promise((r) => setTimeout(r, 150)); } return !!(await f()); };
 // Studio's own words on the page: the PR titles come from the fictional GitHub ("Price impact field on quotes"), not Studio
-const ownText = (p) => p.evaluate(() => { const c = document.querySelector('#view').cloneNode(true); c.querySelectorAll('.ms-row-t, .ms-id, [data-finish-pr] a').forEach((e) => e.remove()); document.body.append(c); c.hidden = false; const t = c.innerText; c.remove(); return t; });
+const ownText = (p) => p.evaluate(() => { const c = document.querySelector('#view').cloneNode(true); c.querySelectorAll('.ms-row-t, .ms-id, [data-finish-pr] a, .rm-pr-n, .rm-wait-u').forEach((e) => e.remove()); document.body.append(c); c.hidden = false; const t = c.innerText; c.remove(); return t; });
 const flat = (t) => t.replace(/\s+/g, ' ').trim();
 // the page's entry motion done, the whole page laid out for a full-page shot (as tests/missions-ui.mjs full())
 const snap = async (p, file, o = {}) => { await p.waitForTimeout(700); if (o.fullPage) await p.evaluate(() => { const f = document.querySelector('#chatFab'); if (f) f.style.visibility = 'hidden'; document.body.style.overflow = 'visible'; const s = document.querySelector('.shell'); if (s) s.style.height = 'auto'; const m = document.querySelector('#main'); if (m) m.style.overflow = 'visible'; }); await p.screenshot({ path: join(shots, file), ...o }); if (extraShots) await p.screenshot({ path: join(extraShots, file), ...o }); };
@@ -75,12 +75,18 @@ async function prPage(p, base, id) {
   return { open: false, stage: live ? 'live' : 'rolling', next: (await row.locator('[data-prs-ship-next]').innerText()).trim(), waits: (await row.locator('.pw-next small').first().innerText()).trim(),
     chips: await chips(row), manual: await row.locator(`[data-prs-manual="${id}"]`).count() === 1, missed: [...new Set(missed)], lagsAgree };
 }
+/** the Mission page's PR popover, open (its chips, or the one they fold into, open it) */
+async function prsShown(p, mid) {
+  await p.waitForSelector(`[data-mission-page="${mid}"]:not([data-loading]) :is([data-pr-sum], [data-pr-chip])`);
+  if (!(await p.locator('.rm-pop').count())) await p.locator('[data-pr-sum], [data-pr-chip]').first().click();
+  await p.waitForSelector('.rm-pop');
+}
 /** The same PR on its Mission page. */
 async function missionRow(p, base, mid, id) {
   // a page opened again shows what it had and refetches behind it: wait for the fresh read (the Pull requests page may have changed it)
   if (!p.url().endsWith(`#/mission/${mid}`)) { const fresh = p.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === `/api/missions/${mid}`, { timeout: 15000 });
     await p.goto(`${base}/#/mission/${mid}`); await fresh; await p.waitForTimeout(250); }
-  await p.waitForSelector(`[data-mission-page="${mid}"]:not([data-loading]) [data-pr-row="${id}"]`);
+  await prsShown(p, mid); await p.waitForSelector(`.rm-pop [data-pr-row="${id}"]`);
   const row = p.locator(`[data-pr-row="${id}"]`);
   const text = async (sel) => (await row.locator(sel).count()) ? (await row.locator(sel).first().innerText()).trim() : null;
   return { stage: await row.getAttribute('data-stage'), word: await text('.ms-stage-w'), next: await text('[data-pr-next]'), waits: await text('[data-pr-who]'),
@@ -132,8 +138,8 @@ try {
     for (const [n, label] of [[13, 'open in review (#13)'], [12, 'needs a fix (#12)'], [19, 'ready to merge (#19)'], [21, 'merged on staging only (#21)'], [23, 'live in production (#23)'], [22, 'marked live by hand (#22)']]) facts.push(await same(p, base, mid, ID(n), label));
     ok(J(facts.map((f) => f.stage)) === J(['review', 'fix', 'merge', 'rolling', 'live', 'live']) && facts[5].manual, 'A: the six cases are the stages they stand for', J(facts.map((f) => f.stage)));
     // the page order: the captain's first (fix, merge), then the rest as linked
-    await p.goto(`${base}/#/mission/${mid}`); await p.waitForSelector(`[data-mission-page="${mid}"]:not([data-loading])`);
-    const order = await p.locator('[data-sec="running"] [data-pr-row]').evaluateAll((es) => es.map((e) => e.dataset.prRow));
+    await p.goto(`${base}/#/mission/${mid}`); await prsShown(p, mid);
+    const order = await p.locator('.rm-pop [data-pr-row]').evaluateAll((es) => es.map((e) => e.dataset.prRow));
     ok(J(order) === J([ID(12), ID(19), ID(13), ID(21), ID(22), ID(23)]), 'A: the Mission page lists the PRs that need the captain first (fix, merge), the rest in their order', J(order));
     ok(!COST.test(await ownText(p)), 'A: no cost words on the Mission page', (await ownText(p)).match(COST)?.[0]);
     await p.evaluate(() => document.querySelector('#chatFab')?.style.setProperty('visibility', 'hidden'));
@@ -171,7 +177,7 @@ try {
       ok(before.tab === 'all' && J(after) === J(before), 'Pull requests: after a deep link the captain\'s own tab, scroll and focus survive the next reads', J({ before, after })); }
 
     // the hand mark's Undo from the Mission page: back to Merged, not live, on both pages
-    await p.goto(`${base}/#/mission/${mid}`); await p.waitForSelector(`[data-pr-undo-live="${ID(22)}"]`);
+    await p.goto(`${base}/#/mission/${mid}`); await prsShown(p, mid); await p.waitForSelector(`[data-pr-undo-live="${ID(22)}"]`);
     await p.click(`[data-pr-undo-live="${ID(22)}"]`);
     await p.waitForSelector(`[data-pr-row="${ID(22)}"][data-stage="rolling"]`, { timeout: 10000 });
     const after22 = await same(p, base, mid, ID(22), 'undone by hand (#22)');
@@ -180,15 +186,15 @@ try {
     // finishing with PRs not live: asked once more on the page, never a dialog
     await p.goto(`${base}/#/mission/${mid}`); await p.waitForSelector(`[data-mission-page="${mid}"]:not([data-loading])`);
     const notLive = (await api(`/api/missions/${mid}`)).body.prs.filter((x) => x.stage !== 'live' && x.stage !== 'closed').map((x) => x.id);
-    await p.selectOption('[data-mission-status]', 'done'); await p.waitForSelector('[data-finish-warn]');
+    await p.click('[data-mission-menu]'); await p.click('.rm-menu [data-mission-set="done"]'); await p.waitForSelector('[data-finish-warn]');
     const warn = p.locator('[data-finish-warn]');
     ok((await warn.getAttribute('data-finish-warn')) === String(notLive.length) && (await warn.innerText()).includes(`${notLive.length} PRs are not live yet:`) && J(await warn.locator('[data-finish-pr]').evaluateAll((es) => es.map((e) => e.dataset.finishPr)).then((x) => x.sort())) === J([...notLive].sort()),
       `A: choosing Done lists the ${notLive.length} PRs not live yet`, await warn.innerText());
-    ok((await p.locator('[data-mission-status]').inputValue()) === 'active' && (await api(`/api/missions/${mid}`)).body.mission.status === 'active', 'A: nothing is saved until the second click');
+    ok(/^(?!.*(Done|已完成) ·)/.test(await p.locator('[data-mission-fold]').innerText()) && (await api(`/api/missions/${mid}`)).body.mission.status === 'active', 'A: nothing is saved until the second click');
     await snap(p, 'pr-finish-warn-1440-light.png');
     await p.click('[data-finish-cancel]'); await p.waitForSelector('[data-finish-warn]', { state: 'detached' });
     ok((await api(`/api/missions/${mid}`)).body.mission.status === 'active', 'A: Keep it going closes the warning, the Mission stays active');
-    await p.selectOption('[data-mission-status]', 'done'); await p.waitForSelector('[data-finish-anyway]');
+    await p.click('[data-mission-menu]'); await p.click('.rm-menu [data-mission-set="done"]'); await p.waitForSelector('[data-finish-anyway]');
     const sent = p.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/api/missions/${mid}`));
     await p.click('[data-finish-anyway]'); const res = await (await sent).json();
     ok(res.status === 'done' && J(res.notLive.map((x) => x.id).sort()) === J([...notLive].sort()), 'A: Finish anyway saves done; the answer names the PRs not live', J(res.notLive));
@@ -207,11 +213,11 @@ try {
       if (lang === 'zh-CN') ok(/1 待修正/.test(line) && /1 可合并/.test(line) && /1 部署中/.test(line) && /^\d+ 个还没上线的 PR 没有归到任何任务目标$/.test(top) && !/[個線歸務標併]/.test(`${line}${top}`), 'zh-CN: the PR line and the top line convert to Simplified Chinese', `${line} | ${top}`);
       ok(await o.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll on the overview at ${width} ${theme} ${lang}`);
       ok(!COST.test(await ownText(o.p)), `no cost words on the overview at ${width} ${theme} ${lang}`);
-      await o.p.goto(`${base}/#/mission/${m2.id}`); await o.p.waitForSelector(`[data-mission-page="${m2.id}"]:not([data-loading]) [data-pr-row]`); await o.p.waitForTimeout(300);
+      await o.p.goto(`${base}/#/mission/${m2.id}`); await prsShown(o.p, m2.id); await o.p.waitForTimeout(300);
       ok(await o.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll on the Mission page at ${width} ${theme} ${lang}`);
       ok(!COST.test(await ownText(o.p)), `no cost words on the Mission page at ${width} ${theme} ${lang}`);
       if (lang === 'zh-CN') { const w = await o.p.locator(`[data-pr-row="${ID(21)}"] [data-pr-who]`).innerText(); ok(/^等 prod$/.test(w.trim()), 'zh-CN: the waits-on text is the Pull requests page\'s own (等 prod)', w); }
-      await o.p.selectOption('[data-mission-status]', 'done'); await o.p.waitForSelector('[data-finish-warn]');
+      await o.p.click('[data-mission-menu]'); await o.p.click('.rm-menu [data-mission-set="done"]'); await o.p.waitForSelector('[data-finish-warn]');
       const fw = flat(await o.p.locator('[data-finish-warn]').innerText());
       if (lang === 'zh-TW') ok(/還有 3 個 PR 還沒上線：/.test(fw), 'zh-TW: the finish warning reads 還有 3 個 PR 還沒上線：', fw);
       if (lang === 'zh-CN') ok(/还有 3 个 PR 还没上线：/.test(fw) && /仍然完成/.test(fw), 'zh-CN: the finish warning converts (还有 3 个 PR 还没上线：)', fw);
@@ -222,7 +228,7 @@ try {
     // a paired phone: the hand mark shows, its Undo does not
     { await api('/api/prs/ship/mark', { prs: [ID(22)] }); const m3 = (await api('/api/missions', { title: 'Phone look' })).body; await api(`/api/missions/${m3.id}/link`, { kind: 'pr', ref: ID(22), on: true });
       const o = await A.open(390, 'light'); await o.ctx.route(/\/api\/remote\/me$/, (r) => r.fulfill({ json: { kind: 'phone', device: { name: 'test phone' }, allowDrive: false } }));
-      await o.p.goto(`${base}/#/mission/${m3.id}`); await o.p.waitForSelector(`[data-pr-manual="${ID(22)}"]`); await o.p.waitForSelector('[data-mission-readonly]');
+      await o.p.goto(`${base}/#/mission/${m3.id}`); await prsShown(o.p, m3.id); await o.p.waitForSelector(`[data-pr-manual="${ID(22)}"]`); await o.p.waitForSelector('[data-mission-readonly]');
       ok(await o.p.locator('[data-pr-undo-live]').count() === 0, 'phone: the hand mark shows without its Undo'); await o.ctx.close(); }
     // a live PR PR watch stops listing (it drops a live row 14 days later; here: taken off the list) stays live on its Mission
     { const m4 = (await api('/api/missions', { title: 'Kept live', done: ['Quote fix live'] })).body; await api(`/api/missions/${m4.id}/link`, { kind: 'pr', ref: ID(23), on: true });
@@ -231,11 +237,11 @@ try {
       ok((await api('/api/prs/unwatch', { pr: ID(23) })).status === 200, 'A: #23 taken off PR watch\'s list');
       await o.p.goto(`${base}/#/missions`); await o.p.evaluate(() => window.crewMissions.reload()); await o.p.waitForTimeout(800);
       ok(await o.p.locator(`[data-mission-row="${m4.id}"] [data-pr-count="all-live"]`).count() === 1, 'A: the overview still says All PRs live after PR watch drops the row');
-      await o.p.goto(`${base}/#/mission/${m4.id}`); await o.p.waitForSelector(`[data-pr-row="${ID(23)}"] [data-pr-gone]`);
+      await o.p.goto(`${base}/#/mission/${m4.id}`); await prsShown(o.p, m4.id); await o.p.waitForSelector(`[data-pr-row="${ID(23)}"] [data-pr-gone]`);
       ok((await o.p.locator(`[data-pr-row="${ID(23)}"]`).getAttribute('data-stage')) === 'live' && /No longer followed by Pull requests/.test(await o.p.locator(`[data-pr-row="${ID(23)}"] [data-pr-gone]`).innerText())
         && await o.p.locator('[data-done-chip="d1"].on').count() === 1, 'A: the Mission page reads it Live, no longer followed by Pull requests, its done item ticked');
       await snap(o.p, 'pr-mission-gone-1440-light.png', { fullPage: true });
-      await o.p.selectOption('[data-mission-status]', 'done'); await o.p.waitForTimeout(400);
+      await o.p.keyboard.press('Escape'); await o.p.click('[data-mission-menu]'); await o.p.click('.rm-menu [data-mission-set="done"]'); await o.p.waitForTimeout(400);
       ok(await o.p.locator('[data-finish-warn]').count() === 0 && (await api(`/api/missions/${m4.id}`)).body.mission.status === 'done', 'A: finishing asks nothing: the dropped PR is live');
       await o.ctx.close(); }
     await A.browser.close();
@@ -259,7 +265,7 @@ try {
     ok(/may be missed by a release/.test(await p.locator(`[data-mission-row="${mid}"] [data-pr-count="missed"]`).innerText()), 'B: the overview row says "2 may be missed by a release" in the warning colour', await p.locator(`[data-mission-row="${mid}"] [data-pr-line]`).innerText());
     await snap(p, 'pr-overview-missed-1440-light.png');
     // the warning links to the PR's row on the Pull requests page
-    await p.goto(`${base}/#/mission/${mid}`); await p.waitForSelector(`[data-pr-row="${X.id41}"] [data-pr-missed]`);
+    await p.goto(`${base}/#/mission/${mid}`); await prsShown(p, mid); await p.waitForSelector(`[data-pr-row="${X.id41}"] [data-pr-missed]`);
     ok(/A release may have missed /.test(await p.locator(`[data-pr-row="${X.id41}"] [data-pr-missed]`).innerText()), 'B: the Mission page names the services a release may have missed', await p.locator(`[data-pr-row="${X.id41}"] [data-pr-missed]`).innerText());
     await p.evaluate(() => document.querySelector('#chatFab')?.style.setProperty('visibility', 'hidden'));
     await snap(p, 'pr-mission-missed-1440-light.png', { fullPage: true });
