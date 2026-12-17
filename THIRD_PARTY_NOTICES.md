@@ -23,7 +23,8 @@
   terminal's screen for `studio_logs` (src/terminal-screen.ts), bundled into the binary. MIT License, copyright the xterm.js
   authors, SourceLair Private Company and Christopher Jeffrey; the text is in `public/vendor/xterm-LICENSE.txt`.
 - **xterm.js 6.0.0** (`@xterm/xterm`, `public/vendor/xterm-6.0.0.min.js` and `xterm-6.0.0.css`), **@xterm/addon-fit 0.11.0**
-  (`public/vendor/xterm-addon-fit-0.11.0.min.js`) and **@xterm/addon-unicode11 0.9.0**
-  (`public/vendor/xterm-addon-unicode11-0.9.0.min.js`), copied from the pinned npm packages by `scripts/vendor-xterm.ts`: the
-  web terminal's renderer (docs/units/web-terminal.md). MIT License, copyright the xterm.js authors, SourceLair Private Company
+  (`public/vendor/xterm-addon-fit-0.11.0.min.js`), **@xterm/addon-unicode11 0.9.0**
+  (`public/vendor/xterm-addon-unicode11-0.9.0.min.js`) and **@xterm/addon-webgl 0.19.0**
+  (`public/vendor/xterm-addon-webgl-0.19.0.min.js`, the GPU renderer), copied from the pinned npm packages by
+  `scripts/vendor-xterm.ts`: the web terminal's renderer (docs/units/web-terminal.md). MIT License, copyright the xterm.js authors, SourceLair Private Company
   and Christopher Jeffrey; the texts are in `public/vendor/xterm-LICENSE.txt`.

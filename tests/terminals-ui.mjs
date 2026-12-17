@@ -33,11 +33,12 @@ const launch = async (pg) => { await menu(pg); await pg.locator("[data-term-menu
 // the vendored copies are the pinned packages, byte for byte
 {
   const pj = JSON.parse(readFileSync(join(root, "package.json"), "utf8")), pkg = { ...pj.devDependencies, ...pj.dependencies };
-  ok(pkg["@xterm/xterm"] === "6.0.0" && pkg["@xterm/addon-fit"] === "0.11.0" && pkg["@xterm/addon-unicode11"] === "0.9.0", "xterm.js, its fit addon and its Unicode 11 addon are pinned exactly");
+  ok(pkg["@xterm/xterm"] === "6.0.0" && pkg["@xterm/addon-fit"] === "0.11.0" && pkg["@xterm/addon-unicode11"] === "0.9.0" && pkg["@xterm/addon-webgl"] === "0.19.0", "xterm.js, its fit, Unicode 11 and WebGL addons are pinned exactly");
   const same = (a, b) => readFileSync(join(root, a)).equals(readFileSync(join(root, b)));
   ok(same("public/vendor/xterm-6.0.0.min.js", "node_modules/@xterm/xterm/lib/xterm.js") && same("public/vendor/xterm-6.0.0.css", "node_modules/@xterm/xterm/css/xterm.css")
-    && same("public/vendor/xterm-addon-fit-0.11.0.min.js", "node_modules/@xterm/addon-fit/lib/addon-fit.js") && same("public/vendor/xterm-addon-unicode11-0.9.0.min.js", "node_modules/@xterm/addon-unicode11/lib/addon-unicode11.js"), "public/vendor holds the packages' own files (bun scripts/vendor-xterm.ts)");
-  ok(/xterm\.js 6\.0\.0/.test(readFileSync(join(root, "THIRD_PARTY_NOTICES.md"), "utf8")) && /addon-unicode11 0\.9\.0/.test(readFileSync(join(root, "THIRD_PARTY_NOTICES.md"), "utf8")) && /MIT/.test(readFileSync(join(root, "public/vendor/xterm-LICENSE.txt"), "utf8")), "THIRD_PARTY_NOTICES.md and the license file name it");
+    && same("public/vendor/xterm-addon-fit-0.11.0.min.js", "node_modules/@xterm/addon-fit/lib/addon-fit.js") && same("public/vendor/xterm-addon-unicode11-0.9.0.min.js", "node_modules/@xterm/addon-unicode11/lib/addon-unicode11.js")
+    && same("public/vendor/xterm-addon-webgl-0.19.0.min.js", "node_modules/@xterm/addon-webgl/lib/addon-webgl.js"), "public/vendor holds the packages' own files (bun scripts/vendor-xterm.ts)");
+  ok(/xterm\.js 6\.0\.0/.test(readFileSync(join(root, "THIRD_PARTY_NOTICES.md"), "utf8")) && /addon-unicode11 0\.9\.0/.test(readFileSync(join(root, "THIRD_PARTY_NOTICES.md"), "utf8")) && /addon-webgl 0\.19\.0/.test(readFileSync(join(root, "THIRD_PARTY_NOTICES.md"), "utf8")) && /@xterm\/addon-webgl 0\.19\.0/.test(readFileSync(join(root, "public/vendor/xterm-LICENSE.txt"), "utf8")) && /MIT/.test(readFileSync(join(root, "public/vendor/xterm-LICENSE.txt"), "utf8")), "THIRD_PARTY_NOTICES.md and the license file name it");
 }
 
 // a project that is a git repository, for Send for review (the repository lives in a checked temp folder)

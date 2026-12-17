@@ -6,7 +6,7 @@
 // open terminal (GET /api/terminals/<id>/stream: a replay, then live); the list's changes come on the page's own stream
 // ("terminals"). Loaded before backbone.js.
 (() => {
-const XV = "6.0.0", FITV = "0.11.0", U11V = "0.9.0";
+const XV = "6.0.0", FITV = "0.11.0", U11V = "0.9.0", GLV = "0.19.0";
 const TM = { refused: new Map(), list: null, presets: [], missions: [], canWrite: false, err: null, panes: new Map(), prev: new Map(), busy: false, cmd: "", args: "", showNew: false, slQ: "",
   // the launcher's Mission and folder: the Mission the captain came from (?mission=), else the last one used
   mission: store.get("crew.term.mission", ""), cwd: store.get("crew.term.cwd", ""), pathPicker: false, picking: false, assign: null, tab: store.get("crew.chat.tab", "chat") };
@@ -192,7 +192,8 @@ function xterm() {
   if (window.Terminal && window.FitAddon) return Promise.resolve();
   if (xtermP) return xtermP;
   const add = (tag, attrs) => new Promise((res, rej) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); e.onload = res; e.onerror = () => rej(new Error(`${attrs.src || attrs.href} did not load`)); document.head.append(e); });
-  xtermP = Promise.all([add("link", { rel: "stylesheet", href: `/vendor/xterm-${XV}.css` }), add("script", { src: `/vendor/xterm-${XV}.min.js` }).then(() => Promise.all([add("script", { src: `/vendor/xterm-addon-fit-${FITV}.min.js` }), add("script", { src: `/vendor/xterm-addon-unicode11-${U11V}.min.js` }).catch(() => {}) /* widths only: the terminal works without it */]))]).catch((e) => { xtermP = null; throw e; });
+  xtermP = Promise.all([add("link", { rel: "stylesheet", href: `/vendor/xterm-${XV}.css` }), add("script", { src: `/vendor/xterm-${XV}.min.js` }).then(() => Promise.all([add("script", { src: `/vendor/xterm-addon-fit-${FITV}.min.js` }), add("script", { src: `/vendor/xterm-addon-unicode11-${U11V}.min.js` }).catch(() => {}) /* widths only: the terminal works without it */,
+    add("script", { src: `/vendor/xterm-addon-webgl-${GLV}.min.js` }).catch(() => {}) /* the GPU renderer: without it the DOM renderer draws */]))]).catch((e) => { xtermP = null; throw e; });
   return xtermP;
 }
 const css = (n, d) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || d;
@@ -201,9 +202,12 @@ const b64bytes = (s) => { const b = atob(s), o = new Uint8Array(b.length); for (
 // oh-my-posh: Powerline separators U+E0A0-E0D4 and icons up to U+F8FF, in the private use area), so those glyphs come from the font
 // the captain installed for them instead of drawing as empty boxes. The browser falls back glyph by glyph: text keeps the
 // first font that has it. Unicode 11 widths (its addon): an emoji takes the two cells a program that measures it counts,
-// not one with the next character drawn over it.
+// not one with the next character drawn over it. Chinese and Japanese last, before the generic monospace: the Mac's
+// PingFang and Hiragino (Noto Sans CJK elsewhere), Traditional first; left to the browser's own pick, CJK came out small and
+// thin in its two cells, with wide gaps between characters.
 const TERM_FONT = ["ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "'MesloLGS NF'", "'MesloLGS Nerd Font'", "'Symbols Nerd Font Mono'", "'Symbols Nerd Font'",
-  "'JetBrainsMono Nerd Font'", "'JetBrainsMono NF'", "'FiraCode Nerd Font'", "'Hack Nerd Font'", "'CaskaydiaCove Nerd Font'", "'Powerline Symbols'", "monospace"].join(", ");
+  "'JetBrainsMono Nerd Font'", "'JetBrainsMono NF'", "'FiraCode Nerd Font'", "'Hack Nerd Font'", "'CaskaydiaCove Nerd Font'", "'Powerline Symbols'",
+  "'PingFang TC'", "'PingFang SC'", "'Hiragino Sans'", "'Noto Sans Mono CJK TC'", "'Noto Sans CJK TC'", "monospace"].join(", ");
 function unicode11(term) {
   try { if (!window.Unicode11Addon || !term.unicode) return; term.loadAddon(new window.Unicode11Addon.Unicode11Addon()); term.unicode.activeVersion = "11"; } catch {}
 }
@@ -224,6 +228,72 @@ function wheelRows(host, term) {
     } catch {}
   }, { capture: true, passive: false });
 }
+// The GPU renderer (xterm's WebGL addon). The DOM renderer lays every row out as spans: an agent's TUI repainting its screen
+// 30-60 times a second kept the page's main thread half busy, and typing lagged behind it. The WebGL addon draws the same
+// cells on one canvas. A page gets a few WebGL contexts (Chrome loses the oldest past 16), and the Terminals page may hold
+// many terminals in its tabs: only a terminal on screen (its host in the page, with a size) holds one, at most GL_MAX at
+// once. The others, one whose context was lost and one where WebGL is not to be had are drawn by the DOM renderer.
+// Only where a GPU draws it: in software (no GPU, a blocklisted one; SwiftShader, llvmpipe) the canvas cost more than the
+// DOM (measured: 780 ms of main thread a second against the DOM's 500, with long tasks), so there the DOM renderer stays.
+const GL_MAX = 8; TM.gl = new Set();
+const SOFT_GL = /swiftshader|llvmpipe|softpipe|software|basic render/i;
+let gpuOk = null;
+function gpu() {
+  if (gpuOk !== null) return gpuOk;
+  try { const gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true }), info = gl?.getExtension("WEBGL_debug_renderer_info");
+    gpuOk = !!gl && !SOFT_GL.test(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)));
+    gl?.getExtension("WEBGL_lose_context")?.loseContext(); } catch { gpuOk = false; }
+  return gpuOk;
+}
+const allPanes = () => [...TM.panes.values(), ...TM.sbPanes.values()];
+function glSync(p) {
+  const want = !!(window.WebglAddon && p.term && !p.glOff && p.host.isConnected && p.host.clientWidth && gpu());
+  if (want && !p.gl && TM.gl.size < GL_MAX) {
+    try { const a = new window.WebglAddon.WebglAddon(); a.onContextLoss(() => { p.glOff = "lost"; glDrop(p); }); p.term.loadAddon(a); p.gl = a; TM.gl.add(p); refit(p); }
+    catch { p.glOff = "failed"; p.gl = null; }
+  } else if (!want && p.gl) glDrop(p);
+}
+/** back to the DOM renderer; the slot it frees goes to a terminal on screen that waits for one */
+function glDrop(p) {
+  const a = p.gl; if (!a) return; p.gl = null; TM.gl.delete(p); try { a.dispose(); } catch {} refit(p);
+  for (const q of allPanes()) if (q !== p && !q.gl && TM.gl.size < GL_MAX) glSync(q);
+}
+const rendererOf = (p) => (p?.gl ? "webgl" : "dom");
+TM.rendererOf = rendererOf;
+// Dim text at AA on the GPU too (docs/units/web-terminal.md, "Colours"): the WebGL addon draws a dim cell at half opacity and
+// no page CSS reaches its canvas, so as a program sets SGR 2 the cell's colour becomes its dim form (term-theme.js dimDrawn)
+// and the dim flag comes off; SGR 22 or 0 (or another colour) brings back what the program asked for. xterm's own SGR runs
+// first (its input handler, a private API of the pinned 6.0.0: without it xterm handles SGR as ever). Inverse dim cells
+// keep xterm's own dim. Both renderers draw what is in the buffer, so they agree.
+const CM = 0x3000000, P16 = 0x1000000, P256 = 0x2000000, RGB = 0x3000000, BOLD = 0x8000000, INVERSE = 0x4000000, DIM = 0x8000000;
+let LOOK = null; // the theme and its dim forms now (retheme() reads them again)
+const lookNow = () => (LOOK ||= window.crewTermTheme.themeFor(css("--term-surface", css("--surface-2", "#111111")), css("--text", "#dddddd"), css("--accent", "#6699ff")));
+function dimAA(term) {
+  // the input handler's own parser: its handlers get xterm's parameters as they are (the public one's get a copy)
+  const ih = term._core?._inputHandler; if (!ih?.charAttributes || !ih._parser?.registerCsiHandler) return;
+  const side = (x) => { const m = x & CM; return m === RGB ? { mode: "rgb", v: x & 0xffffff } : m === P16 ? { mode: "p16", v: x & 0xff } : m === P256 ? { mode: "p256", v: x & 0xff } : { mode: "default", v: 0 }; };
+  let mine = null; // { fg: the colour drawn, real: the program's } while a dim colour is drawn
+  ih._parser.registerCsiHandler({ final: "m" }, (params) => {
+    const a = ih._curAttrData;
+    if (mine && a.fg === mine.fg && !(a.bg & DIM)) { a.fg = mine.real; a.bg |= DIM; }
+    mine = null; ih.charAttributes(params);
+    if (a.bg & DIM && !(a.fg & INVERSE)) {
+      try { const { theme, dim } = lookNow(), c = parseInt(window.crewTermTheme.dimDrawn(side(a.fg), side(a.bg), !!(a.fg & BOLD), theme, dim).slice(1), 16);
+        mine = { real: a.fg }; a.fg = (a.fg & ~(CM | 0xffffff)) | RGB | c; a.bg &= ~DIM; mine.fg = a.fg; } catch { mine = null; }
+    }
+    return true;
+  });
+}
+/** A terminal drawn into its host: fitted when the host's size changes, and on the GPU while on screen. */
+function mount(p, term, fit) {
+  term.open(p.host); p.term = term; p.fit = fit; unicode11(term); wheelRows(p.host, term); dimAA(term);
+  const sized = () => { try { glSync(p); if (p.host.isConnected && p.host.clientWidth) fit.fit(); } catch {} };
+  try { new ResizeObserver(sized).observe(p.host); } catch {}
+  sized();
+}
+// a renderer measures its cells itself (the canvas's font metrics are not the DOM's): fitted again once it has, a frame later
+const refit = (p) => requestAnimationFrame(() => { try { if (p.term && p.host.isConnected && p.host.clientWidth) p.fit?.fit(); } catch {} });
+function unmount(p) { glDrop(p); try { p.term?.dispose(); } catch {} }
 function pane(t) {
   let p = TM.panes.get(t.id); if (p) return p;
   p = { host: h("div", { class: "wt-xterm", "data-term-host": t.id }), term: null, fit: null, queue: "", sending: Promise.resolve(), flushT: null, sizeT: null, err: null };
@@ -235,15 +305,14 @@ function pane(t) {
     p.dimEl = h("style", {}, TT.dimCss(`[data-term-host="${CSS.escape(t.id)}"]`, dim)); p.host.append(p.dimEl);
     const term = new window.Terminal({ cursorBlink: TM.canWrite, disableStdin: !TM.canWrite, scrollback: 5000, fontSize: 13, allowProposedApi: true, // term.unicode (Unicode 11 widths) is a proposed API
       fontFamily: TERM_FONT, theme, minimumContrastRatio: TT.AA });
-    const fit = new window.FitAddon.FitAddon(); term.loadAddon(fit); term.open(p.host); p.term = term; p.fit = fit; unicode11(term); wheelRows(p.host, term);
-    // a phone watches: no input element at all, so a tap never opens a keyboard
-    if (!TM.canWrite) p.host.querySelectorAll("textarea, input").forEach((e) => e.remove());
-    else {
+    const fit = new window.FitAddon.FitAddon(); term.loadAddon(fit);
+    if (TM.canWrite) {
       term.onData((d) => { p.queue += d; clearTimeout(p.flushT); p.flushT = setTimeout(() => flush(t.id, p), 8); });
       term.onResize(({ cols, rows }) => { clearTimeout(p.sizeT); p.sizeT = setTimeout(() => postJ(`/api/terminals/${t.id}/resize`, { cols, rows }).catch(() => {}), 120); });
     }
-    try { new ResizeObserver(() => { try { if (p.host.isConnected && p.host.clientWidth) fit.fit(); } catch {} }).observe(p.host); } catch {}
-    try { fit.fit(); } catch {}
+    mount(p, term, fit);
+    // a phone watches: no input element at all, so a tap never opens a keyboard
+    if (!TM.canWrite) p.host.querySelectorAll("textarea, input").forEach((e) => e.remove());
     // everything the shared stream brought for it so far, a tab drawn later or a pane unzoomed included
     const f = FEED.get(t.id); if (f) { if (f.trimmed) term.write(dropNote()); for (const c of f.log) term.write(c); }
     // never from the list search being typed in, nor from the launcher over the panes (opened from a Mission's page while
@@ -258,7 +327,7 @@ function pane(t) {
 // side's colours at once (warm paper or warm black, docs/units/web-terminal.md "Colours"), its scrollback kept
 function retheme() {
   const TT = window.crewTermTheme; if (!TT) return;
-  const { theme, dim } = TT.themeFor(css("--term-surface", css("--surface-2", "#111111")), css("--text", "#dddddd"), css("--accent", "#6699ff"));
+  LOOK = null; const { theme, dim } = lookNow();
   for (const [id, p] of [...TM.panes, ...TM.sbPanes]) { if (!p.term) continue; try { p.term.options.theme = theme; if (p.dimEl) p.dimEl.textContent = TT.dimCss(`[data-term-host="${CSS.escape(id)}"]`, dim); } catch {} }
 }
 try { new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); matchMedia("(prefers-color-scheme: dark)").addEventListener("change", retheme); } catch {}
@@ -323,7 +392,7 @@ function muxSync() {
 TM.retryMux = retryMux;
 TM.mux = MUX;
 function flush(id, p) { const d = p.queue; p.queue = ""; if (!d) return; p.sending = p.sending.then(() => postJ(`/api/terminals/${id}/input`, { data: d }).catch((e) => toast(String(e.message || e)))); }
-function closePane(id) { const p = TM.panes.get(id); if (!p) return; try { p.term?.dispose(); } catch {} TM.panes.delete(id); }
+function closePane(id) { const p = TM.panes.get(id); if (!p) return; TM.panes.delete(id); unmount(p); }
 
 // ---------- actions ----------
 // where the popover's launch opens it: a tab of its own, or beside the focused pane (the inline launcher has no pane beside)
@@ -971,11 +1040,9 @@ function sbPane(sb) {
     const TT = window.crewTermTheme, { theme, dim } = TT.themeFor(css("--term-surface", css("--surface-2", "#111111")), css("--text", "#dddddd"), css("--accent", "#6699ff"));
     p.dimEl = h("style", {}, TT.dimCss(`[data-term-host="${CSS.escape(sb.id)}"]`, dim)); p.host.append(p.dimEl);
     const term = new window.Terminal({ cursorBlink: false, disableStdin: true, cursorInactiveStyle: "none", scrollback: 5000, fontSize: 13, allowProposedApi: true, fontFamily: TERM_FONT, theme, minimumContrastRatio: TT.AA });
-    const fit = new window.FitAddon.FitAddon(); term.loadAddon(fit); term.open(p.host); p.term = term; p.fit = fit; unicode11(term); wheelRows(p.host, term);
+    const fit = new window.FitAddon.FitAddon(); term.loadAddon(fit); mount(p, term, fit);
     // read only: no input element at all, so nothing typed reaches it (and a tap opens no keyboard)
     p.host.querySelectorAll("textarea, input").forEach((e) => e.remove());
-    try { new ResizeObserver(() => { try { if (p.host.isConnected && p.host.clientWidth) fit.fit(); } catch {} }).observe(p.host); } catch {}
-    try { fit.fit(); } catch {}
     for (const c of p.queue) term.write(c); p.queue = [];
   }).catch((e) => { p.host.replaceChildren(h("p", { class: "faint" }, T(`The round's view could not load: ${e.message || e}`, `這一輪的畫面無法載入：${e.message || e}`))); });
   sbFollow(sb);
@@ -1006,7 +1073,7 @@ async function sbTail(id) {
 /** the sandbox panes shown somewhere (a tab of the Terminals page, a Mission's dock) follow their Task; the others go */
 function sbSync() {
   const want = new Set([...TM.lay.tabs.flatMap((tab) => panesOf(tab.root).map((p) => p.term)), ...TM.dockIds].filter((id) => TM.sandboxes.some((x) => x.id === id)));
-  for (const [id, p] of [...TM.sbPanes]) if (!want.has(id)) { p.gen++; clearTimeout(p.timer); try { p.term?.dispose(); } catch {} TM.sbPanes.delete(id); }
+  for (const [id, p] of [...TM.sbPanes]) if (!want.has(id)) { p.gen++; clearTimeout(p.timer); TM.sbPanes.delete(id); unmount(p); }
   for (const sb of TM.sandboxes) if (TM.sbPanes.has(sb.id)) sbFollow(sb);
 }
 // a Task started, moved on a round or ended: the sandboxes are read again (at most every 1.5 s) where they show

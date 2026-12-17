@@ -20,6 +20,7 @@ ok(sides.light.bg && sides.light.fg && sides.dark.bg && sides.dark.fg && sides.l
 ok(sides.light.bg?.toLowerCase() === "#fbfaf6" && sides.dark.bg?.toLowerCase() === "#110f0d", "the terminal is warm paper in the light theme and warm black in the dark one", JSON.stringify(sides));
 
 const fmt = (n: number) => n.toFixed(2);
+const dark = (side: string) => side === "dark";
 for (const [side, v] of Object.entries(sides)) {
   const { theme, dim, dark } = TT.themeFor(v.bg, v.fg, v.accent);
   ok(dark === (side === "dark"), `${side}: the palette for a ${side} background is chosen`);
@@ -65,6 +66,19 @@ for (const [side, v] of Object.entries(sides)) {
     ok(dim.on.length === 17 && dim.on.every((r: string[]) => r.length === 16) && !bad.length, `${side}: dim text on each ANSI background keeps AA where the colour has it there (else stays the colour itself)`, bad.join(" "));
   }
   ok(!s.includes("!important"), "the dim CSS never overrides a colour xterm sets on a cell itself (no !important)");
+}
+// a dim cell's colour for the GPU renderer (dimDrawn): the dim forms above for ANSI and default colours, AA for any other
+// colour that reads at AA on its background, the colour itself where it does not (xterm's minimum contrast moves it)
+{
+  ok(TT.xterm256(16) === "#000000" && TT.xterm256(196) === "#ff0000" && TT.xterm256(231) === "#ffffff" && TT.xterm256(244) === "#808080", "xterm's 256-colour table: the cube and the greys");
+  for (const [side, v] of Object.entries(sides)) {
+    const { theme, dim } = TT.themeFor(v.bg, v.fg, v.accent), D = (fg: any, bg: any, bold = false) => TT.dimDrawn(fg, bg, bold, theme, dim), dflt = { mode: "default", v: 0 };
+    ok(D(dflt, dflt) === dim.foreground && D({ mode: "p16", v: 4 }, dflt) === dim.ansi[4] && D({ mode: "p16", v: 1 }, dflt, true) === dim.ansi[9], `${side}: dim default, blue and bold red take their dim forms`);
+    ok(D({ mode: "p16", v: 2 }, { mode: "p16", v: 5 }) === dim.on[2][5] && D(dflt, { mode: "p16", v: 3 }) === dim.on[16][3], `${side}: on an ANSI background, the dim form against that background`);
+    const greys = [232, 240, 250, 255].map((i) => D({ mode: "p256", v: i }, dflt)), rgb = D({ mode: "rgb", v: dark(side) ? 0xd0d0d0 : 0x303030 }, dflt);
+    ok([...greys, rgb].every((c: string, i: number) => { const src = i < 4 ? TT.xterm256([232, 240, 250, 255][i]) : (dark(side) ? "#d0d0d0" : "#303030"); return TT.contrast(src, theme.background) >= TT.AA ? TT.contrast(c, theme.background) >= TT.AA : c === src; }),
+      `${side}: a 256-colour or truecolor dim cell keeps AA where its colour has it, else stays the colour`, JSON.stringify([...greys, rgb]));
+  }
 }
 // the page uses it: terminals.js builds xterm from themeFor, with minimumContrastRatio 4.5 for every other colour
 {

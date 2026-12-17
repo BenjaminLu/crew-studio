@@ -82,8 +82,9 @@ import a78 from "../public/vendor/xterm-6.0.0.min.js" with { type: "file" };
 import a79 from "../public/vendor/xterm-LICENSE.txt" with { type: "file" };
 import a80 from "../public/vendor/xterm-addon-fit-0.11.0.min.js" with { type: "file" };
 import a81 from "../public/vendor/xterm-addon-unicode11-0.9.0.min.js" with { type: "file" };
-import a82 from "../public/wf-rail.css" with { type: "file" };
-import a83 from "../public/wf-rail.js" with { type: "file" };
+import a82 from "../public/vendor/xterm-addon-webgl-0.19.0.min.js" with { type: "file" };
+import a83 from "../public/wf-rail.css" with { type: "file" };
+import a84 from "../public/wf-rail.js" with { type: "file" };
 
 export const ASSETS: Record<string, string> = {
   "/app.css": a0,
@@ -168,6 +169,7 @@ export const ASSETS: Record<string, string> = {
   "/vendor/xterm-LICENSE.txt": a79,
   "/vendor/xterm-addon-fit-0.11.0.min.js": a80,
   "/vendor/xterm-addon-unicode11-0.9.0.min.js": a81,
-  "/wf-rail.css": a82,
-  "/wf-rail.js": a83,
+  "/vendor/xterm-addon-webgl-0.19.0.min.js": a82,
+  "/wf-rail.css": a83,
+  "/wf-rail.js": a84,
 };

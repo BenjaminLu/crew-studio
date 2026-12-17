@@ -63,5 +63,24 @@ function dimCss(scope, dim) {
   (dim.on || []).forEach((row, i) => row.forEach((c, j) => { css += `${S} ${i < 16 ? `.xterm-fg-${i}` : ""}.xterm-bg-${j}.xterm-dim${i < 16 ? "" : dflt}{color:${c}}`; }));
   return css;
 }
-globalThis.crewTermTheme = { NAMES, DARK, LIGHT, AA, SEEN, contrast, dimOf, themeFor, dimCss, isDark };
+/** xterm's 256-colour table past the 16 ANSI colours: the 6x6x6 cube (16-231), then 24 greys (232-255). */
+function xterm256(i) { if (i < 232) { const n = i - 16, v = (x) => (x ? 55 + x * 40 : 0); return hex([v(Math.floor(n / 36)), v(Math.floor(n / 6) % 6), v(n % 6)]); } return hex(Array(3).fill(8 + (i - 232) * 10)); }
+/**
+ * The colour a dim cell (SGR 2) is drawn in, for the GPU renderer: it draws dim text at half opacity with no hook for the
+ * page's dim CSS, so terminals.js takes the dim flag off the cell and gives it this colour instead (the DOM renderer draws it
+ * the same). fg and bg: { mode: "default" | "p16" | "p256" | "rgb", v } as the program set them; bold: a bold ANSI colour
+ * 0-7 is drawn bright (xterm's drawBoldTextInBrightColors). The dim forms of themeFor() on the terminal's background and on
+ * the 16 ANSI backgrounds, the same rule for any other colour; a colour that does not read on its background stays itself
+ * there (xterm's minimum contrast then moves it). Answers "#rrggbb".
+ */
+function dimDrawn(fg, bg, bold, theme, dim) {
+  const pal = NAMES.map((n) => theme[n]);
+  let fi = fg.mode === "p16" || fg.mode === "p256" ? fg.v : -1; if (bold && fi >= 0 && fi < 8) fi += 8;
+  const bi = bg.mode === "p16" || bg.mode === "p256" ? bg.v : -1;
+  const colour = (mode, v, i, dflt) => (mode === "rgb" ? hex([(v >> 16) & 255, (v >> 8) & 255, v & 255]) : i >= 0 ? (i < 16 ? pal[i] : xterm256(i)) : dflt);
+  if (bi < 0 && bg.mode !== "rgb") return fi >= 0 && fi < 16 ? dim.ansi[fi] : fg.mode === "default" ? dim.foreground : dimOf(colour(fg.mode, fg.v, fi), theme.background);
+  if (bi >= 0 && bi < 16 && (fg.mode === "default" || (fi >= 0 && fi < 16))) return dim.on[fg.mode === "default" ? 16 : fi][bi];
+  return dimOn(colour(fg.mode, fg.v, fi, theme.foreground), colour(bg.mode, bg.v, bi));
+}
+globalThis.crewTermTheme = { NAMES, DARK, LIGHT, AA, SEEN, contrast, dimOf, themeFor, dimCss, isDark, xterm256, dimDrawn };
 })();

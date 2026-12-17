@@ -8,7 +8,7 @@ Code: `src/terminals.ts` (service and routes), `src/terminal-state.ts` (state he
 `public/terminals.css` (page, panel tab, sidebar count), `public/vendor/xterm-*` (xterm.js 6.0.0, its fit addon 0.11.0 and its
 Unicode 11 addon 0.9.0, pinned, copied by `scripts/vendor-xterm.ts`). Tests: `tests/terminal-state.ts`, `tests/terminals.ts`,
 `tests/terminal-missions.ts`, `tests/terminals-ui.mjs`, `tests/terminals-mission-ui.mjs`, `tests/terminal-focus-ui.mjs`, `tests/terminal-keys.ts`, `tests/terminal-launch.ts`,
-`tests/terminal-panes-ui.mjs`, `tests/terminal-input-ui.mjs`, `tests/terminal-theme.ts`, `tests/terminal-reattach-ui.mjs`, `tests/terminal-chrome-ui.mjs` (`bun run test:terminals`); the launch's argv also in `tests/open.ts`. Keys: `public/term-keys.js`. Colours: `public/term-theme.js`. Missions: `src/terminal-missions.ts`. The Mission's lead agent and sandbox panes: `src/mission-lead.ts`, `tests/mission-lead.ts`, `tests/mission-lead-ui.mjs` (`bun run test:missions`).
+`tests/terminal-panes-ui.mjs`, `tests/terminal-input-ui.mjs`, `tests/terminal-gpu-ui.mjs`, `tests/terminal-theme.ts`, `tests/terminal-reattach-ui.mjs`, `tests/terminal-chrome-ui.mjs` (`bun run test:terminals`); the launch's argv also in `tests/open.ts`. Keys: `public/term-keys.js`. Colours: `public/term-theme.js`. Missions: `src/terminal-missions.ts`. The Mission's lead agent and sandbox panes: `src/mission-lead.ts`, `tests/mission-lead.ts`, `tests/mission-lead-ui.mjs` (`bun run test:missions`).
 
 ## Focus mode
 
@@ -301,14 +301,46 @@ commits) and reads the bytes the page posts; it is not the operating system's Zh
 ## What it draws
 
 The font stack is the Mac's own monospace, then the Nerd Fonts a shell prompt is drawn for (MesloLGS NF, which
-powerlevel10k installs, Symbols Nerd Font Mono, and other common ones): the browser falls back glyph by glyph, so text
-keeps the first font and the Powerline separators and icons in the private use area (U+E0A0-E0D4, U+F000-F8FF) come
-from the installed Nerd Font instead of empty boxes. A machine with no Nerd Font (a phone watching) still draws boxes
+powerlevel10k installs, Symbols Nerd Font Mono, and other common ones), then a CJK font (PingFang TC and SC, Hiragino
+Sans, Noto Sans CJK elsewhere): the browser falls back glyph by glyph, so text keeps the first font, the Powerline
+separators and icons in the private use area (U+E0A0-E0D4, U+F000-F8FF) come from the installed Nerd Font instead of
+empty boxes, and Chinese and Japanese come from a CJK font (left to the browser's own pick they came out small and thin
+in their two cells, with wide gaps between characters). A machine with no Nerd Font (a phone watching) still draws boxes
 there; Studio ships no font. Widths are Unicode 11's (`@xterm/addon-unicode11`, a proposed API, hence
 `allowProposedApi`): an emoji takes two cells, as programs that measure it count, instead of one with the next character
 drawn over it. The shell gets a UTF-8 `LC_CTYPE` when Studio's environment names no locale (`terminalEnv` in
 `src/terminals.ts`; only the encoding, so messages and dates are untouched); without one zsh echoed 中文 typed at its prompt as `<00ad><0096><0087>`. Box
-drawing comes from the font too: the DOM renderer has no custom glyphs, so lines can show small gaps between rows.
+drawing comes from the font in the DOM renderer (no custom glyphs there, so lines can show small gaps between rows); the
+GPU renderer draws box and block characters itself.
+
+### The renderer
+
+A terminal on screen is drawn by xterm's WebGL addon (`@xterm/addon-webgl` 0.19.0, the release of xterm 6.0.0, vendored
+and loaded like the other addons). The DOM renderer lays every row out as spans: two agents' TUIs repainting a 120-column
+screen 40 times a second kept the page's main thread about 500 ms busy in every second, and typing waited behind it; on
+the GPU the same screens cost about 90 ms. Measured with a sandboxed Studio, Playwright's Chromium on this Mac's GPU and
+two full-screen TUIs (colours, CJK, a spinner, streaming text) on the Terminals page and in a Mission's dock.
+
+- A page gets a limited number of WebGL contexts (Chrome loses the oldest past 16) and the Terminals page may hold many
+  terminals in its tabs: only a terminal whose host is on the page with a size holds one, at most eight at once. A pane
+  that leaves the screen (another tab, a closed pane, the Mission page left) gives its context back, and a terminal on
+  screen that waited takes it; the others are drawn by the DOM renderer meanwhile.
+- A context the browser loses (the GPU process restarted, too many contexts) sends that terminal back to the DOM
+  renderer for good; one the addon cannot make (no WebGL2) does the same.
+- WebGL drawn in software (no GPU, or a blocklisted one: SwiftShader, llvmpipe; `failIfMajorPerformanceCaveat` or the
+  renderer's name) cost more than the DOM (780 ms a second, with long tasks), so there the DOM renderer stays. Headless
+  Chromium in the tests is such a browser: the suites that read `.xterm-rows` read the DOM renderer.
+- A renderer measures its cells itself (the canvas's font metrics are not the DOM's), so the terminal is fitted again a
+  frame after the GPU renderer comes or goes.
+
+`tests/terminal-gpu-ui.mjs` checks the eight-context bound, the slot a closed pane or another tab gives back, the fall
+back after a lost context and the DOM renderer under software WebGL (with a stub addon: a headless browser has no GPU).
+
+What was measured and left out: writes batched per animation frame (xterm already parses on a timer and draws on the
+next frame; batching saved 4 ms a second and added a frame, 16 ms, to every echo), input without the 8 ms wait or over
+a WebSocket (a key's POST takes under 1 ms on this Mac and the echo is drawn on the same frame either way), and the
+Mission page's redraws on a terminal's state change (they move the dock's terminal elements, never rebuild or refit
+xterm, and cost about 5 ms a second).
 
 xterm.js 6.0.0 scrolls through its own scrolling element, and puts class `focus` on its element when focused. Studio's
 stylesheet had a page-wide `.focus` grid (the crew page's layout, now `.crew-focus`) that laid that element into a 1.6fr
@@ -337,7 +369,12 @@ autosuggestions) was 2.2:1, blue 2.8:1 and dim bright black 1.5:1; on the light 
 a readable grey on the dark side, white a dark grey on the light one, as their roles are swapped there); dim text (SGR 2)
 is drawn in a dim form of its colour that moves toward the background only as far as AA allows (xterm's own is half
 opacity, which halves the contrast), on the terminal's background and on each ANSI background (SGR 41–47, 100–107)
-against that background; a colour that does not read on a background stays itself there, and xterm moves it. These
+against that background. The GPU renderer draws dim at half opacity with no hook for the page's CSS, so the colour goes
+into the buffer instead: as a program sets SGR 2, terminals.js runs xterm's own SGR, then gives the cell that dim form as
+its colour and takes the dim flag off (`dimDrawn` in `public/term-theme.js`; 256-colour and truecolor dim cells keep AA
+where their colour has it); SGR 22 or 0 gives back the program's colour. It goes through xterm's input handler, a private
+API of the pinned 6.0.0 (without it SGR is xterm's as before), and leaves an inverse dim cell to xterm. Both renderers
+draw what is in the buffer, so they agree; the dim CSS below still draws the cells it covers in the DOM renderer; a colour that does not read on a background stays itself there, and xterm moves it. These
 rules carry no `!important`: a colour xterm sets on a cell itself (its minimum contrast, inline) always wins. Any other colour a program asks for (256-colour, truecolor, as Claude Code's greys
 are) xterm keeps at 4.5:1 itself (`minimumContrastRatio`). The selection (focused and not) and the cursor are 3:1 or more against the surface (WCAG's
 non-text contrast), selected text 4.5:1 on both selections; an accent that does not show on the surface gives the cursor
