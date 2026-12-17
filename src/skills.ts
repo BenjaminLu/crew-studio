@@ -270,57 +270,55 @@ export class Skills {
    *  same id and source. Different content is recorded as the next version; the same content adds nothing. A folder that is gone
    *  or is refused (a link that leaves it, a native binary, over a cap) keeps the newest recorded version, with the reason.
    *  null: the skill does not follow a local folder. */
-  followLocal(id: string): LocalFollow | null {
+  followLocal(id: string, check?: (staged: { digest: string; pkg: PackageInfo }) => boolean): LocalFollow | null {
     const loc = this.localSource(id); if (!loc) return null;
     const last = this.libIndex(id).at(-1)!;
     // a folder written while it is read gives a copy that is part old, part new: the copy is checked against the folder after
-    // it, and read once more when they differ
+    // it, and read once more when they differ. check: the caller's comparison of the read with what it expects, before anything
+    // is recorded (false: nothing is recorded, state moved)
     for (let attempt = 1; ; attempt++) {
       try {
-        const r = this.importFrom(loc.path, { source: last.source, sourceKind: last.sourceKind, by: LOCAL_BY, id, verify: true });
+        const r = this.importFrom(loc.path, { source: last.source, sourceKind: last.sourceKind, by: LOCAL_BY, id, verify: true, check });
         return r.created ? { folder: loc.folder, state: "updated", v: r.version.n, from: last.n } : { folder: loc.folder, state: "same", v: r.version.n };
       } catch (e: any) {
         if (e instanceof LocalRaceError && attempt < 2) continue;
+        if (e instanceof LocalMovedError) return { folder: loc.folder, state: "moved", v: last.n };
         return { folder: loc.folder, state: "unavailable", v: last.n, reason: this.shortPath(String(e?.message ?? e), loc, last.source).slice(0, 300) };
       }
     }
   }
   /** Whether a follows-local skill's folder differs from its newest version, without recording anything: same, changed, or
-   *  unavailable (with the reason). The folder's files are hashed as an import would record them, and only when their sizes,
-   *  times or names changed since the last look (a confirmation re-reads its offer as the captain types). A folder the hash
-   *  cannot be made of exactly (over a cap, a link) is "changed": the run's own read then decides. null: not follows-local. */
+   *  unavailable (with the reason: what the import would refuse). The folder is read by the import's own rules (its scan and
+   *  refusals; links, hard links and other non-regular files left out as the copy leaves them; caches skipped) and hashed as an
+   *  import records it, again only when an entry's name, type, size, time, change time or inode changed since the last look (a
+   *  confirmation re-reads its offer as the captain types). pkg: what that content needs to run. null: not follows-local. */
   peekLocal(id: string): LocalPeek | null {
     const loc = this.localSource(id); if (!loc) return null;
     const cur = this.libIndex(id).at(-1)!;
     let root: string; try { root = realpathSync(loc.path); if (!statSync(root).isDirectory()) throw new Error(); }
     catch { return { folder: loc.folder, state: "unavailable", v: cur.n, reason: `no folder at ${loc.folder}` }; }
     const fp = fingerprint(root), had = this.peeks.get(root);
-    let dg = had && had.fp === fp ? had.digest : null;
-    if (!dg) { dg = fp ? folderDigest(root) : null; if (dg && fp) this.peeks.set(root, { fp, digest: dg }); }
-    const same = !!dg && dg.sha256 === cur.sha256 && dg.filesSha256 === cur.filesSha256;
-    return { folder: loc.folder, state: same ? "same" : "changed", v: cur.n, digest: dg ? `${dg.sha256}:${dg.filesSha256}` : `unknown:${fp ?? ""}` };
+    let got = fp && had && had.fp === fp ? had.got : null;
+    if (!got) { got = folderDigest(root); if (fp) this.peeks.set(root, { fp, got }); }
+    if ("refused" in got) return { folder: loc.folder, state: "unavailable", v: cur.n, reason: this.shortPath(got.refused, loc, cur.source).slice(0, 300) };
+    const same = got.sha256 === cur.sha256 && got.filesSha256 === cur.filesSha256;
+    return { folder: loc.folder, state: same ? "same" : "changed", v: cur.n, digest: `${got.sha256}:${got.filesSha256}`, ...(same ? {} : { pkg: got.pkg }) };
   }
-  private peeks = new Map<string, { fp: string; digest: { sha256: string; filesSha256: string } }>();
+  private peeks = new Map<string, { fp: string; got: ReturnType<typeof folderDigest> }>();
   /** a reason as the captain reads it: the folder by its skills-home name, never the home's path */
   private shortPath(t: string, loc: { folder: string; path: string }, source: string) {
     const home = this.home(), real = (() => { try { return realpathSync(home); } catch { return home; } })();
-    // the recorded source as written (a trailing slash too), then the folder itself
-    let out = t.split(source).join(loc.folder).split(loc.path).join(loc.folder);
+    // the folder's real path (a link to a folder elsewhere too), the recorded source as written (a trailing slash too), the folder
+    let out = t; try { const r = realpathSync(loc.path); if (r !== loc.path) out = out.split(r).join(loc.folder); } catch {}
+    out = out.split(source).join(loc.folder).split(loc.path).join(loc.folder);
     for (const h of [home, real]) if (h && h !== "/") out = out.split(h.replace(/\/+$/, "")).join("~");
     return out;
   }
   /** One import: scan (refuse links that leave the folder, enforce the caps), copy by descriptor, then a new version only when the content changed. */
-  private importFrom(folder: string, meta: { source: string; sourceKind: LibVersion["sourceKind"]; by: string; id?: string; verify?: boolean }) {
+  private importFrom(folder: string, meta: { source: string; sourceKind: LibVersion["sourceKind"]; by: string; id?: string; verify?: boolean; check?: (staged: { digest: string; pkg: PackageInfo }) => boolean }) {
     let root: string; try { root = realpathSync(folder); if (!statSync(root).isDirectory()) throw new Error(); } catch { throw new SkillImportError(`no folder at ${meta.source}`); }
-    const scan = scanFolder(root);
-    if (scan.leaving.length) throw new SkillImportError(`${scan.leaving[0]} is a symlink that leaves the folder; nothing was imported`);
-    if (!scan.hasSkill) throw new SkillImportError("the folder has no SKILL.md (a regular file at its top)");
-    if (scan.native.length) throw new SkillImportError(`${scan.native[0]} is a native binary; a skill carries source only (its dependencies come from its lockfiles), so nothing was imported`);
-    // a skill with scripts is a package: the larger cap (its lockfiles, schemas, references); a text skill keeps the small one
-    const caps = scan.scripts ? SCRIPT_CAPS : SKILL_CAPS;
-    if (scan.skillBytes > SKILL_CAPS.skillMd) throw new SkillImportError(`SKILL.md is ${fmtSize(scan.skillBytes)}; the cap is ${fmtSize(SKILL_CAPS.skillMd)}`);
-    if (scan.bytes > caps.folder) throw new SkillImportError(`the folder is over the ${fmtSize(caps.folder)} cap (${fmtSize(scan.bytes)})`);
-    if (scan.files > caps.files) throw new SkillImportError(`the folder has ${scan.files} files; the cap is ${caps.files}`);
+    const scan = scanFolder(root), no = scanRefusal(scan); if (no) throw new SkillImportError(no);
+    const caps = scanCaps(scan);
     const stage = join(this.libRoot(), `.stage-${randomBytes(6).toString("hex")}`);
     try {
       const copy = copyUntrusted(root, join(stage, "files"), { maxFiles: caps.files + scan.skippedFiles + 1, maxBytes: caps.folder + scan.skippedBytes, maxDepth: caps.depth, skipTop: [".git"] });
@@ -334,7 +332,8 @@ export class Skills {
       // a follow-local read: the copy must still be the folder (no file written mid-read), checked by both hashes
       if (meta.verify) { this.onStaged?.(root); const files = copy.copied.filter((f) => f !== "SKILL.md" && !skippedName(f));
         const same = (() => { try { return sha(readFileSync(join(root, "SKILL.md"), "utf8")) === sha(text) && filesHash(root, files) === filesHash(join(stage, "files"), files); } catch { return false; } })();
-        if (!same) throw new LocalRaceError(`the folder changed while Studio read it`); }
+        if (!same) throw new LocalRaceError(`the folder changed while Studio read it`);
+        if (meta.check && !meta.check({ digest: `${sha(text)}:${filesHash(join(stage, "files"), files)}`, pkg: analyzePackage(stage, files) })) throw new LocalMovedError("the folder is not what was confirmed"); }
       return this.commit(stage, text, copy.copied.filter((f) => f !== "SKILL.md" && !skippedName(f)), [...copy.refused, ...(skipped.length ? [`${skipped.length} cache file${skipped.length === 1 ? "" : "s"} skipped (__pycache__, *.pyc, .DS_Store)`] : [])], basename(root), meta);
     } finally { rmSync(stage, { recursive: true, force: true }); }
   }
@@ -486,12 +485,27 @@ export const SKILL_HOMES = [{ id: "claude", label: "~/.claude/skills", rel: ".cl
 const HOME_NAME = /^[A-Za-z0-9._-]{1,80}$/;
 /** what a follows-local read found: updated (a new version from the folder), same (the newest version is the folder's content),
  *  unavailable (the folder is gone or was refused: the newest recorded version runs, and the run says why) */
-export type LocalFollow = { folder: string; state: "updated" | "same" | "unavailable"; v: number; from?: number; reason?: string };
+export type LocalFollow = { folder: string; state: "updated" | "same" | "unavailable" | "moved"; v: number; from?: number; reason?: string };
 /** what a confirmation finds in the folder without recording anything (v: the newest recorded version; digest: what changed is
  *  bound to the confirmation's hash) */
-export type LocalPeek = { folder: string; state: "same" | "changed" | "unavailable"; v: number; digest?: string; reason?: string };
+export type LocalPeek = { folder: string; state: "same" | "changed" | "unavailable"; v: number; digest?: string; reason?: string; pkg?: PackageInfo };
 /** a follow-local copy that no longer matches its folder (written while it was read) */
 class LocalRaceError extends Error {}
+/** a follow-local read that is not what the caller expected (the folder changed since the captain confirmed): nothing recorded */
+class LocalMovedError extends Error {}
+/** what an import refuses of a folder, from its scan (null: it may be imported) */
+function scanRefusal(scan: ReturnType<typeof scanFolder>): string | null {
+  if (scan.leaving.length) return `${scan.leaving[0]} is a symlink that leaves the folder; nothing was imported`;
+  if (!scan.hasSkill) return "the folder has no SKILL.md (a regular file at its top)";
+  if (scan.native.length) return `${scan.native[0]} is a native binary; a skill carries source only (its dependencies come from its lockfiles), so nothing was imported`;
+  const caps = scanCaps(scan);
+  if (scan.skillBytes > SKILL_CAPS.skillMd) return `SKILL.md is ${fmtSize(scan.skillBytes)}; the cap is ${fmtSize(SKILL_CAPS.skillMd)}`;
+  if (scan.bytes > caps.folder) return `the folder is over the ${fmtSize(caps.folder)} cap (${fmtSize(scan.bytes)})`;
+  if (scan.files > caps.files) return `the folder has ${scan.files} files; the cap is ${caps.files}`;
+  return null;
+}
+/** a skill with scripts is a package: the larger cap (its lockfiles, schemas, references); a text skill keeps the small one */
+const scanCaps = (scan: ReturnType<typeof scanFolder>) => scan.scripts ? SCRIPT_CAPS : SKILL_CAPS;
 /** A skill folder's entries by name, type, size and time, without reading a file: what a confirmation compares to its last
  *  look. null: over the caps (the folder is then left to the run's read). */
 function fingerprint(root: string): string | null {
@@ -500,29 +514,30 @@ function fingerprint(root: string): string | null {
     let names: string[] = []; try { names = readdirSync(join(root, rel)).sort(); } catch { out.push(`${rel}:unreadable`); return true; }
     for (const x of names) { if (!rel && x === ".git") continue; const r = rel ? `${rel}/${x}` : x; let st; try { st = lstatSync(join(root, r)); } catch { continue; }
       if (++n > SCRIPT_CAPS.files * 2) return false;
-      out.push(`${r}\0${st.isSymbolicLink() ? "l" : st.isDirectory() ? "d" : st.isFile() ? "f" : "o"}\0${st.size}\0${st.mtimeMs}\0${st.ino}`);
+      out.push(`${r}\0${st.isSymbolicLink() ? "l" : st.isDirectory() ? "d" : st.isFile() ? "f" : "o"}\0${st.size}\0${st.mtimeMs}\0${st.ctimeMs}\0${st.ino}\0${st.nlink}`);
       if (st.isDirectory() && !st.isSymbolicLink()) { if (depth >= SCRIPT_CAPS.depth) return false; if (!walk(r, depth + 1)) return false; } }
     return true; };
   return walk("", 0) ? out.join("\n") : null;
 }
-/** A skill folder's two hashes as an import records them (SKILL.md's text; every other regular file but caches, by path and
- *  content), read without copying. null: what an import would refuse or leave out (a link, a cap), so no exact hash. */
-function folderDigest(root: string): { sha256: string; filesSha256: string } | null {
-  const files: string[] = []; let bytes = 0, skill: string | null = null; const sums = new Map<string, string>();
-  const walk = (rel: string, depth: number): boolean => {
-    let names: string[] = []; try { names = readdirSync(join(root, rel)); } catch { return false; }
-    for (const x of names) { if (!rel && x === ".git") continue; const r = rel ? `${rel}/${x}` : x; let st; try { st = lstatSync(join(root, r)); } catch { return false; }
-      if (st.isSymbolicLink()) return false;
-      if (st.isDirectory()) { if (depth >= SCRIPT_CAPS.depth || !walk(r, depth + 1)) return false; continue; }
-      if (!st.isFile() || st.nlink > 1) return false;
-      if (skippedName(r)) continue;
-      bytes += st.size; if (bytes > SCRIPT_CAPS.folder || files.length >= SCRIPT_CAPS.files) return false;
+/** A skill folder's two hashes as an import records them, read without a copy and by the import's own rules: its scan's
+ *  refusals (a link leaving the folder, a native binary, no SKILL.md, a cap), then the files its copy keeps (regular files with
+ *  one link, no symlink followed, not deeper than the cap, .git and caches left out). refused: why the import would refuse it. */
+function folderDigest(root: string): { sha256: string; filesSha256: string; files: string[]; pkg: PackageInfo } | { refused: string } {
+  const scan = scanFolder(root), no = scanRefusal(scan); if (no) return { refused: no };
+  const caps = scanCaps(scan), files: string[] = [], sums = new Map<string, string>(); let skill: string | null = null, deep: string | null = null;
+  const walk = (rel: string, depth: number) => {
+    let names: string[] = []; try { names = readdirSync(join(root, rel)); } catch { return; }
+    for (const x of names) { if (!rel && x === ".git") continue; const r = rel ? `${rel}/${x}` : x; let st; try { st = lstatSync(join(root, r)); } catch { continue; }
+      if (st.isSymbolicLink()) continue;
+      if (st.isDirectory()) { if (depth >= caps.depth) { deep ??= r; continue; } walk(r, depth + 1); continue; }
+      if (!st.isFile() || st.nlink > 1 || skippedName(r)) continue;
       const b = readFileSync(join(root, r));
-      if (r === "SKILL.md") skill = b.toString("utf8"); else { files.push(r); sums.set(r, createHash("sha256").update(b).digest("hex")); } }
-    return true; };
-  if (!walk("", 0) || skill === null) return null;
+      if (r === "SKILL.md") skill = b.toString("utf8"); else { files.push(r); sums.set(r, createHash("sha256").update(b).digest("hex")); } } };
+  walk("", 0);
+  if (deep) return { refused: `the folder is over a size cap: ${deep}: too deep` };
+  if (skill === null) return { refused: "SKILL.md could not be copied safely (not a regular file)" };
   // the same sum filesHash makes of an import's files
-  return { sha256: sha(skill), filesSha256: sha([...files].sort().map((f) => `${f}\0${sums.get(f)}`).join("\n")) };
+  return { sha256: sha(skill), filesSha256: sha([...files].sort().map((f) => `${f}\0${sums.get(f)}`).join("\n")), files, pkg: analyzePackage(root, files, root) };
 }
 /** who records a version read from the captain's own skills folder (and its scripts' decision: docs/units/skill-packages.md §3) */
 export const LOCAL_BY = "captain's own skills folder";

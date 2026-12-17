@@ -120,6 +120,28 @@ const qa: any = await refused(() => X.ask(id, { question: "Why round here?" }, "
 ok(qa?.code === "confirm_required" && libOf("page-local").current === 2 && libOf("page-local").versions.length === 2, "a follow-up question records no version of the skill", JSON.stringify({ code: qa?.code, v: libOf("page-local").current }));
 writeSkill(folder, "page-local", "SECOND TEXT");
 
+// ---------- the folder changes after the captain confirmed (while Studio reads this machine's models before the start) ----------
+// whatever changed, the start compares first and records nothing: no version, no decision; it asks again for the folder as it is
+const baseRefresh = E.deps.refreshUsable; let onRefresh: (() => void) | null = null;
+E.deps.refreshUsable = (async (...args: any[]) => { const f = onRefresh; onRefresh = null; f?.(); return (baseRefresh as any)?.(...args); }) as any;
+const nVersions = () => libOf("page-local").versions.length, nDecisions = () => pk.approvals.all("page-local").length;
+writeSkill(folder, "page-local", "FOURTH TEXT");
+const pa = X.offer(id, "page-local", "generate", undefined, null, { follow: true }) as any, va = nVersions(), da = nDecisions(), runsA = X.view(id).runs.length;
+ok(pa?.local?.state === "changed", "fixture: the captain confirms a changed folder", JSON.stringify(pa?.local));
+// a: a script appears after the confirmation
+onRefresh = () => put(folder, "scripts/extra.py", "print('a script the captain never saw')\n");
+const ea: any = await refused(() => X.generate(id, { skill: "page-local", confirm: pa?.hash }, "captain"));
+ok(ea?.code === "confirm_required" && nVersions() === va && nDecisions() === da && X.view(id).runs.length === runsA && ea.offer?.local?.state === "changed",
+  "a script added after the confirmation: nothing recorded, nothing approved, nothing run; the room asks again", JSON.stringify({ code: ea?.code, versions: nVersions(), decisions: nDecisions() }));
+rmSync(join(folder, "scripts", "extra.py"));
+// b: only the text changes after the confirmation (the scripts run with the same things)
+const pb = X.offer(id, "page-local", "generate", undefined, null, { follow: true }) as any;
+onRefresh = () => writeSkill(folder, "page-local", "FIFTH TEXT");
+const eb: any = await refused(() => X.generate(id, { skill: "page-local", confirm: pb?.hash }, "captain"));
+ok(eb?.code === "confirm_required" && nVersions() === va && nDecisions() === da && X.view(id).runs.length === runsA,
+  "only the text changed after the confirmation: still nothing recorded or run; the room asks again", JSON.stringify({ code: eb?.code, versions: nVersions(), runs: X.view(id).runs.length - runsA }));
+E.deps.refreshUsable = baseRefresh; writeSkill(folder, "page-local", "SECOND TEXT");
+
 // ---------- the folder is gone: the newest recorded version runs, and the run says so ----------
 renameSync(folder, `${folder}-moved`);
 const o4 = await generate("page-local");
@@ -159,6 +181,18 @@ ok(z?.local === null && z.sourceKind === "folder", "a folder outside the skills 
 writeSkill(elsewhere, "page-zip", "ZIP TEXT CHANGED");
 const oz = await generate("page-zip");
 ok(oz?.skill?.v === 1 && oz.decide?.state === "pending" && pk.approvals.all("page-zip").length === 0 && libOf("page-zip").current === 1, "its folder is not read again and its scripts still ask for the captain's decision", JSON.stringify(oz && { v: oz.skill?.v, decide: oz.decide?.state }));
+
+// ---------- a copy of the built-in baton that follows the captain's folder never starts by itself, even byte for byte ----------
+{ const { cpSync } = await import("node:fs"); const { isPinnedBaton } = await import("../src/domain/review-baton");
+  const sb = join(home, ".claude", "skills", "studio-baton"), shipped = readFileSync(join(root, "packs/core/skills/studio-baton/SKILL.md"), "utf8");
+  cpSync(join(root, "packs/core/skills/studio-baton"), sb, { recursive: true });
+  // imported under the built-in's id (its own name), then the folder put back to the shipped bytes: a follow keeps the id
+  writeFileSync(join(sb, "SKILL.md"), shipped.replace(/^name: .*$/m, "name: studio-baton") + "\nThe captain's own line.\n"); S.importHome("claude", "studio-baton", "captain", home);
+  writeFileSync(join(sb, "SKILL.md"), shipped); S.followLocal("studio-baton");
+  const bt = libOf("studio-baton");
+  ok(isPinnedBaton(bt) && bt.local?.folder === "~/.claude/skills/studio-baton", "fixture: the newest studio-baton has the pinned hashes and follows the captain's folder", JSON.stringify(bt && { v: bt.current, local: bt.local }));
+  X.select(id, "studio-baton"); const au = X.view(id).auto;
+  ok(au?.due === false && au.why === "unpinned", "it does not start by itself on opening: only the built-in as shipped does", JSON.stringify(au)); }
 
 H.stop();
 end();

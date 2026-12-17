@@ -366,14 +366,21 @@ Quality first: a skill's run is not one model round.
   skills homes (`~/.claude/skills/<name>` or `~/.codex/skills/<name>`: a skills-home import, or a folder import of a folder
   directly in one, a trailing slash or not) runs in the room as the folder is now, with no re-import.
   - The confirmation's offer (`POST …/explain/offer`, and each edit of its instructions) only compares the folder with the newest
-    version (`peekLocal`: the two hashes an import would record, read again only when a file's name, size or time changed). It
-    records nothing and says `same`, `changed` (the run will record it as the next version, its scripts approved by the
-    captain's own folder; the offer's hash is bound to the folder's content) or `unavailable`. A GET offer never looks.
-  - When a confirmed generation starts, Studio reads the folder the way an import does (the same scan, caps and copy, under the
-    same id and source; the copy is hashed against the folder after it and read once more if a file was written meanwhile).
-    Different content is recorded as the next version (`by: "captain's own skills folder"`), and only that version's scripts are
-    approved (`via: "local-skills-home"`, docs/units/skill-packages.md §3). If what its scripts run with differs from what was
-    confirmed, the room asks again.
+    version (`peekLocal`). It reads the folder by the import's own rules (its scan and refusals; links, hard links and other
+    non-regular files left out as the copy leaves them) and takes the two hashes an import would record, again only when an
+    entry's name, type, size, time, change time or inode changed. It records nothing and says `same`, `changed` or
+    `unavailable` (what the import would refuse, and why). For `changed`, the offer shows what that content's scripts would run
+    with (not prepared yet) and that the folder approves them, and its hash is bound to the folder's content. A GET offer never
+    looks.
+  - When a confirmed generation starts, Studio looks at the folder again after reading this machine's models, so a change made
+    while they were read asks again. Then it reads the folder the way an import does (the same scan, caps and copy, under the
+    same id and source; the copy is hashed against the folder after it and read once more if a file was written meanwhile) and
+    compares that read with what was confirmed: both hashes, and for a new version what its scripts run with. Anything else
+    records nothing and asks again. Only then is different content recorded as the next version
+    (`by: "captain's own skills folder"`) and that version's scripts approved (`via: "local-skills-home"`,
+    docs/units/skill-packages.md §3).
+  - Opening a room never starts such a skill by itself, even when its content is byte for byte the built-in baton's: only the
+    built-in as shipped starts by itself (`why: unpinned`).
   - A question about a page, a pick and an offer never read or record anything.
   - A room's pick of such a skill (`selected`) is its id: the newest version runs, whatever version a pick saved earlier
     named. Each run keeps what Studio found (`run.local`: the folder, `updated`, `same` or `unavailable`, the version) and, as
