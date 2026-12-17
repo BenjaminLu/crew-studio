@@ -98,9 +98,10 @@ try {
   await p.locator('[data-ask-who]').fill('Data team'); await p.locator('[data-ask-what]').fill('Is the backfill window fine?'); await p.locator('[data-ask-what]').press('Enter');
   await p.waitForSelector('[data-sec="asks"] [data-ask="a1"]');
   await p.locator('[data-ask="a1"] [data-ask-status]').selectOption('answered');
-  await p.waitForSelector('[data-sec="pending"] [data-pending-ask="a1"]');
+  await p.waitForFunction(() => /還有 1 件|1 more/.test(document.querySelector('[data-sec="pending"] [data-wait-more]')?.textContent || ''));
+  ok(await p.locator('[data-sec="pending"] .rm-wait').count() === 1 && await p.locator('[data-sec="pending"] .rm-wait').first().evaluate((e) => e.hasAttribute('data-pending-card')), 'the waiting line shows the card first, one line, and says one more waits');
+  await p.click('[data-wait-more]'); await p.waitForSelector('[data-sec="pending"] [data-pending-ask="a1"]');
   ok(await p.locator('[data-sec="pending"] [data-pending-card], [data-sec="pending"] [data-pending-ask]').count() === 2, 'an answered ask waits on you, beside the card');
-  ok(await p.locator('[data-sec="pending"] .ms-pend.open').count() === 1 && await p.locator('[data-sec="pending"] .ms-pend').first().evaluate((e) => e.classList.contains('open')), 'the first item is open, the rest one line each');
   await p.click('[data-pending-ask="a1"] [data-ask-confirm]');
   await p.waitForSelector('[data-pending-ask="a1"]', { state: 'detached' });
   ok((await p.locator('[data-ask="a1"] [data-ask-status]').inputValue()) === 'confirmed', 'Confirm takes it off the list and marks the ask confirmed');
@@ -148,9 +149,10 @@ try {
 
   // ---- a PR while PR watch is off ----
   await p.locator('[data-link-ref]').fill('acme/api#12'); await p.locator('[data-link-ref]').press('Enter');
-  await p.waitForSelector('[data-pr-row="acme/api#12"]');
+  await p.click('[data-pr-chip="acme/api#12"]'); await p.waitForSelector('.rm-pop [data-pr-row="acme/api#12"]');
   ok((await p.locator('[data-pr-row="acme/api#12"]').getAttribute('data-stage')) === 'unknown','a PR linked while PR watch is off: stage unknown');
-  ok(await p.locator('[data-pr-row="acme/api#12"] .ms-track i').count() === 5, 'its dot track has the five stages');
+  ok(await p.locator('[data-pr-row="acme/api#12"] .rm-lt-s').count() === 5, 'its track has the five stages');
+  await p.keyboard.press('Escape');
 
   // ---- a material's row: what was asked, and its room ----
   const api = (path, body) => fetch(`${base}/api/missions/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, json: await r.json() }));
@@ -307,9 +309,9 @@ try {
       ok(/Data team/.test(await p.locator('[data-ask]').last().innerText()) && await p.waitForFunction(() => !document.querySelector('[data-ask-who]').value && !document.querySelector('[data-ask-what]').value, null, { timeout: 3000 }).then(() => true, () => false), 'Asks: an add that went through empties them'); });
     // saved slowly while the captain already types in another form: the focus stays where they are
     { let go; const held = new Promise((r) => { go = r; }); await p.route(/\/api\/missions\/M-01\/link$/, async (r) => { await held; await r.continue(); });
-      await p.locator('[data-link-ref]').fill('acme/api#14'); await p.keyboard.press('Enter'); await p.locator('[data-ask-who]').click(); await p.keyboard.type('Da'); go(); await p.waitForSelector('[data-pr-row="acme/api#14"]', { timeout: 1500 }).catch(() => {}); await p.waitForTimeout(400); await p.keyboard.type('na');
+      await p.locator('[data-link-ref]').fill('acme/api#14'); await p.keyboard.press('Enter'); await p.locator('[data-ask-who]').click(); await p.keyboard.type('Da'); go(); await p.waitForSelector('[data-pr-chip="acme/api#14"]', { timeout: 1500 }).catch(() => {}); await p.waitForTimeout(400); await p.keyboard.type('na');
       ok(await p.locator('[data-ask-who]').inputValue() === 'Dana', 'an add saved slowly does not take the focus from the field being typed in', await p.locator('[data-ask-who]').inputValue());
-      await p.locator('[data-ask-who]').fill(''); await p.keyboard.press('Tab'); await p.waitForSelector('[data-pr-row="acme/api#14"]'); await p.unroute(/\/api\/missions\/M-01\/link$/); await api('M-01/link', { kind: 'pr', ref: 'acme/api#14', on: false }); await p.reload(); await pageReady(p, 'M-01'); }
+      await p.locator('[data-ask-who]').fill(''); await p.keyboard.press('Tab'); await p.waitForSelector('[data-pr-chip="acme/api#14"]'); await p.unroute(/\/api\/missions\/M-01\/link$/); await api('M-01/link', { kind: 'pr', ref: 'acme/api#14', on: false }); await p.reload(); await pageReady(p, 'M-01'); }
     // removed from the keyboard: the focus goes on to the next row's remove button, then to the add field; a live redraw keeps it on one
     const last = p.locator('[data-material]').last(), lastId = await last.getAttribute('data-material'), second = p.locator('[data-material]').nth(n - 1), secondId = await second.getAttribute('data-material');
     await p.locator(`[data-material-remove="${lastId}"]`).focus(); await drawnBy(); ok(await p.evaluate((x) => document.activeElement?.dataset.materialRemove === x, lastId), "a live redraw keeps the keyboard's place on a row's remove button");
@@ -514,8 +516,10 @@ try {
     const aid = add.asks[add.asks.length - 1].id;
     await fetch(`${base}/api/missions/M-01/asks`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ id: aid, status: 'answered', answer: '臺灣這邊沒問題' }) });
     const o = await open(1440, 'light', 'zh-CN');
-    await o.p.goto(`${base}/#/mission/M-01`); await pageReady(o.p, 'M-01'); await o.p.waitForSelector(`[data-pending-ask="${aid}"]`);
-    const t = await o.p.locator(`[data-pending-ask="${aid}"] .ms-pend-t`).innerText();
+    await o.p.goto(`${base}/#/mission/M-01`); await pageReady(o.p, 'M-01'); await o.p.waitForSelector('[data-sec="pending"] .rm-wait');
+    if (await o.p.locator('[data-wait-more][aria-expanded="false"]').count()) await o.p.click('[data-wait-more]');
+    await o.p.waitForSelector(`[data-pending-ask="${aid}"]`);
+    const t = await o.p.locator(`[data-pending-ask="${aid}"] .rm-wait-t`).innerText();
     ok(t.includes('臺灣團隊') && t.includes('確認臺灣時區與發佈視窗') && t.includes('回复了') && !t.includes('台湾'), 'zh-CN: an answered ask keeps the captain\'s who and what as typed (臺灣), only 回复了 converts', t);
     ok((await o.p.locator(`[data-ask="${aid}"] .ms-ask-t`).innerText()).includes('臺灣團隊'), 'zh-CN: the asks list shows who as typed');
     await o.ctx.close();
@@ -538,13 +542,13 @@ try {
     await fetch(`${base}/api/missions/${did}/link`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crew-session': 'test-session', origin: base }, body: JSON.stringify({ kind: 'task', ref: T2, on: true }) });
     const o = await open(1440, 'light');
     await o.p.goto(`${base}/#/mission/${did}`); await pageReady(o.p, did);
-    await o.p.click('[data-mission-delete]'); await o.p.waitForSelector('[data-delete-ask]');
+    await o.p.click('[data-mission-menu]'); await o.p.click('.rm-menu [data-mission-delete]'); await o.p.waitForSelector('[data-delete-ask]');
     const ask = await o.p.locator('[data-delete-ask]').innerText();
     ok(/Delete “Throwaway goal”\?/.test(ask) && /1 Task stay as they are and go back to Unfiled/.test(ask), 'Delete asks on the page, naming the Mission and that its Task goes back to Unfiled', ask);
     ok(await o.p.waitForFunction(() => document.activeElement?.hasAttribute('data-delete-cancel'), null, { timeout: 2000 }).then(() => true, () => false), 'the focus lands on Cancel, so Enter does not delete');
     await o.p.click('[data-delete-cancel]'); await o.p.waitForSelector('[data-delete-ask]', { state: 'detached' });
     ok((await fetch(`${base}/api/missions/${did}`, { headers: { 'x-crew-session': 'test-session' } })).status === 200, 'Cancel keeps the Mission');
-    await o.p.click('[data-mission-delete]'); await o.p.click('[data-delete-confirm]');
+    await o.p.click('[data-mission-menu]'); await o.p.click('.rm-menu [data-mission-delete]'); await o.p.click('[data-delete-confirm]');
     await o.p.waitForFunction(() => location.hash === '#/missions', null, { timeout: 5000 }).catch(() => {});
     ok(await o.p.evaluate(() => location.hash) === '#/missions', 'Delete goes back to the Missions overview');
     ok((await fetch(`${base}/api/missions/${did}`, { headers: { 'x-crew-session': 'test-session' } })).status === 404, 'the Mission is gone (404)');

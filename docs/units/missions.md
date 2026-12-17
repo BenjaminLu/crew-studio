@@ -91,7 +91,7 @@ authorization changes. The only difference is where the Task is filed.
 - **Server.** `POST /api/wruns` (and `/api/tasks`, its alias) takes a top-level `mission` (`M-NN`). It is checked first,
   before the workflow and before any Task id is allocated: a Mission that is missing or `done`, or a `mission` that is not
   a string, is 409 `mission_unavailable` with its typed failure (`invalid-input.params`). An active or paused Mission
-  takes it. `missionPr` (交給 workflow on a PR's row) goes with `mission`: one of the Mission's pull requests (linked or a PR
+  takes it. `missionPr` (交給 workflow in a PR's row of the PR popover) goes with `mission`: one of the Mission's pull requests (linked or a PR
   material, any case), else 409 `mission_pr_unavailable` (400 without `mission`), checked before allocation too; the Task is
   then filed under it (`taskPr`) and the answer carries `missionPr`. It never becomes a param either. The start then runs unchanged (workflow, held and selectable checks, declared inputs, the own-workflow
   staffing confirmation `staffing_confirmation_required`, the board-staffed start guard). Once the Task exists, the
@@ -100,8 +100,9 @@ authorization changes. The only difference is where the Task is filed.
   a link that fails (the Mission deleted between the check and the link) keeps the Task and answers
   `missionLinked: false`. `mission` never becomes a workflow param. A phone's start is refused as every phone write to
   the run routes is (403 `desktopOnly`).
-- **Page.** The PR plan has **Start a task** (開任務) beside From Unfiled, under its list (and 交給 workflow on each PR row opens it with that PR), on the Mac and only while the Mission is
-  not done. It opens a panel on the page (no browser dialog of its own):
+- **Page.** Tasks and links (below the dock) has **Start a task** (開任務) beside From Unfiled, under its list; the ⋯ menu's
+  開 workflow 任務… opens it too, and 交給 workflow in each PR's popover row opens it with that PR; on the Mac and only while the
+  Mission is not done. It opens a panel on the page (no browser dialog of its own):
   - the workflow choice: `/api/wf`'s workflows, the ones the Tasks page offers (selectable, none held);
   - the project picker and declared inputs, drawn by runtime's own `startProjectPicker` and `startParamInputs`;
   - "This time", one line that names the Task (without it the Task takes the Mission's title);
@@ -110,7 +111,7 @@ authorization changes. The only difference is where the Task is filed.
     and linked PRs not already a material. The captain edits it; it is sent after the one line.
   - Start calls runtime's `startOwnRun`, so the staffing confirmation (`staffingConfirm`) shows as it does on the Tasks
     page; Cancel there starts nothing and the panel keeps what was typed. A refusal shows in the panel. After a start
-    the page refetches and the Task is in the PR plan; ⌘-click (Ctrl-click) on Start opens `#/run/<id>` instead.
+    the page refetches and the Task is in Tasks and links; ⌘-click (Ctrl-click) on Start opens `#/run/<id>` instead.
   - `public/runtime.js` exposes these as `window.crewStart` (`workflows`, `fields`, `blocked`, `start`); a helper that
     redraws `#/runs` redraws the Mission page instead while it is open. Nothing is copied into `missions.js`.
 - Materials are written into the brief as paths and links, never copied into the round's sandbox: whether an agent can
@@ -176,14 +177,15 @@ wait or a verdict.
   needs_update, not marked not needed; the same rule as the row's "a service still lags" and the release brief), over
   both kinds of candidate: a partial release and an open deploy PR that leaves the service behind (`prMissed`). The row shows "A release may have missed <services>", in the warning colour, linked to `#/prs?pr=<id>`
   where the evidence and Not needed are.
-- **Order**: on a Mission page the PRs that wait on the captain come first (a fix, a merge, a missed service; the row
-  carries a bar), the rest in the order they were linked. On Unfiled the PRs not live come first.
+- **Where**: on a Mission page each PR is a chip in the dock's tab row and a row of its popover ("UI" below), which
+  carries all of the above. **Order**: the PRs that wait on the captain come first (a fix, a merge, a missed service; the
+  chip is ringed amber, the row carries a bar), the rest in the order they were linked. On Unfiled the PRs not live come first.
 - **Overview**: each Mission's row lists its PRs by stage, non-zero only, the captain's first and coloured: "1 needs a
   fix · 1 ready to merge · 2 may be missed by a release · 2 in review · 1 rolling out · 1 stage unknown · 3 live". Every
   PR live and none missed: "All PRs live". No PR: no line. At the top one line links to Unfiled: "3 PRs not live yet are
   in no Mission" (`prsOpen`: Unfiled PRs not live, open or merged), with Tasks and cards waiting on the captain added only
   when there are any ("2 Tasks and 1 card waiting on you are in no Mission").
-- **Finishing**: choosing Done while a PR is not live (any stage but live or closed; unknown counts) shows "2 PRs are not
+- **Finishing**: Mark done (⋯) while a PR is not live (any stage but live or closed; unknown counts) shows "2 PRs are not
   live yet: …" on the page with Finish anyway and Keep it going. Nothing is saved until Finish anyway; no browser dialog.
   The route stays permissive: the captain decides.
 - **Not shown**: drift (`pr_drift`) and a rollback or incident are events in Studio's log and the Pull requests page's
@@ -236,8 +238,46 @@ A Task, PR or open card is Unfiled when no active or paused Mission references i
 
 - Overview (`#/missions`, the home): one line for what no Mission follows (PRs not live yet, Tasks, cards), then one row per Mission with done count, its PR line, waiting count and running count; done Missions folded; the new-Mission card across the grid.
 - New Mission: **Start from a document** (從文件開始) is the default. One field takes a GitHub issue or PR, a path or a link (the page tells which; anything else is refused on the page), **Finder** (only when the overview's read carries `pathPicker`; the first thing chosen, which must be a file, is read at once) and **or paste text…** (a text box; when it holds text, Read reads it). **Read** (讀取) shows the draft: "Draft · from <source>", the title, the goal, each done item with a keep box and its text editable (an item ticked in the document is marked done), a field to add one, each material with a keep box, and the notes. **Cancel** (取消) goes back with the field kept; **Create Mission** (建立任務目標) sends the kept items in one create (a PR is linked only while its material is kept) and opens `#/mission/<id>`. A missing title is said on the page. **Just a name →** (只取個名字) is the quick form as before. Every edit lives in the page's state, so a refresh never loses it; no browser dialog.
-- Mission page (`#/mission/<id>`): title, status, its repositories (its PRs' and its checkouts'; one with no checkout here dashed; "+ folder" adds one from Finder as a material) and the "Done when" chips (each with a × that removes it); then Waiting on you (open cards of the Mission's Tasks and answered asks) first; then the cockpit (the prototype's, approved 2026-12-16): the PR plan (PR-1… with their stage, what they wait on, environments and missed services, who carries each one, 交給 workflow; its Tasks; 開工 in its head; Start a task and From Unfiled under it) beside the dock (終端機: the Mission's live terminals, the lead first, then its workflow Tasks' read-only sandbox panes, then its other terminals; Grid or Single; Open a terminal, 開終端機. Changed from phase 1: the section lists the running terminals only, the latest lead excepted (running or not); an ended terminal stays on the Terminals page, in its Mission's group or the Ended fold; docs/units/web-terminal.md, "The Mission's lead agent", "Workflow rounds" and "The Mission's dock"); Materials; Asks (each with a × that removes it).
-- Deleting: the trash button beside the status asks on the page (never a browser dialog), naming the Mission and how many of its Tasks and PRs go back to Unfiled; the focus starts on Cancel. Delete returns to the overview. A phone has no button.
+- Mission page (`#/mission/<id>`), the roomy page (the prototype approved 2026-12-17; no hero card, no PR plan, no back
+  link). Two quiet header lines: the emoji, the title (editable), **Firstmate** (only while its panel is closed) and **⋯**;
+  then the goal's first line and 「完成條件 0/2 · 2 個 repo ▾」, which unfolds the whole goal (editable), the Done when chips
+  (each with ×, and + 完成條件) and the repositories (its PRs' and its checkouts'; one with no checkout here dashed; "+
+  folder" adds one from Finder as a material). The fold is open before 開工 (no lead has run on the Mission) and closed
+  after; a paused or done Mission says so before the count (已暫停 ·, 已完成 ·). ⋯ (Studio's menu: arrows, Esc back to ⋯)
+  holds pause or resume (reopen when done), Mark done, 開工 while the dock has no live lead but shows other panes or an ended
+  one, open a terminal, the dock's layout (Single or Grid), the lead on the Terminals page, 開 workflow 任務…, link a Task or
+  PR by hand…, add from Unfiled, materials and asks, and delete.
+  - **One line when something waits** on the captain, amber, with one action named after it: the lead asking (its ask),
+    a card (處理), a PR waiting on the captain (「#21 可合併：<title>」 with 合併 #21, which opens it on the Pull requests
+    page; 看 #N for a fix or a missed service), an answered ask (確認), and the lead quiet at its prompt (terminal state
+    `waiting`: 「主 agent 在等你回覆它的計畫」, or 「…在等你回覆」 once it has PRs, with 回覆, which gives its terminal the keys)
+    when nothing else waits, since it most likely waits on that. More than one: the first, and 「還有 n 件」 unfolds the rest.
+    Nothing waits: no line (no empty box). A paused Mission has a slate line instead, 「已暫停」 with 繼續. The sidebar's count
+    for a Mission is the same: its cards and answers, its PRs waiting on the captain, and its waiting lead.
+  - **The dock** takes the rest of the window (docs/units/web-terminal.md, "The Mission's dock"); before 開工 it says where
+    the lead will be, with 開工. Its tab row carries the Mission's **PR chips** on its right: none until a PR exists; each
+    the PR's number, a five-dot track and its stage in words (「#21 審查中」), or for a PR handed to a workflow Task whose
+    round runs, that Task and its step (「#22 R-14 build」); the ones waiting on the captain first and ringed amber; each
+    with an aria-label that says it (「#21 可合併，等你 merge」). Chips that do not fit beside the tabs fold into one,
+    「PR 4 · 1 等你」: the tabs keep their width. A chip opens the **PR popover** over the terminal (a dialog: Enter opens it
+    on its first control, arrows move, Esc or a click elsewhere closes it and the focus goes back to the chip): per PR its
+    number and title (to the Pull requests page), 開 PR (GitHub), its repository and branch, a labelled track (review ·
+    fix · merge · 部署 · 上線), its stage word and what it waits on (PR watch's words), its environments, hand mark (Undo)
+    and missed services, its workflow Task's rounds with 看沙盒窗格 and 交給 workflow, × (off this Mission), and how Studio
+    picked it up, from its `source` (`lead-hook`: 「主 agent 執行 gh pr create 時自動加入 · 12:06」; `branch`: 「在分支 <b> 上
+    找到」; `run`: a workflow Task of the Mission opened it; `manual`, or none: 「手動加入」, with its time only when `at` is
+    known). A `mission-pr-linked` event on the page's stream (`{mission, pr, source}`) refetches; on that Mission's page it
+    says so in Studio's raised toast (`.toast.x-toast`, above the terminal's input line: 「#21 已加入追蹤（主 agent 剛開的
+    PR）」, 「…（在分支 <b> 上找到）」) and the new chip pulses twice; the keys stay where they were.
+  - **Below the fold**: Tasks and links (the Mission's Tasks, the workflow Tasks its lead starts joining on the next pass;
+    link a Task or PR by hand; Start a task; From Unfiled), then Materials, then Asks (each with a × that removes it).
+  - A redraw goes part by part in place: the header, the notes under it, the waiting line and what is below the fold are
+    drawn anew, the control that had the focus getting it back; a live one leaves a part with a field being typed in as
+    it is until that field is left, and waits for a press to end; the dock keeps its terminals (never moved, rebuilt or
+    refitted while it holds the same panes).
+  - 390 px: the page scrolls; the waiting line may take two lines; the dock is 70% of the screen and ends above the
+    Firstmate button; the chips take their own row above the tabs.
+- Deleting: ⋯ → Delete this Mission asks on the page (never a browser dialog), naming the Mission and how many of its Tasks and PRs go back to Unfiled; the focus starts on Cancel. Delete returns to the overview. A phone has no button.
 - A material's row opens its review room, from the keyboard too (a folder's row only lists it: a folder on the Mac opens no room); "Open the original" (a link, a PR) and × are buttons of their own. It shows where its questions stand (Not asked yet; how many were answered and the last one; ✓ Got it, with "newer version since" once the room's head moved) and the room's page versions as chips. A room with no page yet that baton starts by itself says so in the row's title; so does a file whose room has a page of baton's, since opening it reads the file again ("a changed file gets a new page").
 - A refused open says why under its row (`not_connected` links to Projects); `needs_content` opens a box there for the link's text or a file. What was typed stays through a refresh and a refusal. A material or Mission removed meanwhile is said in the section or on the page. A room that opens after the captain left the page does not move them.
 - Room default, folded above the list: the skill and instructions (2000 characters) new rooms of this Mission start with; "Studio's own default" clears it.
@@ -251,7 +291,7 @@ A Task, PR or open card is Unfiled when no active or paused Mission references i
 - Missions is home: an empty hash opens `#/missions`. The first-run Firstmate welcome is shown above the Missions overview, and redraws in place when the account or Firstmate state changes.
 - Every user value is a text child, never markup, and never passes through `T()`: in 简体中文 only Studio's own words convert, what the captain typed (who, what) stays as typed. Freshness: the page's stream (on a Mission page also the review rooms' events), its reconnect and the tab becoming visible refetch what is open, at most once a second.
 
-Files: `src/missions.ts`, `src/mission-routes.ts`, `src/mission-lead.ts` (the lead's brief), `src/mission-rooms.ts`, `src/mission-intake.ts`, `public/missions.js`, `public/review-mission.js`, `public/missions.css`; tests `tests/missions.ts`, `tests/mission-rooms.ts`, `tests/mission-intake.ts` (drafting samples, sources, the intake and create routes with a stub fetch and runner), `tests/mission-start.ts` (a Task started on a Mission: the link, every refusal, the staffing confirmation), `tests/missions-ui.mjs`, `tests/missions-fixture.ts`, `tests/missions-pr-ui.mjs`, `tests/mission-lead.ts` and `tests/mission-lead-ui.mjs` (the lead agent, the dock, the sandbox panes) (`bun run test:missions`). `tests/missions-pr-ui.mjs` drives Studio against the fictional GitHub PR watch's suites use and compares each PR on the Mission page and overview with the Pull requests page in the same Studio: open in review, needs a fix, ready to merge, merged on staging only, production partly on (pods), live, marked live by hand (and its Undo), a missed service (and Not needed).
+Files: `src/missions.ts`, `src/mission-routes.ts`, `src/mission-lead.ts` (the lead's brief), `src/mission-rooms.ts`, `src/mission-intake.ts`, `public/missions.js`, `public/review-mission.js`, `public/missions.css`; tests `tests/missions.ts`, `tests/mission-rooms.ts`, `tests/mission-intake.ts` (drafting samples, sources, the intake and create routes with a stub fetch and runner), `tests/mission-start.ts` (a Task started on a Mission: the link, every refusal, the staffing confirmation), `tests/missions-ui.mjs`, `tests/missions-fixture.ts`, `tests/missions-pr-ui.mjs`, `tests/mission-lead.ts` and `tests/mission-lead-ui.mjs` (the lead agent, the dock, the sandbox panes), `tests/mission-roomy-ui.mjs` (the roomy page: the header, the waiting line, the PR chips and popover, the live pickup) (`bun run test:missions`). `tests/missions-pr-ui.mjs` drives Studio against the fictional GitHub PR watch's suites use and compares each PR on the Mission page and overview with the Pull requests page in the same Studio: open in review, needs a fix, ready to merge, merged on staging only, production partly on (pods), live, marked live by hand (and its Undo), a missed service (and Not needed).
 
 ## What phase 1 does not do
 
@@ -272,7 +312,7 @@ Files: `src/missions.ts`, `src/mission-routes.ts`, `src/mission-lead.ts` (the le
 - PR watch is off: PR rows are unavailable, so every PR on a Mission reads "Stage unknown"; Tasks, materials and asks are unaffected.
 - PR watch answers rows of another shape (missing fields, wrong types, not a list): each odd row is skipped or read as
   far as its fields allow; no route answers 500 for it.
-- A card belongs to a Mission's Task: it shows under Waiting on you on that Mission and counts in its pending number (and the sidebar badge); it does not show in Unfiled.
+- A card belongs to a Mission's Task: it shows in that Mission's waiting line and counts in its pending number (and the sidebar badge); it does not show in Unfiled.
 
 ## Known limits
 

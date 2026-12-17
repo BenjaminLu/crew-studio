@@ -163,7 +163,7 @@ Phase 2 (the captain, 2026-12-16: 「完全不確認，直接用預設 crew」, 
 prototype's steps 3 and 7, approved). One agent carries a whole Mission, Firstmate-like, and every agent run a Mission
 starts is a terminal the captain sees under it, reads, answers and stops; never headless.
 
-- **開工** (the PR plan's head on a Mission page, and the empty dock) sends `POST /api/terminals/lead {mission, model}`. No
+- **開工** (the empty dock on a Mission page, and its ⋯ menu while the dock shows other panes or an ended lead) sends `POST /api/terminals/lead {mission, model}`. No
   confirmation of any kind: the page says what started in one toast, 「用預設 crew 開工：Claude Code · Opus（可在設定改）」.
   The default crew is Claude Code on Opus; Settings → "A Mission's lead agent" (`crew.lead.model`, this device) picks
   another model, which the server checks is a model name (never an option). The terminal is the Claude Code preset (on
@@ -180,7 +180,7 @@ starts is a terminal the captain sees under it, reads, answers and stops; never 
   whose Mission was deleted shows under Unfiled and runs on until stopped. A lead whose Mission is marked done runs on too
   (the captain may be mid-conversation); its group and pane chip say the Mission is done. Its record keeps `role`, and a
   restart of Studio lists it with its role.
-- **Not sandboxed**, as every terminal: one quiet line beside 開工 and a second line in the start toast say
+- **Not sandboxed**, as every terminal: the empty dock's line under 開工, the ⋯ item's title and a second line in the start toast say
   「不在沙箱內：以你的使用者完整權限執行」.
 - **The brief** (`src/mission-lead.ts`), made by the server from the Mission's page object (nothing saved). Studio's own
   words (who the lead is, its rules, how to read more) are instructions; every value from outside Studio (the Mission's
@@ -228,15 +228,15 @@ starts is a terminal the captain sees under it, reads, answers and stops; never 
 
 ## Workflow rounds: read-only sandbox panes
 
-A pull request handed to a Crew Studio workflow (交給 workflow on its row: the Mission page's Start a task panel with that
+A pull request handed to a Crew Studio workflow (交給 workflow in its row of the Mission page's PR popover: the Start a task panel with that
 PR; `POST /api/wruns` with `mission` and `missionPr`, docs/units/missions.md) runs as that workflow always does, in its
 round sandbox; nothing about the sandbox changes. Studio only shows it:
 
 - `GET /api/terminals` lists `sandboxes`: each of a Mission's Tasks that ran an agent round (`src/terminal-missions.ts`
   `runInfoOf`, from the engine; active and paused Missions only, each Mission's six latest Tasks with an agent round, at
   most 24 in all): `{id: "S-<run>", run, mission, pr, title, status, live, node, nodeLabel, round, rounds,
-  worktree, branch, chain}` (`chain`: its last eight agent rounds, which the PR plan draws as Spec ✓ → Build ✓ → Review ✗ →
-  Build 2 on the PR's row); a phone gets no worktree path. A sandbox is no terminal: nothing runs in a PTY for it.
+  worktree, branch, chain}` (`chain`: its last eight agent rounds, which the PR popover draws as Spec ✓ → Build ✓ → Review ✗ →
+  Build 2 in the PR's row, with 看沙盒窗格 (Show the sandbox pane)); a phone gets no worktree path. A sandbox is no terminal: nothing runs in a PTY for it.
 - Its pane is the real xterm, **read only**: created without input, its input element removed, and a press on it takes the
   keys from any terminal that had them, so nothing typed while looking at a round reaches another agent. It is fed the
   round's transcript as the Task's round page reads it (`GET /api/node-runs/<run>/<node>/<round>/transcript?after=N`,
@@ -252,14 +252,23 @@ round sandbox; nothing about the sandbox changes. Studio only shows it:
 
 ## The Mission's dock
 
-The Mission page shows the Mission's live terminals beside its PR plan, as Orca shows a workspace's agents: the lead (the
-running one, else the latest), then its sandbox panes (the live ones first, at most four), then its other running
-terminals. Each pane is the Terminals page's own (the same xterm, input, resize, one shared stream; `TM.dockEl` in
-`public/terminals.js`), with a slim header (state, name, folder or PR, branch; 接手 on a sandbox; open it on the
-Terminals page or its Task; close, which only takes it off the dock). **Grid** (every pane at once, the lead across the
-top) or **Single** (one pane; the dock's tabs choose), kept in this browser (`crew.dock.layout`). A status bar counts the
-lead's state, what waits on the captain and the sandboxes running. ⌘1–9 bring PR n of the plan forward: its row takes the
-focus, and its sandbox pane (or the lead) is focused in the dock. A phone sees the panes and no 開工, 交給 workflow or 接手.
+The Mission page's dock takes the window's height below the page's two header lines (and its one waiting line, when
+something waits): the Mission's live terminals, as Orca shows a workspace's agents: the lead (the running one, else the
+latest), then its sandbox panes (the live ones first, at most four), then its other running terminals. Each pane is the
+Terminals page's own (the same xterm, input, resize, one shared stream; `TM.dockEl` in `public/terminals.js`). There is
+no title row and no status bar: one tab row holds the tabs (they keep their width), **+** (開終端機, a terminal on this
+Mission) and, on its right, the Mission's PR chips (docs/units/missions.md "UI"). **Single** (one pane; the tabs choose;
+the default) or **Grid** (every pane at once, the lead across the top), chosen in the page's ⋯ menu and kept in this
+browser (`crew.dock.layout`). In Single a pane's header is one thin line of what its tab does not say (state, folder,
+branch, open it on the Terminals page); in Grid it starts with the pane's mark and name, and has close (which only takes
+it off the dock). A sandbox pane keeps 沙盒 · 唯讀 and 在 Terminal 接手 in either. A phone sees the panes and no 開工,
+交給 workflow or 接手.
+
+A redraw of the page never moves, rebuilds or refits a terminal: while the dock holds the same panes the same way
+(`TM.dockPatch`, keyed on the panes and the layout), only its tab row, its pane headers, the focus mark and the PR popover
+are drawn anew, each control that had the focus getting it back (`TM.swap`); the dock is drawn whole only when its panes
+change (one started, ended, closed, another chosen in Single). The waiting line coming or going changes the dock's height,
+and the panes refit to it, as on any resize.
 A terminal page's keys stay the Terminals page's; on the Mission page keys go to the focused terminal.
 
 ## Tabs, panes and keys
@@ -366,9 +375,9 @@ terminal keeps its context while the pane beside it comes and goes 40 times.
 
 What was measured and left out: writes batched per animation frame (xterm already parses on a timer and draws on the
 next frame; batching saved 4 ms a second and added a frame, 16 ms, to every echo), input without the 8 ms wait or over
-a WebSocket (a key's POST takes under 1 ms on this Mac and the echo is drawn on the same frame either way), and the
-Mission page's redraws on a terminal's state change (they move the dock's terminal elements, never rebuild or refit
-xterm, and cost about 5 ms a second).
+a WebSocket (a key's POST takes under 1 ms on this Mac and the echo is drawn on the same frame either way). The Mission
+page's redraws were measured at about 5 ms a second when they moved the dock's terminal elements; they now leave them in
+place (above, "The Mission's dock").
 
 xterm.js 6.0.0 scrolls through its own scrolling element, and puts class `focus` on its element when focused. Studio's
 stylesheet had a page-wide `.focus` grid (the crew page's layout, now `.crew-focus`) that laid that element into a 1.6fr

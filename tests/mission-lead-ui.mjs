@@ -3,13 +3,13 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // lead agent" and "Workflow rounds"), against a stub Studio on temporary data with a stand-in `claude` (a shell script that
 // prints what Claude Code draws for a lead with its subagents, Task(...) lines, and echoes what is typed; no model is called;
 // HOME is a temporary folder, so nothing reaches the real ~/.claude or ~/.codex):
-//   the hero: the Mission's repositories (one with no checkout here marked) and 開工; the PR plan: PR-1…, who carries each
-//   one, 交給 workflow; the dock, empty, offers 開工;
+//   the header's fold: the Mission's repositories (one with no checkout here marked); ⋯ offers 開工 (not sandboxed, it
+//   says); the PR popover: who carries each PR, its workflow Task's rounds, 交給 workflow; the dock, empty, offers 開工;
 //   開工: no dialog and no confirmation, one toast 「用預設 crew 開工：Claude Code · Opus（可在設定改）」, exactly one lead
 //   terminal (role lead, on the Mission), its pane first in the dock with the real xterm showing its Task(...) output; the
-//   captain types into it and it answers; a second 開工 focuses the same lead (still one); the model chosen in Settings is
+//   captain types into it and it answers; with a live lead ⋯ offers no second 開工 (still one); the model chosen in Settings is
 //   the one started; a Mission that knows no folder says so and starts nothing;
-//   the dock: lead first, then the sandbox pane, then other terminals; Grid and Single; ⌘1–9 reach PR n of the plan;
+//   the dock: lead first, then the sandbox pane, then other terminals; Grid and Single (⋯); 看沙盒窗格 brings a pane forward;
 //   a workflow Task of the Mission (its round's output: the transcript route, fed a fixture here, as the Task page reads
 //   it): a read-only pane labelled R-<n> · <node> · 沙盒 · 唯讀 (no input element: typing reaches nothing), and 在 Terminal
 //   接手 sends {mission, round} and the new terminal shows in the dock; 交給 workflow opens the same Start panel with the
@@ -85,7 +85,7 @@ try {
   browser = withSession(await chromium.launch({ headless: true }), base, TOKEN);
   const context = async ({ width = 1440, height = 900, lang = "zh-TW", theme = "light", sandbox = false, phone = false } = {}) => {
     const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: theme });
-    await ctx.addInitScript((lang) => { Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" }); try { localStorage.setItem("crew.lang", lang); localStorage.setItem("crew.onboarding.journey.dismissed.v1", "1"); localStorage.setItem("crew.chatOpen", "0"); } catch {} }, lang);
+    await ctx.addInitScript((lang) => { Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" }); try { localStorage.setItem("crew.lang", lang); localStorage.setItem("crew.dock.layout", "grid"); localStorage.setItem("crew.onboarding.journey.dismissed.v1", "1"); localStorage.setItem("crew.chatOpen", "0"); } catch {} }, lang);
     if (sandbox) {
       // the Mission's workflow Task as the server lists it (tests/mission-lead.ts checks the server's list from a real engine)
       // a request the page dropped meanwhile (a navigation, a newer list read) is already handled: nothing to fulfil then
@@ -94,6 +94,9 @@ try {
     }
     if (phone) await ctx.route(/\/api\/remote\/me$/, (r) => r.fulfill({ json: { kind: "phone", device: { name: "test phone" }, allowDrive: false } }));
     return ctx; };
+  // ⋯ on the Mission page: open it and press one of its items
+  const menu = async (p, sel) => { if (!(await p.locator(".rm-menu [role=menu]").count())) await p.locator("[data-mission-menu]").click(); await p.locator(`.rm-menu ${sel}`).click(); };
+  const popOpen = async (p) => { if (!(await p.locator(".rm-pop").count())) await p.locator("[data-pr-sum], [data-pr-chip]").first().click(); await p.waitForSelector(".rm-pop"); };
   const termText = (p, sel) => p.evaluate((sel) => { const el = document.querySelector(sel); return el ? [...el.querySelectorAll(".xterm-rows > div")].map((d) => d.textContent).join("\n") : null; }, sel);
   const list = (p) => p.evaluate(() => fetch("/api/terminals").then((r) => r.json()));
   const leads = async (p, m = "M-01") => (await list(p)).terminals.filter((t) => t.role === "lead" && t.mission === m);
@@ -103,18 +106,21 @@ try {
   // ---------- before 開工 ----------
   const repos = await p.locator("[data-repo]").evaluateAll((es) => es.map((e) => ({ name: e.dataset.repo, off: e.classList.contains("off") })));
   ok(repos.some((r) => r.name === "acme/ledger" && !r.off) && repos.some((r) => r.name === "acme/app" && r.off), "the hero lists the Mission's repositories; one with no checkout here is marked", JSON.stringify(repos));
-  const plan = await p.locator("[data-plan-pr]").evaluateAll((es) => es.map((e) => ({ id: e.dataset.planPr, k: e.querySelector(".ms-prk")?.textContent, hand: !!e.querySelector("[data-pr-hand]"), who: e.querySelector("[data-pr-who]")?.textContent || "" })));
-  ok(plan.length === 2 && plan[0].k === "PR-1" && plan[1].k === "PR-2" && plan.every((x) => x.hand), "the PR plan numbers each PR and offers 交給 workflow on each", JSON.stringify(plan));
-  ok(/workflow R-7/.test(plan[1].who), "a PR handed to a workflow Task says so (workflow R-7)", JSON.stringify(plan[1]));
-  ok(await p.locator("[data-plan-pr] .ms-row-main").evaluateAll((es) => es.every((e) => e.getBoundingClientRect().width >= 140)), "each plan row's name keeps its room (its actions wrap first)");
-  const chain = await p.locator('[data-pr-chain="R-7"] .ms-chain-c').allInnerTexts();
+  await popOpen(p);
+  const plan = await p.locator(".rm-pop [data-pr-row]").evaluateAll((es) => es.map((e) => ({ id: e.dataset.prRow, hand: !!e.querySelector("[data-pr-hand]"), prov: e.querySelector(".rm-prov")?.textContent || "" })));
+  ok(plan.length === 2 && plan.every((x) => x.hand), "the PR popover lists each PR and offers 交給 workflow on each", JSON.stringify(plan));
+  ok(/交給 workflow R-7/.test(plan.find((x) => x.id === "acme/app#1408")?.prov || ""), "a PR handed to a workflow Task says so (交給 workflow R-7)", JSON.stringify(plan));
+  const chain = await p.locator('.rm-pop [data-pr-chain="R-7"] .ms-chain-c').allInnerTexts();
   ok(chain.join(" → ") === "Spec ✓ → Build ✓ → Review ✗ → Build 2", "and shows its Task's rounds so far as a chain", JSON.stringify(chain));
-  ok(await p.locator('[data-dock-pane="S-R-7"]').count() === 1 && await p.locator("[data-mission-start-lead]").count() >= 1, "before 開工 the dock shows the workflow Task's pane, and 開工 is offered");
+  await p.keyboard.press("Escape");
+  await p.locator("[data-mission-menu]").click();
+  ok(await p.locator('[data-dock-pane="S-R-7"]').count() === 1 && await p.locator('.rm-menu [data-mission-start-lead="menu"]').count() === 1, "before 開工 the dock shows the workflow Task's pane, and ⋯ offers 開工");
+  ok(await p.locator('.rm-menu [data-mission-start-lead="menu"]').getAttribute("title") === "不在沙箱內：以你的使用者完整權限執行", "開工 says the lead is not sandboxed");
+  await p.keyboard.press("Escape");
   await shot(p, "mission-before-1440-light.png");
 
   // ---------- 開工 ----------
-  ok(await p.locator("[data-lead-unsandboxed]").innerText() === "不在沙箱內：以你的使用者完整權限執行", "beside 開工 one quiet line says the lead is not sandboxed");
-  await p.locator('[data-mission-start-lead="plan"]').click();
+  await menu(p, '[data-mission-start-lead="menu"]');
   const toastT = await until(async () => { const t = await p.locator("[data-lead-toast-main]").allInnerTexts(); return t.find((x) => /開工/.test(x)); });
   ok(toastT === "用預設 crew 開工：Claude Code · Opus（可在設定改）", "開工 says it in one toast, with no dialog", JSON.stringify([toastT, dialogs]));
   ok(await p.locator("[data-lead-toast-unsandboxed]").first().innerText() === "不在沙箱內：以你的使用者完整權限執行", "and the toast says the lead is not sandboxed");
@@ -130,11 +136,10 @@ try {
   await p.locator(`[data-dock-pane="${leadId}"] .xterm`).click(); await p.keyboard.type("keep the old path\r", { delay: 10 });
   ok(await until(async () => /You said: keep the old path/.test(await termText(p, `[data-dock-pane="${leadId}"]`) || "")), "the captain answers it in its pane: the keys reach the lead");
   await shot(p, "mission-lead-1440-light.png");
-  // a second 開工: the same lead, focused
-  await p.evaluate(() => { document.querySelectorAll(".toast").forEach((t) => t.remove()); document.activeElement?.blur(); });
-  await p.locator('[data-mission-start-lead="plan"]').click();
-  const again = await until(async () => { const t = await p.locator(".toast").allInnerTexts(); return t.find((x) => /已經在跑/.test(x)); });
-  ok(!!again && (await leads(p)).length === 1, "a second 開工 starts nothing: still one lead", JSON.stringify(await leads(p)));
+  // with a live lead ⋯ offers no second 開工; its pane has the keys
+  await p.locator("[data-mission-menu]").click();
+  ok(await p.locator('.rm-menu [data-mission-start-lead]').count() === 0 && (await leads(p)).length === 1, "with a live lead, ⋯ offers no second 開工: still one lead", JSON.stringify(await leads(p)));
+  await p.keyboard.press("Escape");
   ok(await until(() => p.evaluate((id) => document.querySelector(`[data-dock-pane="${id}"]`)?.classList.contains("focus") && document.querySelector(`[data-dock-tab="${id}"]`)?.getAttribute("aria-selected") === "true", leadId)), "and the lead's pane has the focus");
 
   // ---------- the sandbox pane ----------
@@ -145,7 +150,9 @@ try {
   ok(/build round 2 done/.test(sbt || "") && !/\u001b/.test(sbt || ""), "an escape in the round's text is not obeyed (no screen clear)");
   ok(await sbPane.locator("textarea, input").count() === 0, "read only: the pane has no input element");
   const before = await termText(p, '[data-dock-pane="S-R-7"]'); await sbPane.locator(".xterm").click(); await p.keyboard.type("rm -rf\r"); await p.waitForTimeout(300);
-  ok(await termText(p, '[data-dock-pane="S-R-7"]') === before && (await list(p)).terminals.every((t) => t.id !== "S-R-7"), "typing in it reaches nothing");
+  const afterT = await termText(p, '[data-dock-pane="S-R-7"]');
+  // (the rows below the text may change: the waiting line above the dock comes and goes, and the dock takes what is left)
+  ok(String(afterT).trimEnd() === String(before).trimEnd() && (await list(p)).terminals.every((t) => t.id !== "S-R-7"), "typing in it reaches nothing", JSON.stringify([before, afterT]));
   ok(!/rm -rf/.test(await termText(p, `[data-dock-pane="${leadId}"]`) || ""), "nor the lead, which had the keys before: a press on the sandbox takes them away", await termText(p, `[data-dock-pane="${leadId}"]`));
   let taken = null; await p.route(/\/api\/terminals$/, async (r) => { if (r.request().method() !== "POST") return r.fallback(); const b = JSON.parse(r.request().postData() || "{}");
     if (b.round) { taken = b; return r.continue({ postData: JSON.stringify({ mission: b.mission, cwd: notes, preset: "shell", cols: b.cols, rows: b.rows }) }); } return r.continue(); });
@@ -158,20 +165,20 @@ try {
   ok(order[0] === leadId && order[1] === "S-R-7" && order[2] === newT?.id, "the dock's order: the lead, the sandbox, the other terminals", JSON.stringify(order));
   ok(await p.evaluate(() => getComputedStyle(document.querySelector(".ms-dock-panes")).gridTemplateColumns.split(" ").length === 2 && document.querySelector("[data-dock-pane]").style.gridColumn.includes("span 2")), "Grid: the lead across the top, the others two by two");
   await shot(p, "mission-dock-grid-1440-light.png");
-  await p.locator('[data-dock-layout="one"]').click(); await p.waitForTimeout(200);
+  await menu(p, '[data-dock-layout="one"]'); await p.waitForTimeout(200);
   ok(await p.locator("[data-dock-pane]").count() === 1, "Single: one pane at a time");
   await p.locator('[data-dock-tab="S-R-7"]').click(); await p.waitForTimeout(200);
   ok(await p.locator('[data-dock-pane="S-R-7"]').count() === 1 && await p.locator("[data-dock-pane]").count() === 1, "its tabs choose the pane");
-  await p.locator('[data-dock-layout="grid"]').click(); await p.waitForTimeout(200);
-  // ⌘1–9: PR n of the plan
+  ok(await p.locator('[data-dock-pane="S-R-7"] .wt-pn').count() === 0 && await p.locator('[data-dock-pane="S-R-7"] .wt-rotag').count() === 1, "Single: a thin pane header (the tab names it), a sandbox pane still says 沙盒 · 唯讀");
+  await menu(p, '[data-dock-layout="grid"]'); await p.waitForTimeout(200);
+  // the popover's 看沙盒窗格 brings the workflow Task's pane forward
   await p.evaluate(() => document.activeElement?.blur());
-  await p.keyboard.press("Meta+2");
-  ok(await until(() => p.evaluate(() => document.activeElement?.dataset?.planPr === "acme/app#1408" && document.activeElement.classList.contains("cur"))), "⌘2 brings PR-2 of the plan forward");
-  ok(await p.evaluate(() => document.querySelector('[data-dock-pane="S-R-7"]')?.classList.contains("focus")), "and its workflow Task's pane in the dock");
+  await popOpen(p); await p.locator('.rm-pop [data-pr-sandbox="R-7"]').click();
+  ok(await until(() => p.evaluate(() => document.querySelector('[data-dock-pane="S-R-7"]')?.classList.contains("focus") && !document.querySelector(".rm-pop"))), "看沙盒窗格 brings its workflow Task's pane forward");
 
   // ---------- 交給 workflow ----------
   let handBody = null; await p.route(/\/api\/wruns$/, async (r) => { if (r.request().method() !== "POST") return r.fallback(); handBody = JSON.parse(r.request().postData() || "{}"); await r.fulfill({ json: { id: "R-9", mission: "M-01", missionLinked: true, missionPr: "acme/app#1408" } }); });
-  await p.locator('[data-pr-hand="acme/app#1408"]').click();
+  await popOpen(p); await p.locator('[data-pr-hand="acme/app#1408"]').click();
   ok(await seen(p.locator('[data-mission-start-pr="acme/app#1408"]')), "交給 workflow opens the Start panel for that PR");
   ok(/acme\/app#1408/.test(await p.locator("[data-mission-start-now]").inputValue()) && /Pull request：acme\/app#1408/.test(await p.locator("[data-mission-start-brief]").inputValue()) && !/SECRET-NOTE-BODY/.test(await p.locator("[data-mission-start-brief]").inputValue()), "its line and brief name the PR (a note by reference only)");
   await p.waitForSelector('[data-mission-start-wf] option[value="hello-crew-studio"]', { state: "attached", timeout: 15000 });
@@ -186,15 +193,15 @@ try {
   await p.locator('[data-lead-model="sonnet"]').click();
   await p.evaluate((id) => fetch(`/api/terminals/${id}/kill`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), leadId);
   await until(async () => (await list(p)).terminals.find((t) => t.id === leadId)?.running === false, 8000);
-  await p.goto(`${base}/?window=studio#/mission/M-01`); await seen(p.locator('[data-mission-start-lead="plan"]'), 15000); await p.waitForTimeout(400);
-  await p.locator('[data-mission-start-lead="plan"]').click();
+  await p.goto(`${base}/?window=studio#/mission/M-01`); await seen(p.locator("[data-mission-menu]"), 15000); await p.waitForTimeout(400);
+  await menu(p, '[data-mission-start-lead="menu"]');
   const sonnet = await until(async () => { const t = await p.locator("[data-lead-toast-main]").allInnerTexts(); return t.find((x) => /Sonnet/.test(x)); });
   ok(sonnet === "用預設 crew 開工：Claude Code · Sonnet（可在設定改）" && (await until(async () => (await leads(p)).find((t) => t.running && /--model sonnet/.test(t.command)))), "the model chosen in Settings is the one 開工 starts", JSON.stringify(sonnet));
 
   // ---------- a Mission with no folder ----------
-  await p.goto(`${base}/?window=studio#/mission/M-02`); await seen(p.locator('[data-mission-start-lead="plan"]'), 15000);
+  await p.goto(`${base}/?window=studio#/mission/M-02`); await seen(p.locator('[data-mission-start-lead="dock"]'), 15000);
   ok(await seen(p.locator('[data-mission-term-none] [data-mission-start-lead="dock"]')) && /開工後，主 agent 的 terminal 在這裡/.test(await p.locator("[data-mission-term-none]").innerText()), "a Mission with no terminal: the dock says where the lead will be, with 開工");
-  await p.locator('[data-mission-start-lead="plan"]').click();
+  await p.locator('[data-mission-start-lead="dock"]').click();
   ok(await seen(p.locator("[data-mission-lead-err]")) && /還沒有資料夾/.test(await p.locator("[data-mission-lead-err]").innerText()) && (await leads(p, "M-02")).length === 0, "a Mission that knows no folder says so; nothing starts");
 
   // ---------- the Terminals page ----------

@@ -181,21 +181,24 @@ try {
     "an ended terminal of the Mission (exit 3) is not on the Mission page any more: it stays listed for the Terminals page", JSON.stringify(sec.map((r) => r.id)));
   ok(sec[0].id === started?.id, "the latest first", JSON.stringify(sec.map((r) => r.id)));
   await shot(p, "mission-page-1440.png");
-  await p.locator(`[data-dock-open="${a1}"]`).click();
+  await p.locator(`[data-dock-tab="${a1}"]`).click(); await p.locator(`[data-dock-open="${a1}"]`).click(); // Single (the default): its tab shows its pane
   ok(await until(async () => p.url().includes(`#/terminals/${a1}`) && (await p.locator(`.wt-pane.focus[data-term-pane="${a1}"]`).count()) === 1, 10000), "a pane's open button opens the Terminals page focused on it", p.url());
-  await p.evaluate(() => { location.hash = "#/mission/M-02"; }); await seen(p.locator('[data-sec="terminals"] [data-mission-term-open]'), 15000);
-  await p.locator("[data-mission-term-open]").click();
+  // with no terminal on it, ⋯ has Open a terminal (the dock's + is in its tab row once it has one)
+  await p.evaluate(() => { location.hash = "#/mission/M-02"; }); await seen(p.locator('[data-sec="terminals"]'), 15000);
+  await p.locator("[data-mission-menu]").click(); await p.locator(".rm-menu [data-mission-term-open]").click();
   ok(await until(async () => (await p.locator("[data-term-launchpop] #termMission").count()) === 1 && (await L()).mission === "M-02", 10000), "Open a terminal opens the launcher preset to this Mission", JSON.stringify(await L()));
   await p.keyboard.press("Escape");
   // a Mission made after the page loaded (and its folder): its Open a terminal opens the launcher on it, with that folder
   const fresh4 = join(tmp, "fresh-mission"); mkdirSync(fresh4, { recursive: true });
   const made = await p.evaluate(async (dir) => { const r = await fetch("/api/missions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "Made later", materials: [{ kind: "folder", ref: dir }] }) }); return (await r.json()).id; }, fresh4);
-  await p.evaluate((id) => { location.hash = `#/mission/${id}`; }, made); await seen(p.locator("[data-mission-term-open]"), 15000);
-  await p.locator("[data-mission-term-open]").click();
+  await p.evaluate((id) => { location.hash = `#/mission/${id}`; }, made); await seen(p.locator("[data-mission-menu]"), 15000);
+  await p.locator("[data-mission-menu]").click(); await p.locator(".rm-menu [data-mission-term-open]").click();
   ok(await until(async () => { const l = await L(); return l.mission === made && JSON.stringify(l.folders) === JSON.stringify([fresh4]); }, 10000), "a Mission made after the page loaded: Open a terminal presets the launcher to it, with its folder", JSON.stringify({ made, l: await L() }));
   await p.keyboard.press("Escape");
   await p.evaluate(() => { location.hash = "#/mission/M-03"; }); await seen(p.locator('[data-sec="terminals"]'), 15000);
+  await p.locator("[data-mission-menu]").click();
   ok(await p.locator("[data-mission-term-open]").count() === 0 && await p.locator("[data-mission-term-none]").count() === 1, "a done Mission: no Open a terminal, and it says it has none");
+  await p.keyboard.press("Escape");
 
   // ---------- 390 px: the launcher fits ----------
   { const m = await context({ width: 390, height: 844 }), q2 = await m.newPage(); q2.on("pageerror", (e) => errors.push(`phone-size: ${e}`));

@@ -644,9 +644,11 @@ const ageOf = (iso) => { const ms = Date.now() - Date.parse(iso || ""); if (!(ms
 TM.prs = null; TM.prsAt = 0;
 async function loadPrs(force = false) {
   if (!force && Date.now() - TM.prsAt < 60000) return; TM.prsAt = Date.now();
-  try { const r = await fetch("/api/prs"); if (!r.ok) return; const j = await r.json(); TM.prs = [...(j.rows || []), ...(j.merged || [])]; if (onPage()) redraw(); } catch {}
+  try { const r = await fetch("/api/prs"); if (!r.ok) return; const j = await r.json(); TM.prs = [...(j.rows || []), ...(j.merged || [])]; if (onPage()) redraw(); else if (/^#\/mission\//.test(location.hash)) TM.dockSoft?.(); } catch {}
 }
-window.liveListen?.("prs", () => { if (onPage()) loadPrs(true); });
+window.liveListen?.("prs", () => { if (onPage() || /^#\/mission\//.test(location.hash)) loadPrs(true); });
+// the Mission page reads the same: a terminal's mark and words, and the pull request list (its PR popover's branches)
+TM.markEl = markEl; TM.stateText = stateText; TM.asking = asking; TM.loadPrs = loadPrs;
 const prOf = (t, branch) => (!branch || !TM.prs ? null : TM.prs.find((r) => !!t.project?.id && r.project?.id === t.project.id && r.headRef === branch) || null);
 function prChip(r) {
   const V = window.crewPrView, open = !!r.next, word = open ? V?.nextWord?.(r.next) || "" : r.tab === "live" ? T("Live", "已上線") : T("Merged", "已合併");
@@ -1143,9 +1145,11 @@ function sbHead(t, n, tab) {
 // ---------- the Mission page's dock (public/missions.js): the Mission's live terminals, Orca-like ----------
 // The lead first, then its workflow Tasks' sandbox panes, then the Mission's other running terminals, each the real xterm
 // (the same pane, stream and input as the Terminals page: one stream for every terminal shown, docs/units/web-terminal.md
-// "Wire"). Grid (every pane at once, the lead across the top) or single (one pane, the tabs choose). Closing a pane here
-// only takes it off this dock: its terminal runs on.
-TM.dockSt = { layout: store.get("crew.dock.layout", "grid") === "one" ? "one" : "grid", focus: null, closed: new Set() };
+// "Wire"). Single (one pane, the tabs choose; the default) or Grid (every pane at once, the lead across the top), chosen
+// in the Mission's ⋯ menu. The tab row also carries the page's PR chips (o.chips) and + (open a terminal); there is no
+// title row and no status bar. Closing a pane (Grid) only takes it off this dock: its terminal runs on.
+TM.dockSt = { layout: store.get("crew.dock.layout", "one") === "grid" ? "grid" : "one", focus: null, closed: new Set() };
+TM.dockLayout = (k) => { TM.dockSt.layout = k === "grid" ? "grid" : "one"; store.set("crew.dock.layout", TM.dockSt.layout); TM.dockRedraw?.(); };
 const recentFirst = (a, b) => String(b.startedAt || "").localeCompare(String(a.startedAt || ""));
 function dockTerms(mid) {
   const mine = (TM.list || []).filter((t) => t.mission === mid), leads = mine.filter((t) => t.role === "lead").sort(recentFirst);
@@ -1170,11 +1174,13 @@ function dockFocus(id, keys = true) {
   });
 }
 TM.dockFocus = dockFocus;
-function dockHead(t) {
+/** A pane's header. Single: a thin line of what the tab does not say (its state, folder and branch); Grid: its mark and
+ *  name first. A sandbox pane keeps "sandbox · read only" and Take over in Terminal either way. */
+function dockHead(t, grid) {
   const b = branchOf(t), sb = t.sandbox;
   return h("div", { class: "wt-ph", "data-dock-head": t.id },
-    markEl(t), glyph(t), h("span", { class: "wt-pn" }, labelOf(t)),
-    sb ? h("span", { class: "wt-rotag" }, icon("shield", "ic xs"), roWord()) : null,
+    grid ? [markEl(t), glyph(t), h("span", { class: "wt-pn" }, labelOf(t))] : null,
+    sb ? h("span", { class: "wt-rotag", title: T("The workflow runs this round in its sandbox; this pane only shows it", "workflow 在它的沙盒裡跑這一輪；這個窗格只是顯示") }, icon("shield", "ic xs"), roWord()) : null,
     h("span", { class: `wt-ps ${markOf(t)}`, title: sb ? sbSays(sb) : asking(t) && t.ask ? t.ask : stateText(t) }, sb ? sbSays(sb) : asking(t) && t.ask ? t.ask : stateText(t)),
     h("span", { class: "wt-pw", title: t.cwd || "" }, sb ? (sb.pr || baseName(sb.worktree || "")) : folderName(t)),
     b ? h("span", { class: "wt-pb" }, h("span", { class: "wt-sdot", "aria-hidden": "true" }, "·"), icon("branch", "ic xs"), b) : null,
@@ -1184,47 +1190,79 @@ function dockHead(t) {
         onclick: (e) => { e.stopPropagation(); takeover(sb); } }, icon("terminal", "ic xs"), h("span", { class: "wt-tk-t" }, T("Take over in Terminal", "在 Terminal 接手"))) : null,
       h("a", { class: "wt-pbtn", href: sb ? `#/run/${encodeURIComponent(sb.run)}` : `#/terminals/${encodeURIComponent(t.id)}`, "data-dock-open": t.id, onclick: (e) => e.stopPropagation(),
         title: sb ? T(`Open ${sb.run}`, `打開 ${sb.run}`) : T("Open on the Terminals page", "在「終端機」頁打開"), "aria-label": sb ? T(`Open ${sb.run}`, `打開 ${sb.run}`) : T("Open on the Terminals page", "在「終端機」頁打開") }, icon(sb ? "workflow" : "expand", "ic sm")),
-      h("button", { type: "button", class: "wt-pbtn", "data-dock-close": t.id, title: T("Close pane (it runs on)", "關閉窗格（照常執行）"), "aria-label": T("Close pane (it runs on)", "關閉窗格（照常執行）"),
-        onclick: (e) => { e.stopPropagation(); TM.dockSt.closed.add(t.id); TM.dockRedraw?.(); } }, icon("x", "ic sm"))));
+      grid ? h("button", { type: "button", class: "wt-pbtn", "data-dock-close": t.id, title: T("Close pane (it runs on)", "關閉窗格（照常執行）"), "aria-label": T("Close pane (it runs on)", "關閉窗格（照常執行）"),
+        onclick: (e) => { e.stopPropagation(); TM.dockSt.closed.add(t.id); TM.dockRedraw?.(); } }, icon("x", "ic sm")) : null));
 }
-/** The dock for Mission `mid`. o.start: 開工 (its lead) when it has none; o.canStart: the Mission takes one now. */
+/** what the dock holds and how: the same key, and a redraw only changes its headers, never a pane's terminal. A lead the
+ *  page says waits on the captain (o.leadWaits: quiet at its prompt, the page's waiting line names it) is marked asking. */
+function dockNow(mid, o = {}) {
+  const ts = dockTerms(mid).map((t) => o.leadWaits && t.role === "lead" && t.running && t.state === "waiting" && !asking(t) ? { ...t, reason: "question" } : t), focus = ts.some((t) => t.id === TM.dockSt.focus) ? TM.dockSt.focus : ts[0]?.id || null;
+  const grid = TM.dockSt.layout === "grid" && ts.length > 1 && innerWidth > 760;
+  return { ts, focus, grid, key: `${ts.map((t) => t.id).join(",")}|${grid ? "grid" : `one:${focus}`}` };
+}
+/** the tab row: the tabs (they keep their width), + (open a terminal on this Mission), then the page's PR chips */
+function dockRow(mid, now, o) {
+  const tabs = h("div", { class: "ms-dock-tabs", role: "tablist", "aria-label": T("The Mission's terminals", "任務目標的終端機") },
+    now.ts.map((t, i) => { const says = t.sandbox ? sbSays(t.sandbox) : stateText(t);
+      return h("button", { type: "button", role: "tab", class: "ms-dtab", "data-dock-tab": t.id, "data-mission-term": t.id, "aria-selected": String(t.id === now.focus), title: `${labelOf(t)} · ${says}\n${t.cwd || ""}`,
+        "aria-label": T(`${labelOf(t)}, ${says}`, `${labelOf(t)}，${says}`), onclick: () => dockFocus(t.id) },
+        h("span", { class: "ms-dtab-n", "aria-hidden": "true" }, String(i + 1)), markEl(t), glyph(t), h("span", { class: "ms-row-t" }, labelOf(t)),
+        t.sandbox ? null : h("code", { class: "ms-term-f", title: t.cwd || "" }, folderName(t))); }));
+  const plus = o.canStart && TM.canWrite ? h("a", { class: "wt-tbtn ms-dock-plus", href: `#/terminals?mission=${encodeURIComponent(mid)}`, "data-mission-term-open": mid,
+    title: T("Open a terminal on this Mission", "在這個任務目標開終端機"), "aria-label": T("Open a terminal", "開終端機") }, icon("plus", "ic sm")) : null;
+  return h("div", { class: "ms-dock-h" }, tabs, plus, o.chips?.() || null);
+}
+/** replace `old` with `nw`; a control that had the focus in it gets it back in the new one (found by its first data- attribute) */
+function swapKeep(old, nw) {
+  const a = document.activeElement, had = a && a !== document.body && old.contains(a) ? a : null;
+  const attr = had && [...had.attributes].find((x) => x.name.startsWith("data-")), key = attr ? `${had.tagName.toLowerCase()}[${attr.name}="${CSS.escape(attr.value)}"]` : null;
+  const sel = had && /^(INPUT|TEXTAREA)$/.test(had.tagName) ? [had.selectionStart, had.selectionEnd] : null;
+  old.replaceWith(nw);
+  if (!key || (document.activeElement && document.activeElement !== document.body && document.activeElement.isConnected)) return;
+  const el = nw.matches?.(key) ? nw : nw.querySelector?.(key); if (!el) return;
+  try { el.focus({ preventScroll: true }); if (sel && el.setSelectionRange) el.setSelectionRange(...sel); } catch {}
+}
+TM.swap = swapKeep;
+/** The dock for Mission `mid`. o.start: 開工 (its lead) when it has none; o.canStart: the Mission takes one now; o.chips: the
+ *  PR chips for the tab row; o.pop: the PR popover, drawn over the panes. */
 TM.dockEl = (mid, o = {}) => {
   if (TM.list === null && !TM.loading) { TM.loading = true; load().finally(() => { TM.loading = false; TM.dockRedraw?.(); }); }
-  const ts = dockTerms(mid);
+  const now = dockNow(mid, o), { ts, focus, grid } = now;
   TM.dockIds = new Set(ts.map((t) => t.id)); queueMicrotask(muxSync);
-  const focus = ts.some((t) => t.id === TM.dockSt.focus) ? TM.dockSt.focus : ts[0]?.id || null;
-  const narrow = innerWidth <= 760, grid = TM.dockSt.layout === "grid" && ts.length > 1 && !narrow;
-  const open = o.canStart && TM.canWrite ? h("a", { class: "btn ghost sm", href: `#/terminals?mission=${encodeURIComponent(mid)}`, "data-mission-term-open": mid, title: T("Open a terminal on this Mission", "在這個任務目標開終端機") },
-    icon("plus", "ic sm"), h("span", { class: "ms-dock-ol" }, T("Open a terminal", "開終端機"))) : null;
-  const seg = ts.length > 1 && !narrow ? h("span", { class: "seg ms-dock-seg", role: "group", "aria-label": T("Layout", "版面") },
-    [["grid", "Grid", "格狀"], ["one", "Single", "單一"]].map(([k, en, zh]) => h("button", { type: "button", "data-dock-layout": k, "aria-pressed": String(TM.dockSt.layout === k),
-      onclick: () => { TM.dockSt.layout = k; store.set("crew.dock.layout", k); TM.dockRedraw?.(); } }, T(en, zh)))) : null;
-  const tabs = h("div", { class: "ms-dock-tabs", role: "tablist", "aria-label": T("The Mission's terminals", "任務目標的終端機") },
-    ts.map((t, i) => h("button", { type: "button", role: "tab", class: "ms-dtab", "data-dock-tab": t.id, "data-mission-term": t.id, "aria-selected": String(t.id === focus), title: `${labelOf(t)} · ${t.sandbox ? sbSays(t.sandbox) : stateText(t)}\n${t.cwd || ""}`,
-      onclick: () => dockFocus(t.id) }, h("span", { class: "ms-dtab-n" }, String(i + 1)), markEl(t), glyph(t), h("span", { class: "ms-row-t" }, labelOf(t)),
-      t.sandbox ? null : h("code", { class: "ms-term-f", title: t.cwd || "" }, folderName(t)))));
-  const head = h("div", { class: "ms-dock-h" }, h("h2", { id: "msTerm" }, T("Terminals", "終端機")), ts.length ? h("span", { class: "badge" }, String(ts.length)) : null, tabs, h("span", { class: "x-grow" }), seg, open);
-  if (!ts.length) return h("section", { class: "ms-sec ms-dock", "data-sec": "terminals", "data-mission-dock": mid, "aria-labelledby": "msTerm" }, head,
+  const sec = (...kids) => h("section", { class: "ms-sec ms-dock", "data-sec": "terminals", "data-mission-dock": mid, "data-dock-key": ts.length ? now.key : "", "aria-label": T("Terminals", "終端機") }, ...kids);
+  // no terminal yet: the PR chips (PRs linked before 開工) still have their row, over the empty dock
+  const chips = !ts.length ? o.chips?.() || null : null;
+  if (!ts.length) return sec(chips ? h("div", { class: "ms-dock-h" }, h("span", { class: "x-grow" }), chips) : null,
     h("div", { class: "ms-dock-empty", "data-mission-term-none": "1" }, o.canStart && TM.canWrite && o.start
-      ? h("div", {}, h("div", { class: "ms-dock-ill", "aria-hidden": "true" }, h("i"), h("i"), h("i")), h("b", {}, T("Once you start, the lead agent's terminal is here", "開工後，主 agent 的 terminal 在這裡")),
-        h("p", { class: "faint" }, T("One terminal carries the whole Mission: it reads the brief, works in each repository and dispatches its own subagents, which you see in its output. Like every terminal it is not sandboxed: it runs with your user's full permissions. A PR handed to a workflow runs in that workflow's own sandbox instead, shown here as a read-only pane.",
-          "一個 terminal 帶整個任務目標：讀 brief、在各個 repo 動手、自己派 subagent（在它的輸出裡看得到）。它跟所有 terminal 一樣不在沙箱內：以你的使用者完整權限執行。交給 workflow 的 PR 則在那個 workflow 自己的沙盒裡跑，這裡會多一個唯讀窗格。")),
+      ? h("div", {}, h("b", {}, T("Once you start, the lead agent's terminal is here", "開工後，主 agent 的 terminal 在這裡")),
+        h("p", { class: "faint" }, T("It agrees the approach with you before it starts; Studio follows each PR it opens until it is live. It is not sandboxed: it runs with your user's permissions.",
+          "它先跟你談好怎麼做再動手；它開的 PR，Studio 會自己追蹤到上線。它不在沙箱內，以你的使用者權限執行。")),
         h("button", { type: "button", class: "btn primary", "data-mission-start-lead": "dock", onclick: o.start }, icon("play", "ic sm"), T("Start", "開工")))
-      : h("p", { class: "faint" }, T("No terminal on this Mission now.", "這個任務目標現在沒有終端機。"))));
-  const pane = (t, span) => h("div", { class: `wt-pane ms-dpane${t.id === focus ? " focus" : ""}${t.sandbox ? " ro" : ""}`, "data-dock-pane": t.id, style: span > 1 ? `grid-column:span ${span}` : null,
+      : h("p", { class: "faint" }, T("No terminal on this Mission now.", "這個任務目標現在沒有終端機。"))), chips ? o.pop?.() || null : null);
+  const pane = (t, span) => h("div", { class: `wt-pane ms-dpane${t.id === focus ? " focus" : ""}${t.sandbox ? " ro" : ""}`, "data-dock-pane": t.id, role: "tabpanel", "aria-label": labelOf(t), style: span > 1 ? `grid-column:span ${span}` : null,
     onmousedown: () => { if (TM.dockSt.focus !== t.id) { TM.dockSt.focus = t.id; document.querySelectorAll("[data-dock-pane]").forEach((x) => x.classList.toggle("focus", x === document.querySelector(`[data-dock-pane="${CSS.escape(t.id)}"]`)));
       document.querySelectorAll("[data-dock-tab]").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.dockTab === t.id))); } } },
-    dockHead(t), t.sandbox ? sbPane(t.sandbox).host : pane0(t).host);
+    dockHead(t, grid), t.sandbox ? sbPane(t.sandbox).host : pane0(t).host);
   let body;
-  if (grid) { const cols = ts.length === 2 ? 1 : 2, span = dockSpans(ts.length, cols); body = h("div", { class: "ms-dock-panes grid", style: `--cols:${cols}` }, ts.map((t, i) => pane(t, span[i]))); }
+  if (grid) { const cols = ts.length === 2 ? 1 : 2, span = dockSpans(ts.length, cols); body = h("div", { class: `ms-dock-panes grid${ts.length === 2 ? " lead2" : ""}`, style: `--cols:${cols}` }, ts.map((t, i) => pane(t, span[i]))); }
   else body = h("div", { class: "ms-dock-panes one" }, pane(ts.find((t) => t.id === focus) || ts[0], 1));
-  const lead = ts.find((t) => t.role === "lead"), waitingN = ts.filter((t) => !t.sandbox && asking(t)).length, sbRun = ts.filter((t) => t.sandbox?.live).length;
-  const sbar = h("div", { class: "wt-sbar ms-dock-sbar" },
-    lead ? h("span", { "data-dock-lead": markOf(lead) }, markEl(lead), `${labelOf(lead)} · ${stateText(lead)}`) : null,
-    h("span", {}, h("i", { class: "wt-dot waiting", "aria-hidden": "true" }), T(`${waitingN} waiting on you`, `${waitingN} 等你`)),
-    sbRun ? h("span", {}, icon("shield", "ic xs"), T(`${sbRun} sandbox${sbRun > 1 ? "es" : ""} running`, `${sbRun} 個沙盒在跑`)) : null,
-    h("span", { class: "wt-grow" }), plat() === "mac" ? h("span", { class: "wt-sb-hint" }, T("⌘1–9: PR n in the plan", "⌘1–9 看 PR N")) : null);
-  return h("section", { class: "ms-sec ms-dock", "data-sec": "terminals", "data-mission-dock": mid, "aria-labelledby": "msTerm" }, head, body, sbar);
+  return sec(dockRow(mid, now, o), body, o.pop?.() || null);
+};
+/** A redraw of the dock that keeps every pane's terminal where it is: when it holds the same panes the same way, only the
+ *  tab row, the pane headers, the focus mark and the popover are drawn anew (true); otherwise nothing is touched (false)
+ *  and the caller draws the dock anew. */
+TM.dockPatch = (secEl, mid, o = {}) => {
+  const now = dockNow(mid, o); if (!now.ts.length || secEl.dataset.dockKey !== now.key) return false;
+  TM.dockIds = new Set(now.ts.map((t) => t.id));
+  const row = secEl.querySelector(":scope > .ms-dock-h"); if (row) swapKeep(row, dockRow(mid, now, o));
+  for (const t of now.ts) {
+    const pe = secEl.querySelector(`[data-dock-pane="${CSS.escape(t.id)}"]`); if (!pe) continue;
+    pe.classList.toggle("focus", t.id === now.focus);
+    const old = pe.querySelector(":scope > .wt-ph"); if (old) swapKeep(old, dockHead(t, now.grid));
+  }
+  const op = secEl.querySelector(":scope > .rm-pop"), np = o.pop?.() || null;
+  if (op && np) swapKeep(op, np); else if (op) op.remove(); else if (np) secEl.append(np);
+  return true;
 };
 // the dock's panes are the Terminals page's own (pane() below the fold of this file is that one)
 const pane0 = (t) => pane(t);
