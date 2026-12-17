@@ -10,7 +10,8 @@ import { checkedTempDir } from "./lib/git-hygiene.mjs"; // temp folders only thr
 //     a node's skills as ordered ids (pinned at the current version), and refuse an unknown id;
 //   - importing from a skills home works with a temp HOME holding ~/.claude/skills/<name>/SKILL.md.
 //      bun tests/skill-library.ts
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { Skills, skillFit, splitFrontmatter } from "../src/skills";
 import { gateHarness } from "./gate-harness";
@@ -111,7 +112,56 @@ try {
   for (const [d, n] of [[direct, "codex-notes"], [deeper, "deep-notes"], [other, "other-notes"]]) { mkdirSync(d, { recursive: true }); writeFileSync(join(d, "SKILL.md"), `---\nname: ${n}\ndescription: notes\n---\n\n${n}\n`); S.importFolder(d, "captain"); }
   const loc = (id: string) => (S.library().find((s) => s.id === id) as any)?.local ?? null;
   ok(loc("codex-notes")?.folder === "~/.codex/skills/codex-notes" && loc("deep-notes") === null && loc("other-notes") === null && (S as any).followLocal?.("other-notes") === null,
-    "a folder directly in ~/.codex/skills follows it; a nested folder or one elsewhere is a snapshot", JSON.stringify([loc("codex-notes"), loc("deep-notes"), loc("other-notes")])); }
+    "a folder directly in ~/.codex/skills follows it; a nested folder or one elsewhere is a snapshot", JSON.stringify([loc("codex-notes"), loc("deep-notes"), loc("other-notes")]));
+  // a folder given with a trailing slash is the same folder
+  const slash = join(home, ".claude", "skills", "slash-notes"); mkdirSync(slash, { recursive: true }); writeFileSync(join(slash, "SKILL.md"), "---\nname: slash-notes\ndescription: notes\n---\n\nslash\n");
+  S.importFolder(`${slash}/`, "captain");
+  ok(loc("slash-notes")?.folder === "~/.claude/skills/slash-notes", "a folder import given as ~/.claude/skills/<name>/ (a trailing slash) follows it", JSON.stringify(loc("slash-notes")));
+  // a folder written while Studio reads it: the copy is checked against the folder after it and read once more, so a version
+  // is never part old, part new; written on every read, nothing is recorded and the reason says so
+  const race = join(home, ".claude", "skills", "race-notes"); mkdirSync(join(race, "refs"), { recursive: true });
+  writeFileSync(join(race, "SKILL.md"), "---\nname: race-notes\ndescription: notes\n---\n\nrace one\n"); writeFileSync(join(race, "refs", "a.md"), "A ONE\n");
+  S.importHome("claude", "race-notes", "captain", home);
+  writeFileSync(join(race, "SKILL.md"), "---\nname: race-notes\ndescription: notes\n---\n\nrace two\n");
+  let hits = 0; (S as any).onStaged = () => { if (++hits === 1) writeFileSync(join(race, "refs", "a.md"), "A TWO\n"); };
+  const fr = (S as any).followLocal?.("race-notes"), rv = S.library().find((s) => s.id === "race-notes") as any;
+  const got = rv ? readFileSync(join(S.libVersion("race-notes", rv.current)!.dir, "files", "refs", "a.md"), "utf8") : "";
+  ok(fr?.state === "updated" && hits === 2 && rv.current === 2 && got === "A TWO\n" && S.body("race-notes", 2, rv.sha256).includes("race two"), "a file written mid-read: read once more, the version is the folder as it then is (never half old)", JSON.stringify({ fr, hits, got }));
+  (S as any).onStaged = () => writeFileSync(join(race, "refs", "a.md"), `A ${Math.random()}\n`);
+  writeFileSync(join(race, "SKILL.md"), "---\nname: race-notes\ndescription: notes\n---\n\nrace three\n");
+  const fr2 = (S as any).followLocal?.("race-notes");
+  ok(fr2?.state === "unavailable" && fr2.v === 2 && /changed while Studio read it/.test(fr2.reason ?? "") && (S.library().find((s) => s.id === "race-notes") as any).current === 2, "written on every read: nothing recorded, the newest version kept, and why", JSON.stringify(fr2));
+  (S as any).onStaged = null;
+  // a confirmation's look (peekLocal) reads the folder by the import's rules, so same / changed / unavailable is what the start
+  // will do: a link inside the folder is left out as the copy leaves it; a native binary is refused as the import refuses it
+  const peekN = join(home, ".claude", "skills", "peek-notes"); mkdirSync(join(peekN, "refs"), { recursive: true });
+  writeFileSync(join(peekN, "SKILL.md"), "---\nname: peek-notes\ndescription: notes\n---\n\npeek one\n"); writeFileSync(join(peekN, "refs", "a.md"), "AAAA\n");
+  S.importHome("claude", "peek-notes", "captain", home);
+  const peek = () => (S as any).peekLocal?.("peek-notes");
+  ok(peek()?.state === "same", "fixture: the folder is the newest version", JSON.stringify(peek()));
+  symlinkSync("refs/a.md", join(peekN, "inside-link.md"));
+  ok(peek()?.state === "same", "a link inside the folder is left out of the comparison, as the import's copy leaves it out", JSON.stringify(peek()));
+  rmSync(join(peekN, "inside-link.md"));
+  writeFileSync(join(peekN, "tool.bin"), Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0]));
+  const nat = peek();
+  ok(nat?.state === "unavailable" && /tool\.bin is a native binary/.test(nat.reason ?? ""), "a native binary makes the folder unavailable, as the import refuses it", JSON.stringify(nat));
+  rmSync(join(peekN, "tool.bin"));
+  // the comparison is redone when a file changes in place, even with its size and time put back (its change time moves)
+  ok(peek()?.state === "same", "fixture: the folder is the newest version again");
+  const fa = join(peekN, "refs", "a.md"), ref = join(checkedTempDir("crew-skill-library-ref-"), "times"); writeFileSync(ref, "");
+  const touchR = (from: string, to: string) => execFileSync("/usr/bin/touch", ["-r", from, to]);
+  touchR(fa, ref); const before = statSync(fa); writeFileSync(fa, "BBBB\n"); touchR(ref, fa); const after = statSync(fa);
+  ok(after.mtimeMs === before.mtimeMs && after.size === before.size && after.ino === before.ino, "fixture: the rewritten file keeps its size, time and inode", JSON.stringify([before.mtimeMs, after.mtimeMs]));
+  ok(peek()?.state === "changed", "a file rewritten in place with its size and time restored is seen as changed", JSON.stringify(peek()));
+  // a skill folder that is a link to a folder elsewhere: a reason never shows that folder's real path either
+  const away = join(checkedTempDir("crew-skill-library-away-"), "away-notes"); mkdirSync(away, { recursive: true });
+  writeFileSync(join(away, "SKILL.md"), "---\nname: away-notes\ndescription: notes\n---\n\naway\n");
+  symlinkSync(away, join(home, ".claude", "skills", "away-notes"));
+  S.importHome("claude", "away-notes", "captain", home);
+  writeFileSync(join(away, "SKILL.md"), "---\nname: away-notes\ndescription: notes\n---\n\naway two\n");
+  (S as any).onStaged = (root: string) => { throw new Error(`could not read ${root}/SKILL.md`); };
+  const fa2 = (S as any).followLocal?.("away-notes"); (S as any).onStaged = null;
+  ok(fa2?.state === "unavailable" && fa2.reason === "could not read ~/.claude/skills/away-notes/SKILL.md" && !fa2.reason.includes(realpathSync(away)), "a reason names the folder by its skills-home name, never the real path it links to", JSON.stringify(fa2)); }
 
 console.log(`\nskill-library: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

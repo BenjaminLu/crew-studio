@@ -40,8 +40,9 @@ const FLAGS: [string, RegExp][] = [
 ];
 
 /** One stored version: SKILL.md beside a files/ folder holding the rest of the skill. */
-export function analyzePackage(versionDir: string, files: string[]): PackageInfo {
-  const root = join(versionDir, "files");
+/** filesRoot: where the files are (a version's files/ by default; a skill folder's own root, read without a copy) */
+export function analyzePackage(versionDir: string, files: string[], filesRoot = join(versionDir, "files")): PackageInfo {
+  const root = filesRoot;
   const read = (rel: string) => { try { const st = lstatSync(join(root, rel)); return st.isFile() ? readFileSync(join(root, rel)) : null; } catch { return null; } };
   const skillMd = (() => { try { return readFileSync(join(versionDir, "SKILL.md"), "utf8"); } catch { return ""; } })();
   const warnings: string[] = [];

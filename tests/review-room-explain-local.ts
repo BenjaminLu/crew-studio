@@ -3,13 +3,16 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // "A skill from your own skills folder"; src/skills.ts followLocal, src/domain/review-explain.ts follow). On a real
 // code-firstmate Task stopped at its merge card, with a scripted stub provider, temporary data and a temporary HOME (never the
 // operator's ~/.claude or ~/.codex):
-//   - a changed folder is read before the next run: a new version (same id, next v, same source) that runs with no script
-//     approval to make (a signed decision via local-skills-home, by the captain's own skills folder);
+//   - a confirmation only compares the folder (a GET offer does not even look); the confirmed start records a changed folder as
+//     a new version (same id, next v, same source) that runs with no script approval to make (a signed decision via
+//     local-skills-home, by the captain's own skills folder), and only that version is signed: never one the captain imported;
+//   - a follow-up question never reads the folder; a folder import in a skills home follows it too, and no status, ledger
+//     entry or view carries the home's path;
 //   - a room whose saved pick names an older version runs the newest, and each run records the version and hashes it used;
 //   - a folder that is gone keeps the newest recorded version, and the run's status says so;
 //   - a skill imported from a folder elsewhere is a snapshot: its scripts still ask for the captain's decision.
 //        bun tests/review-room-explain-local.ts
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { harness, suite, until } from "./rt-harness";
@@ -71,34 +74,73 @@ const waitRun = async (n: number, ms = 60000) => { await until(() => { const v =
 const page = (marker: string) => [["out_write", { path: "index.html", content: `<!doctype html><h1>${marker}</h1>` }], ["explain_done", { entry: "index.html", summary: marker }]];
 const generate = async (sid: string) => { const e: any = await refused(() => X.generate(id, { skill: sid }, "captain")); return e?.offer ?? null; };
 
-// ---------- the room picked the skill at v1; then the captain changed the folder ----------
+// ---------- the room picked the skill at v1 (imported by the captain, its scripts never decided) ----------
 X.select(id, "page-local");
 ok(X.view(id).selected?.id === "page-local" && X.view(id).selected?.v === 1, "fixture: the room picked the skill at v1");
+ok(pk.approvals.all("page-local").length === 0, "picking it signs nothing: the version the captain imported stays undecided (a workflow pinned to it is never approved by a room)", JSON.stringify(pk.approvals.all("page-local")));
+const o1 = await generate("page-local");
+ok(o1?.skill?.v === 1 && o1.local?.state === "same" && o1.decide?.state === "pending" && pk.approvals.all("page-local").length === 0, "with the folder unchanged, its confirmation asks for the captain's decision as any skill's does", JSON.stringify(o1 && { v: o1.skill?.v, local: o1.local, decide: o1.decide?.state }));
+
+// ---------- the captain changes the folder: a confirmation compares, only the start records ----------
 writeSkill(folder, "page-local", "SECOND TEXT");
+const g = X.offer(id, "page-local", "generate") as any;
+ok(g?.skill?.v === 1 && g.local?.folder === "~/.claude/skills/page-local" && g.local.state === undefined && libOf("page-local").current === 1 && pk.approvals.all("page-local").length === 0, "a GET offer never reads the folder", JSON.stringify(g && { v: g.skill?.v, local: g.local }));
+const p1 = X.offer(id, "page-local", "generate", undefined, null, { follow: true }) as any, p2 = X.offer(id, "page-local", "generate", undefined, "a different instruction", { follow: true }) as any;
+ok(p1?.local?.state === "changed" && p1.skill.v === 1 && libOf("page-local").current === 1 && libOf("page-local").versions.length === 1 && pk.approvals.all("page-local").length === 0
+  && !existsSync(join(data, "skillpkg", "status", "page-local@v2.json")),
+  "the confirmation's offer (and each edit of it) compares the folder and records nothing: no version, no decision, no prepare", JSON.stringify(p1 && { v: p1.skill?.v, local: p1.local, n: libOf("page-local").versions.length }));
+ok(p1?.decide?.state === "approved" && p1.decide.via === "local-skills-home" && p2?.local?.state === "changed" && p2.hash !== p1.hash, "it says the run will record the folder as the next version, its scripts approved by the captain's own folder", JSON.stringify(p1?.decide));
 const o2 = await generate("page-local");
-const v2 = libOf("page-local");
-ok(v2?.current === 2 && v2.versions.length === 2 && v2.source === v1.source && v2.sourceKind === "home" && v2.sha256 !== v1.sha256, "the next run reads the changed folder: a new version, same id and source", JSON.stringify(v2 && { v: v2.current, source: v2.source }));
-ok(o2?.skill?.id === "page-local" && o2.skill.v === 2 && o2.local?.folder === "~/.claude/skills/page-local" && o2.local.state === "updated", "the confirmation names the new version and the folder it follows", JSON.stringify(o2 && { skill: o2.skill, local: o2.local }));
-ok(o2?.decide?.state === "approved" && o2.decide.via === "local-skills-home", "its scripts need no approval: the decision is recorded by itself, via local-skills-home", JSON.stringify(o2?.decide));
-const ap = pk.approvals.all("page-local").filter((a) => a.v === 2);
-ok(ap.length === 1 && ap[0].v === 2 && ap[0].scripts === "approved" && ap[0].via === "local-skills-home" && ap[0].by === "captain's own skills folder" && ap[0].sha256 === v2.sha256 && ap[0].filesSha256 === v2.filesSha256,
-  "one signed decision, bound to both hashes of the new version, by the captain's own skills folder", JSON.stringify(ap));
+ok(o2?.hash === p1?.hash && libOf("page-local").current === 1, "starting without a confirmation records nothing either; the offer is the one the confirmation showed", JSON.stringify({ o2: o2?.hash, p1: p1?.hash }));
 script.push(page("made by the second text"));
 await X.generate(id, { skill: "page-local", confirm: o2?.hash }, "captain");
 const run1 = await waitRun(1);
+const v2 = libOf("page-local");
+ok(v2?.current === 2 && v2.versions.length === 2 && v2.source === v1.source && v2.sourceKind === "home" && v2.sha256 !== v1.sha256, "the confirmed start read the changed folder: a new version, same id and source", JSON.stringify(v2 && { v: v2.current, source: v2.source }));
+const ap = pk.approvals.all("page-local");
+ok(ap.length === 1 && ap[0].v === 2 && ap[0].scripts === "approved" && ap[0].via === "local-skills-home" && ap[0].by === "captain's own skills folder" && ap[0].sha256 === v2.sha256 && ap[0].filesSha256 === v2.filesSha256,
+  "one signed decision, for the version the folder read recorded, bound to both its hashes; v1 is never signed", JSON.stringify(ap));
 ok(run1?.status === "done" && run1.skill.id === "page-local" && run1.skill.v === 2 && run1.skill.sha256 === v2.sha256 && run1.skill.filesSha256 === v2.filesSha256, "a room whose pick named v1 ran the newest version, and the run records its version and both hashes", JSON.stringify(run1 && { status: run1.status, error: run1.error, skill: run1.skill }));
-ok(run1?.local?.folder === "~/.claude/skills/page-local" && run1.local.state === "same" && run1.local.v === 2, "the run keeps what Studio found in the folder when it started (v2, read at the confirmation)", JSON.stringify(run1?.local));
+ok(run1?.local?.folder === "~/.claude/skills/page-local" && run1.local.state === "updated" && run1.local.v === 2 && run1.local.from === 1, "the run keeps what Studio found in the folder when it started (v1 → v2)", JSON.stringify(run1?.local));
 ok(prompts.some((p) => p.includes("SECOND TEXT")) && !prompts.some((p) => p.includes("FIRST TEXT")), "the skill's text the run got is the folder as it is now");
 const vw: any = X.view(id);
 ok(vw.versions.at(-1)?.skill?.v === 2 && vw.selected?.v === 2, "the version made records the skill version; the room's pick is the newest", JSON.stringify({ ver: vw.versions.at(-1)?.skill, sel: vw.selected }));
 ok(vw.skills.find((s: any) => s.id === "page-local")?.local === "~/.claude/skills/page-local", "the room's picker lists the folder the skill follows");
 const ledger = E.trusted(r.id).entries.filter((x: any) => x.record === "review-room-explain-start") as any[];
-ok(ledger.at(-1)?.data?.skill?.v === 2 && ledger.at(-1)?.data?.skill?.sha256 === v2.sha256 && ledger.at(-1)?.data?.local?.v === 2, "the ledger names the version, its hash and the folder read", JSON.stringify(ledger.at(-1)?.data?.skill));
+ok(ledger.at(-1)?.data?.skill?.v === 2 && ledger.at(-1)?.data?.skill?.sha256 === v2.sha256 && ledger.at(-1)?.data?.local?.state === "updated", "the ledger names the version, its hash and the folder read", JSON.stringify(ledger.at(-1)?.data?.skill));
 
 // ---------- the same folder again: nothing new, nothing asked ----------
 const decisions = pk.approvals.all("page-local").length;
 const o3 = await generate("page-local");
-ok(o3?.skill?.v === 2 && libOf("page-local").current === 2 && o3.local?.state === "same" && pk.approvals.all("page-local").length === decisions, "an unchanged folder adds no version and no decision", JSON.stringify(o3 && { v: o3.skill.v, local: o3.local }));
+ok(o3?.skill?.v === 2 && libOf("page-local").current === 2 && o3.local?.state === "same" && o3.decide?.state === "approved" && pk.approvals.all("page-local").length === decisions, "an unchanged folder adds no version and no decision", JSON.stringify(o3 && { v: o3.skill.v, local: o3.local }));
+
+// ---------- a question about the page never reads the folder (it runs Studio's question frame, not the skill) ----------
+writeSkill(folder, "page-local", "THIRD TEXT");
+const qa: any = await refused(() => X.ask(id, { question: "Why round here?" }, "captain"));
+ok(qa?.code === "confirm_required" && libOf("page-local").current === 2 && libOf("page-local").versions.length === 2, "a follow-up question records no version of the skill", JSON.stringify({ code: qa?.code, v: libOf("page-local").current }));
+writeSkill(folder, "page-local", "SECOND TEXT");
+
+// ---------- the folder changes after the captain confirmed (while Studio reads this machine's models before the start) ----------
+// whatever changed, the start compares first and records nothing: no version, no decision; it asks again for the folder as it is
+const baseRefresh = E.deps.refreshUsable; let onRefresh: (() => void) | null = null;
+E.deps.refreshUsable = (async (...args: any[]) => { const f = onRefresh; onRefresh = null; f?.(); return (baseRefresh as any)?.(...args); }) as any;
+const nVersions = () => libOf("page-local").versions.length, nDecisions = () => pk.approvals.all("page-local").length;
+writeSkill(folder, "page-local", "FOURTH TEXT");
+const pa = X.offer(id, "page-local", "generate", undefined, null, { follow: true }) as any, va = nVersions(), da = nDecisions(), runsA = X.view(id).runs.length;
+ok(pa?.local?.state === "changed", "fixture: the captain confirms a changed folder", JSON.stringify(pa?.local));
+// a: a script appears after the confirmation
+onRefresh = () => put(folder, "scripts/extra.py", "print('a script the captain never saw')\n");
+const ea: any = await refused(() => X.generate(id, { skill: "page-local", confirm: pa?.hash }, "captain"));
+ok(ea?.code === "confirm_required" && nVersions() === va && nDecisions() === da && X.view(id).runs.length === runsA && ea.offer?.local?.state === "changed",
+  "a script added after the confirmation: nothing recorded, nothing approved, nothing run; the room asks again", JSON.stringify({ code: ea?.code, versions: nVersions(), decisions: nDecisions() }));
+rmSync(join(folder, "scripts", "extra.py"));
+// b: only the text changes after the confirmation (the scripts run with the same things)
+const pb = X.offer(id, "page-local", "generate", undefined, null, { follow: true }) as any;
+onRefresh = () => writeSkill(folder, "page-local", "FIFTH TEXT");
+const eb: any = await refused(() => X.generate(id, { skill: "page-local", confirm: pb?.hash }, "captain"));
+ok(eb?.code === "confirm_required" && nVersions() === va && nDecisions() === da && X.view(id).runs.length === runsA,
+  "only the text changed after the confirmation: still nothing recorded or run; the room asks again", JSON.stringify({ code: eb?.code, versions: nVersions(), runs: X.view(id).runs.length - runsA }));
+E.deps.refreshUsable = baseRefresh; writeSkill(folder, "page-local", "SECOND TEXT");
 
 // ---------- the folder is gone: the newest recorded version runs, and the run says so ----------
 renameSync(folder, `${folder}-moved`);
@@ -112,6 +154,24 @@ ok(run2?.progress?.some((p: any) => p.local && /could not read ~\/\.claude\/skil
 ok(!JSON.stringify(run2).includes(home), "the status names the folder with the home shortened, never the home path");
 renameSync(`${folder}-moved`, folder);
 
+// ---------- a folder import of a folder in the skills home follows it too; gone, nothing shows the home's path ----------
+const fk = join(home, ".claude", "skills", "page-folder");
+writeSkill(fk, "page-folder", "FOLDER TEXT");
+S.importFolder(fk, "captain");
+ok(libOf("page-folder")?.local?.folder === "~/.claude/skills/page-folder" && libOf("page-folder").sourceKind === "folder", "a folder import of a folder in ~/.claude/skills follows it", JSON.stringify(libOf("page-folder")?.local));
+rmSync(fk, { recursive: true, force: true });
+const of = await generate("page-folder");
+ok(of?.local?.state === "unavailable" && of.local.reason === "no folder at ~/.claude/skills/page-folder", "its confirmation says the folder is not there, by its skills-home name", JSON.stringify(of?.local));
+script.push(page("made while the folder import was gone"));
+await X.generate(id, { skill: "page-folder", confirm: of?.hash, skillDecision: "scripts" }, "captain");
+const run3 = X.view(id).runs.at(-1); const run3done = await waitRun(run3.n);
+const led3 = E.trusted(r.id).entries.filter((x: any) => x.record === "review-room-explain-start").at(-1) as any;
+ok(run3done?.status === "done" && run3done.local?.state === "unavailable" && run3done.local.reason === "no folder at ~/.claude/skills/page-folder" && run3done.progress.some((p: any) => p.local && /could not read ~\/\.claude\/skills\/page-folder \(no folder at ~\/\.claude\/skills\/page-folder\)/.test(p.text)),
+  "the run's reason and status line name the folder by its skills-home name", JSON.stringify(run3done && { status: run3done.status, error: run3done.error, local: run3done.local }));
+const realHome = realpathSync(home);
+ok(![JSON.stringify(run3done), JSON.stringify(led3?.data), JSON.stringify(X.view(id))].some((t) => t.includes(home) || t.includes(realHome)) && led3?.data?.local?.reason === "no folder at ~/.claude/skills/page-folder",
+  "the run, the ledger and the room's view never carry the home's path", JSON.stringify(led3?.data?.local));
+
 // ---------- a skill from a folder elsewhere is a snapshot: its scripts ask, as before ----------
 const elsewhere = join(mkdtempSync(join(tmpdir(), "crew-skill-elsewhere-")), "page-zip");
 writeSkill(elsewhere, "page-zip", "ZIP TEXT");
@@ -121,6 +181,18 @@ ok(z?.local === null && z.sourceKind === "folder", "a folder outside the skills 
 writeSkill(elsewhere, "page-zip", "ZIP TEXT CHANGED");
 const oz = await generate("page-zip");
 ok(oz?.skill?.v === 1 && oz.decide?.state === "pending" && pk.approvals.all("page-zip").length === 0 && libOf("page-zip").current === 1, "its folder is not read again and its scripts still ask for the captain's decision", JSON.stringify(oz && { v: oz.skill?.v, decide: oz.decide?.state }));
+
+// ---------- a copy of the built-in baton that follows the captain's folder never starts by itself, even byte for byte ----------
+{ const { cpSync } = await import("node:fs"); const { isPinnedBaton } = await import("../src/domain/review-baton");
+  const sb = join(home, ".claude", "skills", "studio-baton"), shipped = readFileSync(join(root, "packs/core/skills/studio-baton/SKILL.md"), "utf8");
+  cpSync(join(root, "packs/core/skills/studio-baton"), sb, { recursive: true });
+  // imported under the built-in's id (its own name), then the folder put back to the shipped bytes: a follow keeps the id
+  writeFileSync(join(sb, "SKILL.md"), shipped.replace(/^name: .*$/m, "name: studio-baton") + "\nThe captain's own line.\n"); S.importHome("claude", "studio-baton", "captain", home);
+  writeFileSync(join(sb, "SKILL.md"), shipped); S.followLocal("studio-baton");
+  const bt = libOf("studio-baton");
+  ok(isPinnedBaton(bt) && bt.local?.folder === "~/.claude/skills/studio-baton", "fixture: the newest studio-baton has the pinned hashes and follows the captain's folder", JSON.stringify(bt && { v: bt.current, local: bt.local }));
+  X.select(id, "studio-baton"); const au = X.view(id).auto;
+  ok(au?.due === false && au.why === "unpinned", "it does not start by itself on opening: only the built-in as shipped does", JSON.stringify(au)); }
 
 H.stop();
 end();
