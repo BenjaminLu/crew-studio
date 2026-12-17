@@ -2,8 +2,8 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // A Mission's lead agent comes back to its Claude Code conversation after Studio stops and starts again, and the Mission's
 // PR tracking carries on (src/terminals.ts, src/missions.ts MissionLead, src/mission-autolink.ts; docs/units/web-terminal.md
 // "Coming back after Studio restarts", docs/units/missions.md "PRs Studio links by itself"), on temporary data with a
-// stand-in `claude` (a shell script: it records its arguments and its CREW_STUDIO_MISSION, says "No conversation found"
-// for a conversation marked gone, as Claude Code does; no model is called, and HOME is a temporary folder, so nothing
+// stand-in `claude` (a shell script: it records its arguments and its CREW_STUDIO_MISSION, and for a conversation marked
+// gone replays Claude Code 2.1.351's recorded refusal byte for byte, tests/fixtures; no model is called, and HOME is a temporary folder, so nothing
 // reaches the real ~/.claude or ~/.codex). Studio stopping and starting is Terminals.shutdown, then a new Terminals on the
 // same data and its resumeLeads (what src/server.ts calls once it listens); a SIGKILL is a record left open.
 //   the first start passes a new --session-id and the brief, and records the conversation on the Mission and the terminal;
@@ -45,7 +45,7 @@ writeFileSync(join(bin, "claude"), `#!/bin/sh
 M="$CREW_STUDIO_MISSION"; : > "${out}/args-$M"
 for a in "$@"; do printf '%s\\000' "$a" >> "${out}/args-$M"; done
 printf '%s' "$M" > "${out}/env-$M"
-prev=""; for a in "$@"; do if [ "$prev" = "--resume" ] && [ -e "${out}/gone-$a" ]; then printf 'No conversation found with session ID: %s\\n' "$a"; exit 1; fi; prev="$a"; done
+prev=""; for a in "$@"; do if [ "$prev" = "--resume" ] && [ -e "${out}/gone-$a" ]; then LC_ALL=C sed "s/11111111-2222-4333-8444-555555555555/$a/" "${join(import.meta.dir, "fixtures", "claude-2.1.351-resume-refused.bin")}"; exit 1; fi; prev="$a"; done
 if [ -e "$PWD/.exit-now" ]; then printf 'all done\\n'; exit 0; fi
 printf 'Lead agent ready\\n> '
 while read line; do printf 'You said: %s\\n> ' "$line"; done

@@ -19,7 +19,12 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as TERMINALS from "../src/terminals";
 import { Terminals, terminalRoutes, type TermView } from "../src/terminals";
+// read through the module, so a build without them fails these checks one by one instead of failing to load
+const noConversation = (raw: string, id: string): unknown => (TERMINALS as any).noConversation?.(raw, id);
+const trustPrompt = (raw: string): unknown => (TERMINALS as any).trustPrompt?.(raw);
+import { stripAnsi } from "../src/terminal-state";
 import { missionPort } from "../src/terminal-missions";
 import { MissionStore } from "../src/missions";
 import { createMissionRoutes } from "../src/mission-routes";
@@ -32,19 +37,24 @@ const until = async (f: () => any, ms = 8000) => { const t0 = Date.now(); while 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "crew-lead-edges-"))), home = join(root, "home"), bin = join(root, "bin"), out = join(root, "out");
 for (const d of [home, bin, out, join(home, ".claude"), join(home, ".codex")]) mkdirSync(d, { recursive: true });
 const before = JSON.stringify(require("node:fs").readdirSync(join(home, ".claude")));
-// the stand-in: its arguments by Mission; for `--resume <id>` with a mode file mode-<id>, that case
+// what Claude Code 2.1.351 printed, recorded byte for byte in a PTY at 120x32 (tests/fixtures): its refusal of
+// `--resume <an unknown id>` in a trusted folder (exit 1), and its trust prompt in an untrusted one (the folder's path
+// replaced by a placeholder of the same length; the refusal's id is FIXED, swapped for the id resumed)
+const FIXED = "11111111-2222-4333-8444-555555555555", REFUSED = join(import.meta.dir, "fixtures", "claude-2.1.351-resume-refused.bin"), TRUST = join(import.meta.dir, "fixtures", "claude-2.1.351-trust-prompt.bin");
+// the stand-in: its arguments by Mission; for `--resume <id>` with a mode file mode-<id>, that case (gone and trust replay
+// the recorded bytes)
 writeFileSync(join(bin, "claude"), `#!/bin/sh
 M="$CREW_STUDIO_MISSION"; : > "${out}/args-$M"
 for a in "$@"; do printf '%s\\000' "$a" >> "${out}/args-$M"; done
 sid=""; prev=""; for a in "$@"; do [ "$prev" = "--resume" ] && sid="$a"; prev="$a"; done
 mode=""; [ -n "$sid" ] && [ -e "${out}/mode-$sid" ] && mode=$(cat "${out}/mode-$sid")
 case "$mode" in
-  gone) printf 'No conversation found with session ID: %s\\n' "$sid"; exit 1;;
+  gone) LC_ALL=C sed "s/${FIXED}/$sid/" "${REFUSED}"; exit 1;;
   wrapper) printf 'env: node: No such file or directory\\n'; exit 127;;
   other) printf 'Error: session %s not found in the cache, retrying is not possible\\n' "$sid"; exit 1;;
   late) printf 'Resumed. Earlier in this conversation:\\n> '; sleep 6; printf '\\nNo conversation found with session ID: %s\\n' "$sid"; exit 1;;
   ctrlc) trap 'exit 130' INT;;
-  trust) printf 'Quick safety check: Is this a project you created or one you trust?\\n \\342\\235\\257 1. Yes, I trust this folder\\n   2. No, exit\\n'; read ans;;
+  trust) cat "${TRUST}"; read ans;;
 esac
 printf 'Lead agent ready\\n> '
 while read line; do printf 'You said: %s\\n> ' "$line"; done
@@ -205,6 +215,13 @@ try {
     P.svc.shutdown(); }
   ok(JSON.stringify(require("node:fs").readdirSync(join(home, ".claude"))) === before, "nothing was written to the (temporary) ~/.claude");
 } catch (e: any) { ok(false, "mission-lead-resume-edges threw", e?.stack ?? String(e)); }
+// ======== the recorded bytes themselves ========
+try {
+  const refused = readFileSync(REFUSED, "utf8"), trust = readFileSync(TRUST, "utf8");
+  ok(stripAnsi(refused).startsWith("No conversation found with session ID: "), "stripAnsi takes ESC 7, ESC 8 and ESC ( B whole: the refusal's text starts its row", JSON.stringify(stripAnsi(refused).slice(0, 60)));
+  ok(noConversation(refused, FIXED) === true && noConversation(refused, "11111111-2222-4333-8444-555555555556") === false, "Claude Code 2.1.351's recorded refusal is read as one, for its own id only");
+  ok(trustPrompt(trust) === true && trustPrompt(refused) === false && noConversation(trust, FIXED) === false, "its recorded trust prompt (spaces drawn as cursor moves) is read as one; neither is read as the other");
+} catch (e: any) { ok(false, "the recorded bytes threw", e?.stack ?? String(e)); }
 finally { for (const st of all) { try { for (const t of st.svc.list()) if (t.running) st.svc.kill(t.id); st.svc.shutdown(); } catch {} } try { rmSync(root, { recursive: true, force: true }); } catch {} }
 console.log(`\nmission-lead-resume-edges: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

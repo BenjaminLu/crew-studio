@@ -43,8 +43,9 @@ const COST = /\$\s?\d|\bcost\b|\bUSD\b|\bprice\b|\btokens?\b|成本|費用|花�
 const E = "\\033";
 writeFileSync(join(bin, "claude"), [
   "#!/bin/sh",
-  // a folder marked .trust-once: Claude Code's trust prompt first, answered by a line (the mark goes)
-  "if [ -e .trust-once ]; then rm -f .trust-once; printf 'Quick safety check: Is this a project you created or one you trust?\\n \\342\\235\\257 1. Yes, I trust this folder\\n'; read ans; fi",
+  // a folder marked .trust-once: Claude Code 2.1.351's trust prompt first (its bytes as recorded, tests/fixtures), answered by
+  // a line (the mark goes)
+  `if [ -e .trust-once ]; then rm -f .trust-once; cat '${join(here, "fixtures", "claude-2.1.351-trust-prompt.bin")}'; read ans; fi`,
   `printf '${E}[38;5;173m✻${E}[0m ${E}[1mWelcome to Claude Code${E}[0m (stand-in)\\n\\n'`,
   `printf '${E}[2m> You are the lead agent of a Crew Studio Mission…${E}[0m\\n\\n'`,
   `printf '${E}[38;5;173m●${E}[0m I will carry Payments migration: 2 pull requests in acme/ledger and acme/app.\\n\\n'`,

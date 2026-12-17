@@ -946,9 +946,10 @@ const termsOf = (id) => (window.crewTerminals?.list || []).filter((t) => t.missi
 const liveLead = (id) => termsOf(id).find((t) => t.role === "lead" && t.running) || null;
 /** the newest lead terminal of the Mission, running or not */
 const lastLead = (id) => termsOf(id).filter((t) => t.role === "lead").sort((a, b) => String(b.startedAt || "").localeCompare(String(a.startedAt || "")))[0] || null;
-/** 開工 would resume the lead's last conversation: a session really exists (the Mission says so, and its newest lead carries
- *  one that did not fail to resume; a lead from before session ids carries none) */
-const resumable = (m, id) => { const l = lastLead(id); return (m.lead ? !!m.lead.resumable : true) && !!l?.conversation && !l.resumeError; };
+/** 開工 would resume the lead's last conversation: a session really exists. The Mission says so; its newest lead listed,
+ *  when there is one, carries one that did not fail to resume (a lead from before session ids carries none). With no lead
+ *  listed (ended long ago, removed), the Mission's word stands */
+const resumable = (m, id) => { const l = lastLead(id); return l ? (m.lead ? !!m.lead.resumable : true) && !!l.conversation && !l.resumeError : !!m.lead?.resumable; };
 // A Mission whose lead had a conversation gets it back on 開工 (the server resumes it); 開新對話 (fresh) starts a new one.
 async function startLead(id, fresh = false) {
   if (MS.leading) return; MS.leading = id; MS.errs.delete(`${id}:lead`); release(); own();

@@ -271,7 +271,11 @@ again (a deploy, a quit, a reboot), and the Mission's PR tracking must carry on.
 - **A resume Claude Code refuses**: Claude Code prints its own line `No conversation found with session ID: <that id>`
   and exits 1, about a second after its start. Only that exact line, alone on its row, in the lead's first output (the
   first 5 s after its start, or after the trust prompt's answer, never the old conversation it redraws later), with an
-  exit code other than 0, counts. Then the terminal ends visibly, a line `[Crew Studio] Claude Code could not resume the lead's earlier
+  exit code other than 0, counts. Both this line and the trust prompt are read from the rows the output leaves
+  (`rowBreaks`, then `screenLines`, with every space taken out: 2.1.351 prints the refusal after `ESC 7` / `ESC 8` and in
+  colour, and draws the trust prompt's spaces as cursor moves along the row), never from the raw text.
+  `tests/fixtures/claude-2.1.351-resume-refused.bin` and `claude-2.1.351-trust-prompt.bin` are those two screens as the
+  real CLI wrote them in a PTY at 120x32, which the tests' stand-in replays. Then the terminal ends visibly, a line `[Crew Studio] Claude Code could not resume the lead's earlier
   conversation (exit N): the next 開工 starts a new one.` in its output, the same sentence as `resumeError` on its view and
   in its record, and the Mission page's amber line says 「主 agent 接不回上次的對話：開工會開新對話」 with 開工. The Mission's `session` becomes null, so the
   next 開工 starts fresh with the brief. Any other quick end (a forced update, a wrapper that exits 127, another error, the

@@ -251,20 +251,30 @@ type Term = TermView & { proc: any; ring: Ring; tail: string; rawTail: string; l
   hook?: { token: string; files: string[] } | null;
   /** a lead's Claude Code session id (the conversation it carries), in its record; never in a view */
   session?: string | null;
-  /** a resumed lead's first output as plain text, read for Claude Code's own "No conversation found with session ID: <id>"
+  /** a resumed lead's first output as it came (escapes and all), read for Claude Code's own "No conversation found with session ID: <id>"
    *  line and its trust prompt: kept for RESUME_SCAN_MS from its start (again from the trust prompt's answer), never after,
    *  so the old conversation Claude Code redraws is never read for it */
-  early?: { from: number; text: string } | null };
+  early?: { from: number; raw: string } | null };
 /** A launch Studio makes itself (never taken from a request body): the lead's role, its arguments (the model and either the
  *  brief with a new session id, or --resume of the Mission's conversation; made by the server) and the command line shown. */
 type OwnLaunch = { role: "lead"; model: string; args: string[]; shown: string; session: string; resume: boolean };
 /** How long a resumed lead's first output is read for Claude Code's own refusal and its trust prompt. */
 export const RESUME_SCAN_MS = 5_000;
-/** Claude Code's own refusal of `--resume <id>` (exit 1, before it draws anything else): that exact line, alone on its row. */
-export const noConversation = (id: string) => new RegExp(`(?:^|\n)[ \t]*No conversation found with session ID: ${id.replace(/[^0-9a-f-]/gi, "")}[ \t]*(?:\r?\n|$)`, "i");
+/** The rows a terminal's raw output leaves, as plain text (rowBreaks, then screenLines: escapes gone, a carriage return
+ *  rewrites its row). Claude Code draws a row's spaces as cursor moves along it, so the rows are read with every space
+ *  taken out: what they say, not how they were drawn. */
+const squeezedRows = (raw: string) => screenLines(rowBreaks(raw)).map((l) => l.replace(/\s+/g, ""));
+/** Claude Code's own refusal of `--resume <id>` (2.1.351: in red, after ESC 7 / ESC 8, exit 1, before it draws anything
+ *  else): a row that is exactly `No conversation found with session ID: <id>`. */
+export function noConversation(raw: string, id: string): boolean {
+  const want = `noconversationfoundwithsessionid:${id}`.toLowerCase();
+  return squeezedRows(raw).some((l) => l.toLowerCase() === want);
+}
 /** Claude Code's folder trust prompt (2.x: "Quick safety check: Is this a project you created or one you trust?",
- *  "Yes, I trust this folder"; older: "Do you trust the files in this folder?"), read with its whitespace folded. */
-export const TRUST_PROMPT = /Is this a project you created or one you trust|Yes, I trust this folder|Do you trust the files in this folder/i;
+ *  "Yes, I trust this folder"; older: "Do you trust the files in this folder?"), read over its rows with every space out. */
+export function trustPrompt(raw: string): boolean {
+  return /Isthisaprojectyoucreatedoroneyoutrust|Yes,Itrustthisfolder|Doyoutrustthefilesinthisfolder/i.test(squeezedRows(raw).join(""));
+}
 /** A launch: `mission` and `cwd` (a folder that Mission knows); `from` (a terminal: its Mission and folder, for a new tab or a
  *  split); or the older `project` (its folder, no Mission), still taken from an older page or a script. */
 export type CreateSpec = { mission?: string; cwd?: string; from?: string; project?: string; preset?: string | null; command?: string | null; args?: string[]; cols?: number; rows?: number;
@@ -620,7 +630,7 @@ export class Terminals {
     const command = run ? run.shown : spec.preset ? [preset === "shell" ? this.shell() : PRESETS.find((p) => p.id === preset)!.bin, ...argv.slice(1)].join(" ") : String(spec.command).trim();
     const shown = new LinkRedactor().whole(command);
     const t: Term = { id, mission, role: launch?.role ?? null, own: launch, hook, cwd, project, preset, kind, label, command: shown, by, startedAt: new Date().toISOString(), endedAt: null, exitCode: null, signal: null,
-      state: "working", reason: "starting", ask: null, cols, rows, running: true, transcriptTruncated: false, restored: false, stopped: null, resumed: !!launch?.resume, resumeError: null, resumeTrust: false, conversation: false, session: launch?.session ?? null, early: launch?.resume ? { from: Date.now(), text: "" } : null, git: { start: gitFacts(cwd, project.base), end: null }, review: null, line: "", lineAt: null, inputs: [],
+      state: "working", reason: "starting", ask: null, cols, rows, running: true, transcriptTruncated: false, restored: false, stopped: null, resumed: !!launch?.resume, resumeError: null, resumeTrust: false, conversation: false, session: launch?.session ?? null, early: launch?.resume ? { from: Date.now(), raw: "" } : null, git: { start: gitFacts(cwd, project.base), end: null }, review: null, line: "", lineAt: null, inputs: [],
       proc: null, ring: new Ring(this.cap), tail: "", rawTail: "", lastChunk: "", lastOutAt: Date.now(), sawOutput: false, subs: new Set(),
       decoder: new TextDecoder(), redactor: new SecretWindow(false), tFile: this.keepTranscripts ? join(this.dir, `${id}.log`) : null, tBytes: 0, timer: null, spec: { ...again(spec, { mission, cwd, project }, cols, rows), ...(round ? { round } : {}) }, seen: new Set(), linkSeen: false, transcriptName: null };
     if (t.tFile) writeFileSync(t.tFile, "", { mode: 0o600 });
@@ -660,8 +670,8 @@ export class Terminals {
   /** A resumed lead's first output: kept for Claude Code's own refusal, and its trust prompt said on the view. */
   private scanEarly(t: Term, text: string) {
     const e = t.early!; if (Date.now() - e.from > RESUME_SCAN_MS) { t.early = null; return; }
-    e.text = (e.text + stripAnsi(text)).slice(-16384);
-    if (t.running && t.resumed && !t.resumeTrust && TRUST_PROMPT.test(e.text.replace(/\s+/g, " "))) { t.resumeTrust = true; this.pushMeta(t); this.changed(); }
+    e.raw = (e.raw + text).slice(-65536);
+    if (t.running && t.resumed && !t.resumeTrust && trustPrompt(e.raw)) { t.resumeTrust = true; this.pushMeta(t); this.changed(); }
   }
   /** Every Remote Control link in the recent output is learned, to be removed; one still at the very end counts once the
    *  output pauses (the newest, then the others on the screen: boxes side by side). */
@@ -738,7 +748,7 @@ export class Terminals {
    *  stop) shows what it printed and keeps the conversation. */
   private couldNotResume(t: Term) {
     if (!t.own?.resume || !t.session || t.userStopped || t.stopped || t.exitCode === null || t.exitCode === 0) return false;
-    return !!t.early && noConversation(t.session).test(t.early.text.replace(/\r/g, ""));
+    return !!t.early && noConversation(t.early.raw, t.session);
   }
   /** It ends visibly: a line in its output and its view's `resumeError` say why; the Mission's conversation is dropped (when it
    *  is still this one), so the next 開工 starts a new one, with the brief. */
@@ -892,7 +902,7 @@ export class Terminals {
     t.proc.terminal.write(data);
     // a line the captain sent (a terminal's own answers to the program's queries carry no Enter)
     // at the trust prompt, the answer only ends that wait (the first output is read again after it); else the go ends `resumed`
-    if (/[\r\n]/.test(data) && (t.resumed || t.resumeTrust)) { if (t.resumeTrust) { t.resumeTrust = false; t.early = { from: Date.now(), text: "" }; } else t.resumed = false; this.pushMeta(t); this.changed(); }
+    if (/[\r\n]/.test(data) && (t.resumed || t.resumeTrust)) { if (t.resumeTrust) { t.resumeTrust = false; t.early = { from: Date.now(), raw: "" }; } else t.resumed = false; this.pushMeta(t); this.changed(); }
     this.recordInput(t, data);
   }
   /**
