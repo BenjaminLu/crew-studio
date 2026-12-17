@@ -156,10 +156,14 @@ try {
     await w.screenshot({ path: join(shots, "local-2-confirm.png") });
     await w.keyboard.press("Escape");
     LX.running = 2; LX.runs = [...LX.runs, run(2, "generate", "running", { skill: { id: "walkthrough", v: 2, name: "walkthrough", sha256: "x" }, local: { folder: FOLDER, state: "unavailable", v: 2, reason: `no folder at ${FOLDER}` },
-      progress: [{ at: "t", text: "Studio is reading the materials (read-only)" }, { at: "t", text: `Studio could not read ${FOLDER} (no folder at ${FOLDER}): this run uses the newest recorded version, v2`, local: true }] })];
+      progress: [{ at: "t", text: "Studio is reading the materials (read-only)" }, { at: "t", text: "RAW-SERVER-LINE", local: true }] })];
     await w.evaluate((id) => window.crewRoomExplain.load(id), ID); await w.waitForSelector("[data-explain-genstrip]", { timeout: 8000 });
+    // the line is drawn by the page from the run's own record (run.local), in the captain's language: never the server's raw text
     const strip = await w.$eval("[data-explain-genstrip]", (e) => e.textContent);
-    ok(/Studio could not read ~\/\.claude\/skills\/walkthrough .*newest recorded version, v2/.test(strip), "while it runs, its status line says the folder could not be read and which version runs", strip);
+    ok(/Studio could not read ~\/\.claude\/skills\/walkthrough \(it is not there\): this run uses the newest recorded version, v2/.test(strip) && !strip.includes("RAW-SERVER-LINE"), "while it runs, its status line says the folder could not be read and which version runs", strip);
+    await w.evaluate(() => setLang("zh-TW", false)); await w.waitForTimeout(200);
+    const stripZh = await w.$eval("[data-explain-genstrip]", (e) => e.textContent); await w.evaluate(() => setLang("en", false));
+    ok(/Studio 讀不到 ~\/\.claude\/skills\/walkthrough（資料夾不在了）：這次用 Studio 記錄的最新版本 v2/.test(stripZh), "the same line in the captain's language", stripZh);
     await co.close(); }
   // ---------- a room from before: its whiteboard is not drawn; the page says so and offers the room's record as a file ----------
   { const co = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });

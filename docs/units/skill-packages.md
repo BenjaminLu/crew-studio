@@ -71,11 +71,14 @@ A later line for the same hashes supersedes; an edited or forged line is ignored
   room as `card`, the host Task as `run`) bound to the hashes shown, once the run is admitted. Approving it there prepares
   it as below, and the run waits for that prepare before its first round; text only keeps `skill_run` out of the run.
 - **Decided by the captain's own skills folder.** A skill that follows a folder in the captain's skills home
-  (docs/units/review-room.md, "A skill from your own skills folder") is the captain's own code: each version the review room
-  reads from that folder is recorded `approved` before its run, `by: "captain's own skills folder"`, `via:
-  "local-skills-home"`, bound to both hashes, beside the built-in baton's `via: "builtin-pin"`. A version the captain already
-  decided keeps that decision. Only the decision is automatic: the scripts still run in the round sandbox, through Studio's
-  egress proxy, with the same caps.
+  (docs/units/review-room.md, "A skill from your own skills folder") is the captain's own code. When a review-room generation
+  of it starts, the version that start's read of the folder recorded (`by: "captain's own skills folder"`) is recorded
+  `approved`, `by: "captain's own skills folder"`, `via: "local-skills-home"`, bound to both hashes, beside the built-in baton's
+  `via: "builtin-pin"`. The rule is narrow, because a decision is Studio-wide: only a version the folder read recorded is
+  signed, and only when a run starts. A pick, an offer, a question or a fallback to an older version signs nothing, and a
+  version the captain imported by hand and never decided stays undecided (a workflow node pinned to it still blocks and asks),
+  whichever room uses it. A version already decided keeps its decision. Only the decision is automatic: the scripts still run
+  in the round sandbox, through Studio's egress proxy, with the same caps.
 - Studio-wide per version hash: decided once, never asked again. A new version (any changed file) has no decision and
   inherits nothing, its hosts included. Until it is decided it blocks where it is pinned.
 - **Dispatch (captain)**: an undecided script skill blocks the round before its agent starts, outcome `blocked`, with the
