@@ -203,6 +203,23 @@ starts is a terminal the captain sees under it, reads, answers and stops; never 
 - **Subagents get no pane and no row**: the lead dispatches them with its CLI's Task tool, and the captain sees them in the
   lead's output, as Claude Code draws them (「claude cli主agent下方看的到subagent」).
 - **Labels**: the lead is "Lead agent" (主 agent) wherever it is named; the command line shown names the brief, never its text.
+- **Its pull requests come in by themselves** (2026-12-17: no plan form, no command the agent must remember;
+  `src/mission-autolink.ts`, docs/units/missions.md "PRs Studio links by itself"). The lead also starts with
+  `--settings <data>/terminals/hooks/<id>.settings.json` (after the permission mode; Claude Code merges it with the
+  captain's own settings): one `PostToolUse` hook on the `Bash` tool, `timeout` 5 s, whose command is fixed text,
+  `/usr/bin/curl -q -K '<data>/terminals/hooks/<id>.curl' --data-binary @- >/dev/null 2>&1; exit 0`. The curl config holds
+  the address (`http://127.0.0.1:<port>/api/terminals/<id>/hook`), the header `x-crew-hook: <token>`, `connect-timeout = 1`,
+  `max-time = 3` and `output = /dev/null`; `-q` skips `~/.curlrc`. The tool call's JSON goes on curl's stdin and never
+  through a shell; neither the address nor the token is on a command line (`ps`). The hook never holds up or breaks the
+  agent: at most a few seconds, silent, always exit 0, nothing at all when Studio is down. Both files are 0600 in a 0700
+  folder; they are removed when the lead ends (and when Studio stops; any left by a crash are removed at the next start),
+  and the token then opens nothing. The token is 32 random bytes per lead terminal, kept in memory: it authorizes
+  `POST /api/terminals/<that id>/hook` and nothing else; Studio's session (cookie or `x-crew-session`), a page (any
+  `Origin`, a `Sec-Fetch-Site` other than `none`), a phone and another terminal's token are refused (403 `hookToken` /
+  `hookOnly`). The route answers 204 at once (body capped at 1 MiB, 413 past it; 400 for no JSON) and hands the payload,
+  untrusted, to the autolink after the answer. The command line shown says `--settings <Studio's PR hook>`.
+  The lead's environment also has `CREW_STUDIO_MISSION=<its Mission>`: `crew-studio run start` there files the run it
+  proposes under the Mission (docs/units/cli.md). Restart makes a new hook and token, as it makes a new terminal.
 
 ## Workflow rounds: read-only sandbox panes
 
@@ -448,6 +465,8 @@ starts ("Not sandboxed: runs with your user's full permissions in <path>"). What
   older page still sends is ignored.
 - `POST /api/terminals` `{mission, round, preset}`: "Take over in Terminal": in that Task's worktree (above).
 - `POST /api/terminals/lead` `{mission, model?, cols?, rows?}`: the Mission's lead agent (above); answers `{terminal, existing, model, label}`.
+- `POST /api/terminals/<id>/hook`: a lead's PostToolUse hook (above). The one terminal route outside the session guard
+  (`src/csrf.ts` `EXEMPT`): only that terminal's `x-crew-hook` token opens it, from this Mac, with no `Origin`; 204.
 - `PATCH /api/terminals/<id>` `{mission}`: files the terminal under an active or paused Mission that knows its folder (else
   403 `folderNotInMission`), or (`null`) takes it out; a lead stays with its Mission (409 `lead`).
 - `POST /api/terminals/pick-folder` `{mission}`: Finder on the Mac (`pickMany`, the one dialog slot every picker shares); the

@@ -22,7 +22,29 @@ export type Mission = { schema: 1; id: string; title: string; goal: string; stat
    *  (a note's room goes by its id) never passes to a later material. Absent in older files: their ids are read instead */
   materialSeq?: number;
   /** a Task handed a pull request of this Mission ("Hand to a workflow" on a PR's row): Task id → owner/repo#N */
-  taskPr?: Record<string, string> };
+  taskPr?: Record<string, string>;
+  /** how each linked PR came in (src/mission-autolink.ts): linked PR → its source. Kept only for a linked PR; unlinking drops
+   *  it. A PR linked before sources were kept has none and reads as "manual" */
+  prSource?: Record<string, PrSource>;
+  /** the PRs the captain unlinked: Studio never links one of these by itself again (the captain still may) */
+  prUnlinked?: string[] };
+/** How a PR came into a Mission: the lead's `gh pr create` (its PostToolUse hook), a local branch of one of the Mission's
+ *  checkouts, a workflow Task of the Mission that opened it, or the captain's own link. `terminal`: the lead whose start the
+ *  PR came after (null otherwise); `branch`: its head branch when found on one (null otherwise); `run`: the Task (via run). */
+export type PrSource = { via: "lead-hook" | "branch" | "run" | "manual"; at: string; terminal: string | null; branch: string | null; run?: string };
+const VIA = new Set(["lead-hook", "branch", "run", "manual"]);
+/** a source record of the right shape, else null (a hand-edited file) */
+export const sourceOf = (v: any): PrSource | null => v && typeof v === "object" && !Array.isArray(v) && VIA.has(v.via) && typeof v.at === "string" && v.at.length <= 40
+  && (v.terminal === null || (typeof v.terminal === "string" && v.terminal.length <= 80)) && (v.branch === null || v.branch === undefined || (typeof v.branch === "string" && v.branch.length <= 255)) && (v.run === undefined || (typeof v.run === "string" && v.run.length <= 40))
+  ? { via: v.via, at: v.at, terminal: v.terminal, branch: v.branch ?? null, ...(v.run !== undefined ? { run: v.run } : {}) } : null;
+/** How a linked PR came in, as GET /api/missions/<id> shows it next to the PR's row: {via, at, terminal, branch}. A PR with no
+ *  record (linked before sources were kept) is "manual" with at null. */
+export function prSource(m: Pick<Mission, "prSource">, id: string): { via: PrSource["via"]; at: string | null; terminal: string | null; branch: string | null } {
+  const k = Object.keys(m.prSource ?? {}).find((x) => x.toLowerCase() === id.toLowerCase()), s = k ? sourceOf(m.prSource![k]) : null;
+  return s ? { via: s.via, at: s.at, terminal: s.terminal, branch: s.branch } : { via: "manual", at: null, terminal: null, branch: null };
+}
+/** the captain unlinked this PR from the Mission once: Studio never links it again by itself */
+export const wasUnlinked = (m: Pick<Mission, "prUnlinked">, id: string) => (m.prUnlinked ?? []).some((x) => x.toLowerCase() === id.toLowerCase());
 
 const STATUSES: MissionStatus[] = ["active", "paused", "done"];
 const ID = /^[A-Za-z0-9_-]+$/;
@@ -38,6 +60,9 @@ function clean(m: Mission): Mission {
   for (const [id, at] of Object.entries(m.prLive ?? {})) if (typeof at !== "string") delete m.prLive![id];
   const tp: any = m.taskPr; if (tp !== undefined && !(tp && typeof tp === "object" && !Array.isArray(tp))) delete m.taskPr;
   for (const [id, pr] of Object.entries(m.taskPr ?? {})) if (typeof pr !== "string" || pr.length > 200) delete m.taskPr![id];
+  const pa: any = m.prSource; if (pa !== undefined && !(pa && typeof pa === "object" && !Array.isArray(pa))) delete m.prSource;
+  for (const [id, f] of Object.entries(m.prSource ?? {})) { const ok = sourceOf(f); if (ok) m.prSource![id] = ok; else delete m.prSource![id]; }
+  if (m.prUnlinked !== undefined && !(Array.isArray(m.prUnlinked) && m.prUnlinked.every((x) => typeof x === "string" && x.length <= 200))) delete m.prUnlinked;
   for (const x of m.materials) {
     const u: any = x?.understood;
     if (x?.room != null && !(typeof x.room === "string" && ROOM_ID.test(x.room))) delete x.room;
@@ -72,6 +97,11 @@ function validate(m: Mission): Mission {
   // a live record is kept only for a PR the Mission links, as a time
   const linked = new Set(m.prs.map((r) => r.toLowerCase())), rec = m.prLive && typeof m.prLive === "object" && !Array.isArray(m.prLive) ? m.prLive : {};
   m.prLive = Object.fromEntries(Object.entries(rec).filter(([k, v]) => linked.has(k.toLowerCase()) && typeof v === "string" && v.length <= 40));
+  // a source is kept only for a linked PR; the unlinked list is a short memory (the newest 200)
+  if (m.prSource !== undefined) { const kept = Object.fromEntries(Object.entries(m.prSource ?? {}).filter(([k, v]) => linked.has(k.toLowerCase()) && sourceOf(v)));
+    if (Object.keys(kept).length) m.prSource = kept; else delete m.prSource; }
+  if (m.prUnlinked !== undefined) { const u = (Array.isArray(m.prUnlinked) ? m.prUnlinked : []).filter((x) => typeof x === "string" && x.length <= 200 && !linked.has(x.toLowerCase())).slice(-200);
+    if (u.length) m.prUnlinked = u; else delete m.prUnlinked; }
   return m;
 }
 
@@ -111,7 +141,9 @@ export class MissionStore {
     const m = validate({ schema: 1, id, title: a.title, goal: a.goal ?? "", status: "active", emoji: a.emoji ?? null,
       done: (a.done ?? []).map((x, i) => ({ id: `d${i + 1}`, text: typeof x === "string" ? x : x.text, checked: typeof x === "string" ? false : x.checked === true, evidence: null })),
       materials: (a.materials ?? []).map((x, i) => ({ id: `m${i + 1}`, kind: x.kind as MaterialKind, title: x.title, ref: x.ref, source: "manual" as const, addedAt: now })),
-      tasks: [], prs: [...(a.prs ?? [])], asks: [], createdAt: now, updatedAt: now, materialSeq: (a.materials ?? []).length });
+      tasks: [], prs: [...(a.prs ?? [])], asks: [], createdAt: now, updatedAt: now, materialSeq: (a.materials ?? []).length,
+      // the PRs a Mission is created with are the captain's own links
+      ...((a.prs ?? []).length ? { prSource: Object.fromEntries((a.prs ?? []).map((r) => [r, { via: "manual" as const, at: now, terminal: null, branch: null }])) } : {}) });
     this.save(m);
     return m;
   }

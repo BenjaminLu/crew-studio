@@ -85,7 +85,7 @@ List the Studio workflows this grant may start (those that run in its project), 
 
 Tool: `list_workflows`.
 
-### `crew-studio run start <workflow> --text "…" [--title …] [--version N]`
+### `crew-studio run start <workflow> --text "…" [--title …] [--version N] [--mission M-01]`
 
 Propose a run of a workflow in this grant's project.
 
@@ -96,6 +96,7 @@ Tool: `start_run`.
 | `--text` | string | what you want done (required) |
 | `--title` | string | a title |
 | `--version` | integer | a workflow version |
+| `--mission` | string | the Mission (M-01) to file it under (default: CREW_STUDIO_MISSION, set in a Mission's lead) |
 
 ### `crew-studio run status <run>`
 

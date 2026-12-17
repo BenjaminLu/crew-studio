@@ -97,6 +97,10 @@ async function call(api: string, token: string, method: "GET" | "POST" | "PATCH"
   if (etags && etag && etag.length < 200) etags.set(path, etag, data);
   return data;
 }
+/** One GET of the GitHub API (api.github.com, or CREW_GITHUB_API's loopback test server), with PR watch's own guards: a path
+ *  only, no redirect followed, a bounded body, a 15-second timeout, a rate limit thrown as RateLimited. What other parts of
+ *  Studio read GitHub with (src/mission-autolink.ts). */
+export const readGitHub = (token: string, path: string, signal?: AbortSignal) => call(apiBase(), token, "GET", path, undefined, signal);
 /** A refresh reads at most this many times; past it the refresh fails and the last list stays (src: docs/units/pr-watch.md). */
 export const READ_BUDGET = 1500, MAX_ROWS = 60, MAX_MERGED = 40;
 /** Find environments automatically reads at most this many times, of which at most DISCOVER_FILES manifest files. */
@@ -968,6 +972,13 @@ export function createPrWatch(d: PrWatchDeps) {
       snap.rows = snap.rows.filter((r) => !eq(r.id, id)); snap.merged = (snap.merged ?? []).filter((r) => !eq(r.id, id)); write(snapFile, snap); }
     else throw new Error("Name a repository or a pull request");
     save();
+  }
+  /** Follow one pull request (a Mission linked it by itself, src/mission-autolink.ts): added to the single watch list unless
+   *  a watched repository already covers it or the captain excluded it from the list (their choice stands). */
+  function followPr(id: string): boolean {
+    const sp = R.splitId(id); if (!sp) return false;
+    if (has(state.watch.prs, id) || has(state.watch.excluded, id) || has(state.watch.repos, sp.repo) || state.watch.prs.length >= 100) return false;
+    state.watch.prs.push(R.prId(sp.repo, sp.number)); save(); ensure(); void refresh().catch(() => {}); return true;
   }
   const validIds = (v: unknown, max = 400) => { if (!Array.isArray(v) || v.length > max) throw new Error("Send a list of pull requests"); const ids = v.map(String); if (ids.some((x) => !R.splitId(x))) throw new Error("A pull request is owner/repo#number"); return ids.filter((x, i) => ids.findIndex((y) => eq(y, x)) === i); }; // a repeated id (any case) counts once
 
@@ -1982,5 +1993,5 @@ export function createPrWatch(d: PrWatchDeps) {
     try { return json(await act(p.slice("/api/prs/".length), b)); }
     catch (e: any) { return e instanceof NoSuchAction ? json({ error: "not found" }, 404) : fail(e); }
   }
-  return { handle, install, view, count, refresh, ensure, tools, followShipped, timeline, judge: judgeNew, stop: () => { sub?.cancel(); sub = null; }, get state() { return state; }, get snapshot() { return snap; } };
+  return { handle, install, view, count, refresh, ensure, tools, followPr, followShipped, timeline, judge: judgeNew, stop: () => { sub?.cancel(); sub = null; }, get state() { return state; }, get snapshot() { return snap; } };
 }

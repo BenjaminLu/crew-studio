@@ -5,8 +5,8 @@
 //   POST /api/missions/intake     (desktop) read a document (GitHub issue or PR, a file, pasted text, a link) and answer a
 //                                 draft (src/mission-intake.ts); creates nothing
 //   GET  /api/missions/unfiled    the work that belongs to no active or paused Mission (PRs not live first)
-//   GET  /api/missions/<id>       one Mission with its tasks, PRs (stage, PR watch's row, missed services; the captain's
-//                                 first) and what waits on the captain
+//   GET  /api/missions/<id>       one Mission with its tasks, PRs (stage, PR watch's row, missed services, how each came in:
+//                                 source {via, at, terminal, branch}; the captain's first) and what waits on the captain
 // Finishing (status done) is never refused; its answer lists the PRs not in production yet (notLive).
 //   POST /api/missions/<id>[/done|/link|/materials|/asks|/room-default|/delete]
 //   POST /api/missions/<id>/materials/<mid>/room   open the material's review room (src/mission-rooms.ts)
@@ -24,7 +24,7 @@ import { ROOM_ID, isRoomHostWorkflow } from "./domain/review-room";
 import { FolderPickerError, type FolderPicker } from "./folder-picker";
 import { IntakeError, intake, type ReadDeps } from "./mission-intake";
 import { contentOf, createMaterialRooms, materialRow, openError, type MaterialRow, type RoomsPort } from "./mission-rooms";
-import { MissionStore, applyLive, byYouFirst, liveChanges, materialsOfRoom, missionPending, nextMaterialId, missionSummary, notLive, prEntry, recordedLive, unfiled, type CardRef, type Mission, type MissionStatus, type PrRow } from "./missions";
+import { MissionStore, applyLive, byYouFirst, liveChanges, materialsOfRoom, missionPending, nextMaterialId, missionSummary, notLive, prEntry, prSource, recordedLive, unfiled, wasUnlinked, type CardRef, type Mission, type MissionStatus, type PrRow } from "./missions";
 
 export type MissionDeps = { dataDir: string; session: string;
   runs: () => { id: string; title: string; status: string; workflow: string }[];
@@ -41,7 +41,7 @@ export type MissionDeps = { dataDir: string; session: string;
    *  textutil runner, the platform; src/server.ts passes the real ones, tests stubs */
   intake?: Omit<ReadDeps, "signal"> };
 export type MissionPage = { mission: Mission; pending: ReturnType<typeof missionPending>; tasks: { id: string; title: string; status: string | null; found: boolean }[];
-  prs: ReturnType<typeof prEntry>[]; materials: MaterialRow[] };
+  prs: (ReturnType<typeof prEntry> & { source: ReturnType<typeof prSource> })[]; materials: MaterialRow[] };
 
 class Bad extends Error {}
 const str = (v: unknown, what: string) => { if (typeof v !== "string" || !v.trim()) throw new Bad(`${what} is required`); return v; };
@@ -101,7 +101,8 @@ export function createMissionRoutes(d: MissionDeps) {
     return { mission: m, pending: missionPending(m, cards),
       tasks: m.tasks.map((id) => { const r = runs.find((x) => key(x.id) === key(id)); return { id, title: r?.title ?? id, status: r?.status ?? null, found: !!r }; }),
       // the PRs that wait on the captain (a fix, a merge, a service a release may have missed) come first
-      prs: byYouFirst(m.prs.map((id) => prEntry(id, rowOf(id), recordedLive(m, id)))),
+      // source: how the PR came in ({via: lead-hook | branch | run | manual, at, terminal, branch}; src/mission-autolink.ts)
+      prs: byYouFirst(m.prs.map((id) => ({ ...prEntry(id, rowOf(id), recordedLive(m, id)), source: prSource(m, id) }))),
       materials: m.materials.map((x) => materialRow(x, rr)) };
   };
   const unfiledNow = (all = rowsNow()) => {
@@ -136,7 +137,10 @@ export function createMissionRoutes(d: MissionDeps) {
     } else if (sub === "link") {
       if (b.kind !== "task" && b.kind !== "pr") throw new Bad("kind is task or pr");
       const ref = str(b.ref, "ref"), list = b.kind === "task" ? m.tasks : m.prs, at = list.findIndex((x) => key(x) === key(ref));
-      if (b.on === true && at < 0) list.push(ref); else if (b.on === false && at >= 0) list.splice(at, 1); else if (typeof b.on !== "boolean") throw new Bad("on is true or false");
+      if (b.on === true && at < 0) { list.push(ref); if (b.kind === "pr") m.prSource = { ...(m.prSource ?? {}), [ref]: { via: "manual", at: new Date().toISOString(), terminal: null, branch: null } }; } else if (b.on === false && at >= 0) list.splice(at, 1); else if (typeof b.on !== "boolean") throw new Bad("on is true or false");
+      // a PR the captain unlinks is remembered: Studio never links it again by itself (src/mission-autolink.ts); linking it
+      // again by hand takes it off that list (validate)
+      if (b.kind === "pr" && b.on === false && !wasUnlinked(m, ref)) m.prUnlinked = [...(m.prUnlinked ?? []), ref];
     } else if (sub === "materials") {
       const one = material;
       const push = (x: { kind: string; ref: string; title: string }) => {

@@ -29,7 +29,7 @@ Tests:
 | `crew-studio logs <ref> [--since CURSOR] [--tail N]` | `studio_logs` |
 | `crew-studio events [--since CURSOR] [--kind a,b] [--ref R]` | `studio_events` |
 | `crew-studio read studio://<kind>/<id>` | `studio_get`, as the MCP resource reads it |
-| `crew-studio run workflows` / `run start <workflow> --text …` / `run status <run>` / `cards read <run>` | the run tools; only a grant with the project scope lists them |
+| `crew-studio run workflows` / `run start <workflow> --text … [--mission M-01]` / `run status <run>` / `cards read <run>` | the run tools; only a grant with the project scope lists them. `run start` files the proposal under `--mission`, else `CREW_STUDIO_MISSION` (a Mission's lead has it): an active or paused Mission, checked before anything is proposed; the grant reads and changes nothing else of the Mission |
 | `crew-studio call <tool> '{json}'` | any tool the grant lists (the pull request list's, for instance) |
 | `crew-studio help [--json]` | the commands, their flags, the kinds, the exit codes, and what this grant can use |
 | `crew-studio whoami` | the grant: scopes, kinds, project, expiry, and what is left of the hourly budget |

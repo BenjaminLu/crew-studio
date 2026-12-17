@@ -208,8 +208,9 @@ export class CliGrants {
 // ---------- the four tools a grant token reaches ----------
 export const GRANT_TOOLS = [
   { name: "list_workflows", description: "List the Studio workflows this grant may start (those that run in its project), with their declared inputs.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
-  { name: "start_run", description: "Propose a run of a workflow in this grant's project. The run is created waiting for the captain: only the captain's approval on the Studio board starts it. Pass workflow, input {text, title?, params?} and optionally a staffing preference (role → provider), which the captain sees on the card and decides on.",
+  { name: "start_run", description: "Propose a run of a workflow in this grant's project. The run is created waiting for the captain: only the captain's approval on the Studio board starts it. Pass workflow, input {text, title?, params?}, optionally a staffing preference (role → provider), which the captain sees on the card and decides on, and optionally the Mission (M-01) to file it under.",
     inputSchema: { type: "object", required: ["workflow", "input"], additionalProperties: false, properties: { workflow: { type: "string" }, version: { type: "integer" },
+      mission: { type: "string", description: "the Mission (M-01) to file the proposal under: an active or paused one (a Mission's lead has it in CREW_STUDIO_MISSION)" },
       input: { type: "object", required: ["text"], additionalProperties: false, properties: { text: { type: "string", description: "what you want done" }, title: { type: "string" }, params: { type: "object", additionalProperties: { type: "string" } } } },
       staffing: { type: "object", additionalProperties: { type: "string" }, description: "a preference only, e.g. {\"reviewer\": \"codex\"}" } } } },
   { name: "run_status", description: "The state of a run this grant started: state, current node, rounds and tokens so far, and its result when done.", inputSchema: { type: "object", required: ["run"], additionalProperties: false, properties: { run: { type: "string" } } } },
@@ -252,7 +253,9 @@ export function observeGrant(g: Pick<CliGrant, "id" | "project" | "observe" | "s
 }
 type ObserveTools = { specs: { name: string; description: string; inputSchema: unknown; outputSchema?: unknown; annotations?: unknown }[]; call(name: string, args: unknown): Promise<unknown> };
 
-export function createGrantTools(d: { engine: Engine; grants: CliGrants; firstmate: () => Firstmate; prs?: () => PrTools | null; observe?: (grant: ObserveGrant) => ObserveTools | null }) {
+/** What start_run asks of Missions (src/missions.ts missionStart): whether one takes new Tasks, and filing one there. */
+export type GrantMissions = { usable(id: string): boolean; onStarted(runId: string, missionId: string): void };
+export function createGrantTools(d: { engine: Engine; grants: CliGrants; firstmate: () => Firstmate; prs?: () => PrTools | null; observe?: (grant: ObserveGrant) => ObserveTools | null; missions?: GrantMissions | null }) {
   const { engine, grants } = d;
   const projectScoped = (def: any) => !!def && Object.hasOwn(def.params ?? {}, "project") && !String(def.id).startsWith("firstmate-");
   /** the runs a grant may read: the proposals it started (recorded here and marked with its id), the work their dispatch
@@ -298,7 +301,12 @@ export function createGrantTools(d: { engine: Engine; grants: CliGrants; firstma
       cards: list.map((c) => ({ card: c.id, run: c.run, node: c.node, kind: c.kind, title: c.title.en, state: c.status, options: c.options.map((o) => o.label), answer_on: "board" })) };
   }
   async function start(g: CliGrant, a: any) {
-    if (!plain(a) || Object.keys(a).some((k) => !["workflow", "version", "input", "staffing"].includes(k))) return { error: "start_run takes {workflow, version?, input: {text, title?, params?}, staffing?}" };
+    if (!plain(a) || Object.keys(a).some((k) => !["workflow", "version", "input", "staffing", "mission"].includes(k))) return { error: "start_run takes {workflow, version?, input: {text, title?, params?}, staffing?, mission?}" };
+    // a Mission to file the proposal under (the lead's CREW_STUDIO_MISSION, or --mission): checked first, so a refused one
+    // proposes nothing. It only files this grant's own proposal there: the grant reads and changes nothing else of the Mission
+    const mission = a.mission === undefined || a.mission === null || a.mission === "" ? null : a.mission;
+    if (mission !== null && (typeof mission !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(mission))) return { error: "mission is a Mission id (M-01)" };
+    if (mission !== null && !d.missions?.usable(mission)) return { error: `no active or paused Mission ${mission} to file the run under` };
     const input = typeof a.input === "string" ? { text: a.input } : a.input;
     if (!plain(input) || typeof input.text !== "string" || !input.text.trim() || Object.keys(input).some((k) => !["text", "title", "params"].includes(k)) || (input.params !== undefined && !plain(input.params)))
       return { error: "input is {text, title?, params?}: text says what you want done" };
@@ -321,7 +329,10 @@ export function createGrantTools(d: { engine: Engine; grants: CliGrants; firstma
     catch (e: any) { return { error: e?.publicFailure?.reason?.en ?? String(e?.message ?? e), code: e?.publicFailure?.code ?? null }; }
     const id = r?.proposal; if (typeof id !== "string") return { error: "Studio did not create the proposal" };
     grants.recordRun(g.id, id, staffing);
-    return { run: id, state: "awaiting_captain", waiting_on: "dispatch", answer_on: "board", board: `#/run/${id}`,
+    // filed under the Mission once it exists (the Task its dispatch starts joins it too: src/mission-autolink.ts)
+    let missionLinked: boolean | undefined;
+    if (mission !== null) { try { d.missions!.onStarted(id, mission); missionLinked = true; } catch { missionLinked = false; } }
+    return { run: id, state: "awaiting_captain", waiting_on: "dispatch", answer_on: "board", board: `#/run/${id}`, ...(mission !== null ? { mission, missionLinked } : {}),
       note: "The run waits for the captain's approval on the Studio board. Nothing starts until then, and no tool here can approve it." };
   }
   function list() {

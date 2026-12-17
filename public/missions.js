@@ -899,7 +899,8 @@ routes.mission = (arg) => (arg ? viewMission(arg) : viewOverview());
 routes.unfiled = viewUnfiled;
 
 // ---------- freshness ----------
-for (const t of ["wrun", "scard", "prs"]) window.liveListen?.(t, () => refresh());
+// mission-pr-linked: Studio linked a PR to a Mission by itself (src/mission-autolink.ts): the page reads the Mission again
+for (const t of ["wrun", "scard", "prs", "mission-pr-linked"]) window.liveListen?.(t, () => refresh());
 // a terminal started, filed, ended or removed: the Mission page's Terminals section (public/terminals.js takes the list first)
 window.liveListen?.("terminals", () => setTimeout(() => { if (curId()) redraw(); }, 0));
 // a question answered or a page made in a room changes its material's row

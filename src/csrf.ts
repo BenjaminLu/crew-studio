@@ -6,12 +6,14 @@
 //   data/session-token (0600) — and it is not cross-site: an Origin, when sent, is
 //   Studio's own, and Sec-Fetch-Site, when sent, is same-origin or none;
 // and its body is JSON (content-type application/json). The agent tool route keeps
-// its own per-job token; pairing keeps its pairing code.
+// its own per-job token; pairing keeps its pairing code; a Mission lead's PR hook
+// (POST /api/terminals/<id>/hook) its terminal's own hook token, and only that
+// (src/terminals.ts hookCall: the session does not open it).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
 
-export const EXEMPT = (p: string) => p === "/api/tools" || p.startsWith("/api/tools/") || p === "/api/remote/pair";
+export const EXEMPT = (p: string) => p === "/api/tools" || p.startsWith("/api/tools/") || p === "/api/remote/pair" || /^\/api\/terminals\/[\w-]{1,64}\/hook$/.test(p);
 export function sessionToken(dataDir: string): string {
   if (process.env.CREW_SESSION_TOKEN) return process.env.CREW_SESSION_TOKEN;
   const f = join(dataDir, "session-token");

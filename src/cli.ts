@@ -56,9 +56,12 @@ export function verbs(): Verb[] {
     v("events", "studio_events", [], [], { kinds: "kind" }, (_p, f) => take(f, flagsOf("studio_events", [], { kinds: "kind" }))),
     { ...v("read", "studio_get", ["studio://kind/id"], ["ref"], {}, (p, f) => ({ ref: p[0], ...take(f, flagsOf("studio_get", ["ref"])) })), summary: "Read one Studio resource by its URI (studio://task/R-012): what get reads." },
     v("run workflows", "list_workflows", [], [], {}, () => ({})),
-    { ...v("run start", "start_run", ["workflow"], ["workflow"], {}, (p, f) => ({ workflow: p[0], input: { text: f.text, ...(f.title ? { title: f.title } : {}) }, ...(f.version ? { version: Number(f.version) } : {}) })),
-      flags: [{ name: "text", key: "text", type: "string", doc: "what you want done (required)" }, { name: "title", key: "title", type: "string", doc: "a title" }, { name: "version", key: "version", type: "integer", doc: "a workflow version" }],
-      usage: "crew-studio run start <workflow> --text \"…\" [--title …] [--version N]" },
+    // --mission, else CREW_STUDIO_MISSION (a Mission's lead has it): the proposal is filed under that Mission
+    { ...v("run start", "start_run", ["workflow"], ["workflow"], {}, (p, f) => { const mission = typeof f.mission === "string" ? f.mission : process.env.CREW_STUDIO_MISSION || undefined;
+        return { workflow: p[0], input: { text: f.text, ...(f.title ? { title: f.title } : {}) }, ...(f.version ? { version: Number(f.version) } : {}), ...(mission ? { mission } : {}) }; }),
+      flags: [{ name: "text", key: "text", type: "string", doc: "what you want done (required)" }, { name: "title", key: "title", type: "string", doc: "a title" }, { name: "version", key: "version", type: "integer", doc: "a workflow version" },
+        { name: "mission", key: "mission", type: "string", doc: "the Mission (M-01) to file it under (default: CREW_STUDIO_MISSION, set in a Mission's lead)" }],
+      usage: "crew-studio run start <workflow> --text \"…\" [--title …] [--version N] [--mission M-01]" },
     v("run status", "run_status", ["run"], ["run"], {}, (p) => ({ run: p[0] })),
     v("cards read", "read_cards", ["run"], ["run"], {}, (p) => ({ run: p[0] })),
     // a "prs" grant's pull request list: one command per tool, its required inputs positional, the rest flags (objects as JSON)
