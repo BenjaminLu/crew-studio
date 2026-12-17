@@ -22,6 +22,10 @@ import {localExecutionNotice} from "./local-execution";
 // a larger cap, caches (__pycache__, *.pyc, .DS_Store) skipped, native binaries refused, and what it needs read at
 // import (pkg: scripts, lockfiles, programs, hosts). Its scripts run only through Studio's skill_run, only once the
 // captain approved that exact version (both hashes), from a read-only copy, in the round's sandbox.
+// A skill imported from a folder in one of the captain's skills homes (~/.claude/skills/<name>, ~/.codex/skills/<name>) follows
+// that folder (localSource): before each review-room run Studio reads the folder again (followLocal), and content that differs
+// from the newest version becomes the next version, same id and source. A folder that is gone or cannot be read keeps the
+// newest recorded version, and the caller says so. Every other source (a folder elsewhere, git, a package, built in) is a snapshot.
 import { createHash, randomBytes } from "node:crypto";
 import { closeSync, constants as fsc, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
@@ -41,6 +45,9 @@ const sha = (t: string) => createHash("sha256").update(t).digest("hex");
 export class Skills {
   /** a second source of role skills (the v2 workflow definitions' roles); when it knows the role it wins over the flows, as the runtime reads it */
   extraSource: ((wf: string, role: string) => { text: string; source: string } | null) | null = null;
+  /** the captain's home folder, where the skills homes are (a test sets a temporary one; never the operator's) */
+  localHome: string | null = null;
+  home() { return this.localHome ?? process.env.HOME ?? ""; }
   constructor(readonly dataDir: string, readonly flows: Pick<Workflows, "list" | "get" | "sourceSkill">) {}
   private dir(wf: string, role: string) { if (!SAFE.test(wf) || !SAFE.test(role)) throw new Error("bad workflow or role id"); return join(this.dataDir, "skills", wf, role); }
   /** The versions; none when the role was never used. An index that exists but cannot be read is an error, never "no versions" (that would import over v1). */
@@ -146,7 +153,8 @@ export class Skills {
   library(): LibSkill[] {
     this.seed(); const r = this.libRoot(); if (!existsSync(r)) return [];
     return readdirSync(r).filter((d) => SAFE.test(d)).sort().flatMap((id) => { const idx = this.libIndex(id); const cur = idx.at(-1); if (!cur) return [];
-      return [{ id, name: cur.name, description: cur.description, fits: cur.fits ?? BUILTIN_FITS[id] ?? null, source: cur.source, sourceKind: cur.sourceKind, current: cur.n, sha256: cur.sha256, filesSha256: cur.filesSha256, bytes: cur.bytes, files: cur.files, skipped: cur.skipped, ignored: cur.ignored,
+      const loc = localOf(cur, this.home());
+      return [{ id, name: cur.name, description: cur.description, fits: cur.fits ?? BUILTIN_FITS[id] ?? null, source: cur.source, sourceKind: cur.sourceKind, local: loc ? { folder: loc.folder } : null, current: cur.n, sha256: cur.sha256, filesSha256: cur.filesSha256, bytes: cur.bytes, files: cur.files, skipped: cur.skipped, ignored: cur.ignored,
         versions: idx.map((v) => ({ n: v.n, sha256: v.sha256, bytes: v.bytes, ignored: v.ignored, createdAt: v.createdAt, by: v.by })) }]; });
   }
   /** What a pin needs to be checked: the version's hash and the size of the text it adds to a prompt. */
@@ -214,7 +222,7 @@ export class Skills {
     return { path: rel, bytes: b.length, sha256: sha(b), text };
   }
   /** The skills homes Studio can import from, each with the skill folders in it. */
-  homes(home = process.env.HOME ?? "") {
+  homes(home = this.home()) {
     return SKILL_HOMES.map((hm) => { const dir = join(home, hm.rel); let skills: { dir: string; name: string; description: string }[] = [];
       try { skills = readdirSync(dir).filter((n) => HOME_NAME.test(n) && existsSync(join(dir, n, "SKILL.md"))).sort().map((n) => {
         let fm: any = {}; try { const b = readFileSync(join(dir, n, "SKILL.md")); fm = b.length <= SKILL_CAPS.skillMd ? splitFrontmatter(b.toString("utf8")).fm ?? {} : {}; } catch {}
@@ -225,7 +233,7 @@ export class Skills {
     if (typeof path !== "string" || !isAbsolute(path)) throw new SkillImportError("give the folder as an absolute path");
     return this.importFrom(path, { source: path, sourceKind: "folder", by });
   }
-  importHome(homeId: string, name: string, by: string, home = process.env.HOME ?? "") {
+  importHome(homeId: string, name: string, by: string, home = this.home()) {
     const hm = SKILL_HOMES.find((x) => x.id === homeId); if (!hm) throw new SkillImportError("pick a skills home from the list");
     if (typeof name !== "string" || !HOME_NAME.test(name) || name === "." || name === "..") throw new SkillImportError("pick one skill folder from the home's list");
     return this.importFrom(join(home, hm.rel, name), { source: `${hm.label}/${name}`, sourceKind: "home", by });
@@ -250,8 +258,25 @@ export class Skills {
       return this.importFrom(insideClone(repo, path), { source: path ? `${u}#${path}` : u, sourceKind: "git", by });
     } finally { rmSync(tmp, { recursive: true, force: true }); }
   }
+  /** The folder a library skill follows: its newest version came from a folder in one of the captain's skills homes. null: a
+   *  snapshot (a folder elsewhere, git, a package, built in), or no such skill. */
+  localSource(id: string): { folder: string; path: string } | null {
+    if (!SAFE.test(String(id))) return null; const cur = this.libIndex(id).at(-1); return cur ? localOf(cur, this.home()) : null;
+  }
+  /** Before a run of a follows-local skill: its folder read again, as an import reads it (the same scan, caps and copy), under the
+   *  same id and source. Different content is recorded as the next version; the same content adds nothing. A folder that is gone
+   *  or is refused (a link that leaves it, a native binary, over a cap) keeps the newest recorded version, with the reason.
+   *  null: the skill does not follow a local folder. */
+  followLocal(id: string): LocalFollow | null {
+    const loc = this.localSource(id); if (!loc) return null;
+    const last = this.libIndex(id).at(-1)!;
+    try {
+      const r = this.importFrom(loc.path, { source: last.source, sourceKind: last.sourceKind, by: LOCAL_BY, id });
+      return r.created ? { folder: loc.folder, state: "updated", v: r.version.n, from: last.n } : { folder: loc.folder, state: "same", v: r.version.n };
+    } catch (e: any) { return { folder: loc.folder, state: "unavailable", v: last.n, reason: String(e?.message ?? e).slice(0, 300) }; }
+  }
   /** One import: scan (refuse links that leave the folder, enforce the caps), copy by descriptor, then a new version only when the content changed. */
-  private importFrom(folder: string, meta: { source: string; sourceKind: LibVersion["sourceKind"]; by: string }) {
+  private importFrom(folder: string, meta: { source: string; sourceKind: LibVersion["sourceKind"]; by: string; id?: string }) {
     let root: string; try { root = realpathSync(folder); if (!statSync(root).isDirectory()) throw new Error(); } catch { throw new SkillImportError(`no folder at ${meta.source}`); }
     const scan = scanFolder(root);
     if (scan.leaving.length) throw new SkillImportError(`${scan.leaving[0]} is a symlink that leaves the folder; nothing was imported`);
@@ -351,7 +376,8 @@ export function insertRule(text: string, section: string | undefined, rule: stri
 // ---------- the skill library: types, caps, frontmatter, the import's checks ----------
 export type LibVersion = { n: number; sha256: string; filesSha256: string; bytes: number; files: string[]; skipped: string[]; ignored: string[]; name: string; description: string; fits?: SkillFits; pkg?: PackageInfo;
   source: string; sourceKind: "folder" | "home" | "git" | "builtin"; createdAt: string; by: string };
-export type LibSkill = { id: string; name: string; description: string; fits: SkillFits | null; source: string; sourceKind: LibVersion["sourceKind"]; current: number; sha256: string; filesSha256: string; bytes: number; files: string[]; skipped: string[]; ignored: string[];
+/** local: the skills-home folder the skill follows, as the captain reads it (~/.claude/skills/<name>); null: a snapshot */
+export type LibSkill = { id: string; name: string; description: string; fits: SkillFits | null; source: string; sourceKind: LibVersion["sourceKind"]; local: { folder: string } | null; current: number; sha256: string; filesSha256: string; bytes: number; files: string[]; skipped: string[]; ignored: string[];
   versions: { n: number; sha256: string; bytes: number; ignored: string[]; createdAt: string; by: string }[] };
 /** An agent node's enabled skill: pinned by version and both hashes (SKILL.md, and every other file of the version).
  *  A pin made before files were pinned has no filesSha256: it takes the library's, which is written once per version. */
@@ -420,6 +446,23 @@ const skippedName = (rel: string) => { const parts = rel.split("/"); const n = p
 const SCRIPT_EXTS = /\.(py|sh|bash|zsh|js|mjs|cjs|ts|rb|pl|php|lua)$/i;
 export const SKILL_HOMES = [{ id: "claude", label: "~/.claude/skills", rel: ".claude/skills" }, { id: "codex", label: "~/.codex/skills", rel: ".codex/skills" }];
 const HOME_NAME = /^[A-Za-z0-9._-]{1,80}$/;
+/** what a follows-local read found: updated (a new version from the folder), same (the newest version is the folder's content),
+ *  unavailable (the folder is gone or was refused: the newest recorded version runs, and the run says why) */
+export type LocalFollow = { folder: string; state: "updated" | "same" | "unavailable"; v: number; from?: number; reason?: string };
+/** who records a version read from the captain's own skills folder (and its scripts' decision: docs/units/skill-packages.md §3) */
+export const LOCAL_BY = "captain's own skills folder";
+/** The skills-home folder a version came from: a skills-home import (~/.claude/skills/<name>), or a folder import whose path is
+ *  a folder directly in a skills home. Anything else is null. */
+export function localOf(rec: Pick<LibVersion, "source" | "sourceKind">, home: string): { folder: string; path: string } | null {
+  if (!home || typeof rec?.source !== "string") return null;
+  const cut = rec.source.lastIndexOf("/"), name = rec.source.slice(cut + 1), dir = rec.source.slice(0, cut);
+  if (cut < 0 || !HOME_NAME.test(name) || name === "." || name === "..") return null;
+  for (const hm of SKILL_HOMES) {
+    if (rec.sourceKind === "home" && dir === hm.label) return { folder: `${hm.label}/${name}`, path: join(home, hm.rel, name) };
+    if (rec.sourceKind === "folder" && isAbsolute(rec.source) && dir === join(home, hm.rel)) return { folder: `${hm.label}/${name}`, path: rec.source };
+  }
+  return null;
+}
 /** frontmatter keys that only describe a skill; any other key (allowed-tools, network, model …) is recorded as ignored */
 const INFO_KEYS = new Set(["name", "description", "license", "version", "metadata", "author", "tags"]);
 

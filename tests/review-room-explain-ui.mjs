@@ -128,6 +128,39 @@ try {
     await w.click("[data-explain-retry]"); await w.waitForTimeout(600);
     ok(autos.length === 2 && autos[1].retry === true && !confirms.length, "Try again asks Studio to start it once more, still without a paid confirmation", JSON.stringify(autos));
     await ca.close(); }
+  // ---------- a skill that follows the captain's own skills folder: the picker names the folder, a page made by an older version
+  // says so, the confirmation says the folder could not be read (and which version runs), and the run's status says it too ----------
+  { const co = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await co.addInitScript(() => { try { localStorage.setItem("crew.lang", "en"); localStorage.setItem("crew.onboarding.journey.dismissed.v1", "1"); } catch {} addEventListener("DOMContentLoaded", () => document.body.classList.add("chat-closed")); });
+    await co.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.abort());
+    const html = versions.filter((v) => v.kind === "html" && v.n === 1), FOLDER = "~/.claude/skills/walkthrough";
+    const LX = { skills: [{ id: "walkthrough", name: "walkthrough", description: "An interactive one-page walkthrough of a change.", v: 2, source: "home", own: true, local: FOLDER }], log: [], settings: { limitMin: 120 }, busy: false,
+      selected: { id: "walkthrough", v: 2 }, versions: html, running: null, consent: null, runs: [run(1, "generate", "done", { version: 1 })] };
+    await co.route(new RegExp(`/api/review-room/${ID}(\\?open=1)?$`), (r) => r.fulfill({ json: ROOM }));
+    await co.route(new RegExp(`/api/review-room/${ID}/explain$`), (r) => r.fulfill({ json: LX }));
+    await co.route(new RegExp(`/api/review-room/${ID}/explain/offer(\\?|$)`), (r) => r.fulfill({ json: { ...OFFER, skill: { id: "walkthrough", v: 2, name: "walkthrough" }, scripts: { ...OFFER.scripts, approved: true, rows: { ...OFFER.scripts.rows, approval: null } },
+      local: { folder: FOLDER, state: "unavailable", reason: `no folder at ${FOLDER}` }, decide: { state: "approved", via: "local-skills-home", at: "2026-11-01T10:00:00Z", ready: "ready" } } }));
+    const w = await co.newPage(); w.on("pageerror", (e) => errors.push(e.message));
+    await w.goto(`${base}/#/room/${ID}`); await w.waitForSelector("[data-explain-made]", { timeout: 15000 });
+    const old = await w.$eval("[data-explain-made] summary", (e) => ({ text: e.textContent, v: e.querySelector("[data-explain-oldskill]")?.dataset.explainOldskill ?? null }));
+    ok(old.v === "1" && /made by walkthrough v1; it is v2 now/.test(old.text), "a page made by an older version of its skill says which version made it", JSON.stringify(old));
+    await w.click("[data-explain-open]"); await w.waitForSelector("[data-explain-menu]");
+    const opt = await w.$eval('[data-explain-skill="walkthrough"]', (e) => ({ local: e.querySelector("[data-explain-local]")?.dataset.explainLocal ?? null, text: e.textContent, over: e.scrollWidth > e.clientWidth + 1 }));
+    ok(opt.local === FOLDER && /~\/\.claude\/skills\/walkthrough · follows your local copy/.test(opt.text) && !opt.over, "the picker shows the folder the skill follows (home shortened) and that it follows it", JSON.stringify(opt));
+    await w.screenshot({ path: join(shots, "local-1-picker.png") });
+    await w.keyboard.press("Escape");
+    await w.click("[data-explain-made] > summary"); await w.click('[data-explain-reuse="1"]'); await w.waitForSelector("[data-explain-confirm] [data-explain-start]:not([disabled])");
+    const conf = await w.evaluate(() => ({ skill: document.querySelector("[data-explain-confskill]")?.textContent ?? "", miss: document.querySelector("[data-explain-localmiss]")?.textContent ?? "", decision: document.querySelector("[data-explain-decision]")?.textContent ?? "", pick: !!document.querySelector("[data-explain-decidebox]") }));
+    ok(/walkthrough \(v2\)/.test(conf.skill) && /follows your local copy/.test(conf.skill) && /could not read ~\/\.claude\/skills\/walkthrough.*newest recorded version, v2/.test(conf.miss) && /Approved with scripts.*your own skills folder/.test(conf.decision) && !conf.pick,
+      "the confirmation: the version, the folder it follows, that the folder could not be read; the scripts decided by the captain's own folder, nothing to pick", JSON.stringify(conf));
+    await w.screenshot({ path: join(shots, "local-2-confirm.png") });
+    await w.keyboard.press("Escape");
+    LX.running = 2; LX.runs = [...LX.runs, run(2, "generate", "running", { skill: { id: "walkthrough", v: 2, name: "walkthrough", sha256: "x" }, local: { folder: FOLDER, state: "unavailable", v: 2, reason: `no folder at ${FOLDER}` },
+      progress: [{ at: "t", text: "Studio is reading the materials (read-only)" }, { at: "t", text: `Studio could not read ${FOLDER} (no folder at ${FOLDER}): this run uses the newest recorded version, v2`, local: true }] })];
+    await w.evaluate((id) => window.crewRoomExplain.load(id), ID); await w.waitForSelector("[data-explain-genstrip]", { timeout: 8000 });
+    const strip = await w.$eval("[data-explain-genstrip]", (e) => e.textContent);
+    ok(/Studio could not read ~\/\.claude\/skills\/walkthrough .*newest recorded version, v2/.test(strip), "while it runs, its status line says the folder could not be read and which version runs", strip);
+    await co.close(); }
   // ---------- a room from before: its whiteboard is not drawn; the page says so and offers the room's record as a file ----------
   { const co = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
     await co.addInitScript(() => { try { localStorage.setItem("crew.lang", "en"); localStorage.setItem("crew.onboarding.journey.dismissed.v1", "1"); } catch {} addEventListener("DOMContentLoaded", () => document.body.classList.add("chat-closed")); });

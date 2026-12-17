@@ -17,6 +17,8 @@ async function load() {
 const KIND = { builtin: ["Built in", "內建"], folder: ["Folder", "資料夾"], home: ["Skills home", "技能目錄"], git: ["Git", "Git"], role: ["Role skill", "角色技能"] };
 const kindLabel = (k) => T(...(KIND[k] || [k, k]));
 const short = (h) => (h ? h.slice(0, 12) : "—");
+/** a skill that follows the captain's own skills folder: Studio reads that folder again before each review-room run */
+const followsTag = (local) => local ? h("span", { class: "badge", "data-skill-local": local.folder, title: T("Studio reads this folder again before each review-room run; a change there is the skill's next version", "每次審查室執行前 Studio 都會重讀這個資料夾；改了就是這個 skill 的下一版") }, T("Follows your local copy", "跟著本機更新")) : null;
 /** "19 B" under a kilobyte, "7.4 KB" above; in a sentence, "9 bytes" */
 // the one size format (src/runtime/defs.ts fmtSize): under 1 KB in bytes, under 10 KB with one decimal, else whole KB
 const size = (n) => (n < 1024 ? `${n} B` : n < 10 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${Math.round(n / 1024)} KB`);
@@ -107,7 +109,7 @@ function skillRow(s, mark = (t) => t) {
     s.description ? h("p", { class: "sk-desc" }, s.description) : null,
     h("dl", { class: "sk-meta" },
       h("dt", {}, T("Fits", "適用")), h("dd", { "data-skill-fits": "1" }, fitText(s.fits)),
-      h("dt", {}, T("Source", "來源")), h("dd", { class: "mono" }, s.source),
+      h("dt", {}, T("Source", "來源")), h("dd", { class: "mono" }, s.local ? s.local.folder : s.source, followsTag(s.local)),
       h("dt", {}, "sha256"), h("dd", { class: "mono", title: s.sha256, "data-skill-sha": "1" }, short(s.sha256)),
       h("dt", {}, T("Size", "大小")), h("dd", { "data-skill-size": "1" }, `${sizeWords(s.bytes)}${s.files?.length ? T(` · ${count(s.files.length, "supporting file")}`, ` · ${s.files.length} 個附加檔`) : ""}`),
       h("dt", {}, T("Used by", "使用中")), h("dd", {}, used.length ? used.map((u) => h("a", { class: "vbadge sk-use", href: `#/workflows/${u.workflow}` }, `${wfName(u.workflow)} · ${u.node} · v${u.v}`)) : h("span", { class: "faint" }, T("no node yet", "還沒有節點")))),
@@ -264,7 +266,7 @@ function skvBody() {
   return [
     h("dl", { class: "sk-meta skv-meta" },
       h("dt", {}, T("Version", "版本")), h("dd", {}, ver, ver.tagName !== "SELECT" && d.version === pinned ? h("span", { class: "faint" }, T("used here", "這裡用的")) : null, ver.tagName !== "SELECT" && d.version === d.latest ? h("span", { class: "faint" }, T("latest", "最新")) : null),
-      h("dt", {}, T("Source", "來源")), h("dd", {}, h("span", { class: `badge ${d.sourceKind === "builtin" ? "run" : ""}`, "data-skv-source": d.sourceKind }, d.sourceKind === "role" || d.sourceKind === "builtin" ? kindLabel(d.sourceKind) : T(`Imported · ${kindLabel(d.sourceKind)}`, `匯入 · ${kindLabel(d.sourceKind)}`)), h("span", { class: "mono" }, d.source)),
+      h("dt", {}, T("Source", "來源")), h("dd", {}, h("span", { class: `badge ${d.sourceKind === "builtin" ? "run" : ""}`, "data-skv-source": d.sourceKind }, d.sourceKind === "role" || d.sourceKind === "builtin" ? kindLabel(d.sourceKind) : T(`Imported · ${kindLabel(d.sourceKind)}`, `匯入 · ${kindLabel(d.sourceKind)}`)), h("span", { class: "mono" }, d.local ? d.local.folder : d.source), followsTag(d.local)),
       r.kind === "lib" ? [h("dt", {}, T("Fits", "適用")), h("dd", { "data-skv-fits": "" }, fitText(d.fits))] : null,
       h("dt", {}, "sha256"), h("dd", { class: "mono", title: d.sha256 || "", "data-skv-sha": d.sha256 || "" }, short(d.sha256)),
       // a script skill: its scripts, the hosts approving it allows, and whether it is approved and ready here (src/skillpkg)

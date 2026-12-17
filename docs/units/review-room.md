@@ -361,6 +361,24 @@ Quality first: a skill's run is not one model round.
   opening; the older version stays on the stage while it is made, with one progress strip above it (model, head,
   Stop). The run is marked on its ledger entries as started on opening (`opened`). `POST /api/review-room/explain/settings
   {autoRun}` turns it off.
+- **A skill from your own skills folder follows it** (`src/skills.ts` `localSource`, `followLocal`; the captain: 「希望review
+  room的技能能直接套用本機的」). A library skill whose newest version came from a folder in one of the captain's skills homes
+  (`~/.claude/skills/<name>` or `~/.codex/skills/<name>`: a skills-home import, or a folder import of a folder directly in
+  one) runs in the room as the folder is now, with no re-import. Before each run (a generation, Generate again, a question)
+  and on the confirmation's offer (`POST …/explain/offer`, never the GET) and a pick, Studio reads the folder again the way an
+  import reads it (the same scan, caps and copy, under the same id and source): different content is recorded as the next
+  version (`by: "captain's own skills folder"`), the same content adds nothing, and that version's scripts are approved by the
+  captain's standing decision (`via: "local-skills-home"`, docs/units/skill-packages.md §3), so the confirmation asks nothing
+  about them. A room's pick of such a skill (`selected`) is its id: the newest version runs, whatever version a pick saved
+  earlier named. Each run keeps what Studio found (`run.local`: the folder, `updated`, `same` or `unavailable`, the version)
+  and, as before, the exact version and both hashes it ran (`run.skill`, the ledger's `review-room-explain-start`). A folder
+  that is gone or that the import refuses (a link leaving it, a native binary, over a cap) keeps the newest recorded version:
+  the confirmation and the run's status say so, with the reason (`[data-explain-localmiss]`, `[data-explain-localline]`).
+  The picker and the Skills page show the folder and 「跟著本機更新」 (`[data-explain-local]`, `[data-skill-local]`); a page made by
+  an older version of its skill than the current one says which (`[data-explain-oldskill]`). Every other source (a folder
+  elsewhere, a git URL, a workflow package, a built-in) stays a snapshot, imported again by hand, its scripts decided as
+  before. The skill is the captain's own code: anything that can write into the skills folder reaches the room's next run (in
+  the room's sandbox, as any approved skill's scripts do).
 - **The picker** (`[data-explain-picker]`, "Explain with" / 解釋用, at the right end of the header of every room that is not a
   Library snapshot; hidden at 760px and narrower, where a paired phone reads only): the built-in baton first, then the
   captain's own skills (a folder, a skills home, a git URL; a skill in `~/.claude/skills` or `~/.codex/skills` is imported on

@@ -42,6 +42,14 @@ const runOf = (st, v) => st?.runs?.find((r) => r.n === v?.run) || null;
  *  "baton e74aeed" (the library's counter differs by machine); any other skill, or a changed built-in, "skill vN" */
 const skillTag = (v) => v?.skill?.upstream ? `baton ${v.skill.upstream}` : v?.skill?.v ? `${T("skill", "skill")} v${v.skill.v}` : "";
 const short = (h) => String(h || "").slice(0, 7);
+/** a skill that follows the captain's own skills folder: the folder (home shortened) and that it follows it */
+const followsWords = () => T("follows your local copy", "跟著本機更新");
+const localTag = (folder) => folder ? h("span", { class: "rx-local faint", "data-explain-local": folder }, h("span", { class: "mono" }, folder), ` · ${followsWords()}`) : null;
+/** a run whose skills folder could not be read: it used the newest version Studio had */
+const localMiss = (l) => { const why = l.reason && !/^no folder at /.test(l.reason) ? l.reason : "";
+  return T(`Studio could not read ${l.folder}${why ? ` (${why})` : l.reason ? " (it is not there)" : ""}: this run uses the newest recorded version, v${l.v}`, `Studio 讀不到 ${l.folder}${why ? `（${why}）` : l.reason ? "（資料夾不在了）" : ""}：這次用 Studio 記錄的最新版本 v${l.v}`); };
+/** the version of the skill that made an output, when the skill has a newer one now (null: the newest, or not in the library) */
+const olderSkill = (st, v) => { const cur = st?.skills?.find((s) => s.id === v?.skill?.id)?.v; return cur && v.skill.v && v.skill.v < cur ? cur : null; };
 /** who runs it, in a line: the run's provider and model */
 const whoRuns = (run) => T(`On ${run.provider} · ${run.model || "default model"}`, `用 ${run.provider} · ${run.model || "預設模型"}`);
 const liveRun = (st) => (st?.running != null ? st.runs.find((r) => r.n === st.running) : null);
@@ -166,9 +174,9 @@ function pickerDialog(r) {
     openConfirm(r, sid, "generate", "[data-explain-open]");
   };
   const cur = st.selected?.id ?? null, first = st.skills.find((s) => s.own)?.id ?? null;
-  const opt = (sid, name, desc, out, own) => h("button", { type: "button", class: `rx-opt${cur === sid ? " on" : ""}`, "data-explain-skill": sid, "aria-pressed": String(cur === sid),
+  const opt = (sid, name, desc, out, own, local) => h("button", { type: "button", class: `rx-opt${cur === sid ? " on" : ""}`, "data-explain-skill": sid, "aria-pressed": String(cur === sid),
       "data-explain-autofocus": (cur === sid) ? "" : null, onclick: () => choose(sid) },
-    h("span", { class: "rx-optname" }, h("b", {}, name), h("span", { class: "faint" }, own ? T(" · your skill", " · 你的 skill") : sid === BUILTIN ? T(" · built in", " · 內建") : T(" · Studio's library", " · Studio 技能庫"))), h("small", {}, desc), out ? h("span", { class: "rx-optout" }, out) : null);
+    h("span", { class: "rx-optname" }, h("b", {}, name), h("span", { class: "faint" }, own ? T(" · your skill", " · 你的 skill") : sid === BUILTIN ? T(" · built in", " · 內建") : T(" · Studio's library", " · Studio 技能庫"))), h("small", {}, desc), local ? localTag(local) : null, out ? h("span", { class: "rx-optout" }, out) : null);
   // Studio's built-in baton first (the room's default), then the captain's own skills, then the rest of Studio's library, folded
   const builtin = st.skills.find((s) => s.id === BUILTIN), own = st.skills.filter((s) => s.own), lib = st.skills.filter((s) => !s.own && s.id !== BUILTIN), libOpen = X.more.has(id) || lib.some((s) => s.id === cur);
   return h("div", { class: "rx-modalbg", onclick: (e) => { if (e.target === e.currentTarget) closeDialog(); } },
@@ -176,7 +184,7 @@ function pickerDialog(r) {
       h("h2", { id: "rx-pick-h" }, T("Explain this change with", "用什麼解釋這個改動")),
       h("p", { class: "rx-sub" }, T("A skill makes this room's page (an interactive page, Markdown, pictures, a video). Questions about it are answered by the room's tutor, in the chat.", "skill 負責做出這間審查室的頁面（互動頁、Markdown、圖片、影片）。對頁面的提問由審查室的導師在對話框回答。")),
       builtin ? opt(builtin.id, skillName(st, builtin.id), T("Studio's default: one page with diagrams and the change's whole context, for you and your own agent.", "Studio 預設：一頁有圖、帶著這個改動完整脈絡的頁面，給你也給你自己的 agent。"), outKind(st, builtin.id), false) : null,
-      own.length ? own.map((s) => opt(s.id, s.name, s.description || s.id, outKind(st, s.id), true))
+      own.length ? own.map((s) => opt(s.id, s.name, s.description || s.id, outKind(st, s.id), true, s.local))
         : h("p", { class: "faint", "data-explain-noskills": "" }, T("None of your own skills is in Studio yet: add one on the Skills page (for example from ~/.claude/skills).", "Studio 裡還沒有你自己的 skill：到技能頁加入（例如從 ~/.claude/skills）。")),
       lib.length ? h("details", { class: "rx-more", "data-explain-more": "", open: libOpen ? true : null, ontoggle: (e) => { if (e.target.open) X.more.add(id); else X.more.delete(id); } },
         h("summary", {}, T(`More from Studio's library (${lib.length})`, `更多 Studio 技能庫的 skill（${lib.length}）`)),
@@ -281,7 +289,7 @@ function scriptSummary(s) {
 const pickKey = (o) => { const d = o?.decide; return d?.state === "pending" ? `${o.skill?.id}@${o.skill?.v}:${d.facts?.sha256}:${d.facts?.filesSha256}` : null; };
 const withOffer = (c, o) => ({ ...c, offer: o, ...(pickKey(o) !== pickKey(c.offer) ? { decision: null } : {}) });
 const needsPick = (c) => c?.offer?.decide?.state === "pending" && c.decision !== "scripts" && c.decision !== "text-only";
-const viaWords = (via) => via === "review-room" ? T("in the review room", "在審查室") : /^page/.test(via || "") ? T("on the Crew page", "在團隊頁") : via === "card" || /card/.test(via || "") ? T("on the team-change card", "在團隊變更卡上") : T("earlier", "之前");
+const viaWords = (via) => via === "local-skills-home" ? T("by your own skills folder (you wrote it)", "來自你自己的技能資料夾（你寫的）") : via === "review-room" ? T("in the review room", "在審查室") : /^page/.test(via || "") ? T("on the Crew page", "在團隊頁") : via === "card" || /card/.test(via || "") ? T("on the team-change card", "在團隊變更卡上") : T("earlier", "之前");
 function decideFacts(f) {
   return [h("div", { class: "faint mono" }, `${f.id}@v${f.v} · ${String(f.sha256).slice(0, 12)} / ${String(f.filesSha256).slice(0, 12)}`),
     h("ul", { class: "rx-dscripts" }, f.scripts.slice(0, 12).map((sc) => h("li", { class: "mono" }, sc.path, sc.flags?.length ? h("span", { class: "faint" }, ` · ${sc.flags.join(", ")}`) : null)), f.scripts.length > 12 ? h("li", { class: "faint" }, T(`… ${f.scripts.length - 12} more`, `… 還有 ${f.scripts.length - 12} 個`)) : null),
@@ -357,7 +365,8 @@ function confirmDialog(r) {
         c.kind === "generate" ? promptField(c, o) : null,
         h("div", { class: "rx-cost" },
           row(T("Model", "模型"), h("b", { "data-explain-model": `${o.provider}/${o.model}` }, `${o.provider} · ${o.model ?? T("default model", "預設模型")}${o.effort ? ` · ${o.effort}` : ""}`), o.independence?.en ? h("small", { class: "faint" }, ` — ${T(o.independence.en, o.independence.zh)}`) : null),
-          row(T("Skill", "Skill"), `${sk(o.skill)} (v${o.skill.v})`),
+          row(T("Skill", "Skill"), h("span", { "data-explain-confskill": `${o.skill.id}@${o.skill.v}` }, `${sk(o.skill)} (v${o.skill.v})`, o.local ? [" ", localTag(o.local.folder)] : null,
+            o.local?.state === "unavailable" ? h("span", { class: "rx-warn", "data-explain-localmiss": "" }, localMiss({ ...o.local, v: o.skill.v })) : null)),
           row(T("Materials (read-only)", "給 skill 的材料（唯讀）"), T(o.materials.en.join(", "), o.materials.zh.join("、"))),
           row(T("Rounds", "輪數"), T(o.rounds.en, o.rounds.zh)),
           row(T("Expected time", "預計時間"), o.expected ? T(`about ${o.expected.minutes} min (from ${o.expected.from} earlier run${o.expected.from === 1 ? "" : "s"})`, `約 ${o.expected.minutes} 分鐘（依之前 ${o.expected.from} 次）`) : T("not known yet: the first run of this skill here (often 10–30 min)", "還不知道：這是這個 skill 在這裡第一次跑（常見 10–30 分鐘）")),
@@ -511,7 +520,8 @@ function versionHead(r, st, v) {
       !m ? T("made before instructions were kept", "這版沒有留下指示")
       : m.kind === "prompt" ? [T("Made with your instructions: ", "依你的指示產生："), h("span", { class: "rx-vprompt" }, m.short.replace(/^✎ /, ""))]
       : m.kind === "default" ? T("Made with the skill's default (no instructions)", "照 skill 預設產生（沒有額外指示）")
-      : [T(`From a follow-up on v${v.from}: `, `由 v${v.from} 的追問產生：`), h("span", { class: "rx-vprompt" }, m.full.slice(0, 80))]),
+      : [T(`From a follow-up on v${v.from}: `, `由 v${v.from} 的追問產生：`), h("span", { class: "rx-vprompt" }, m.full.slice(0, 80))],
+      olderSkill(st, v) ? h("span", { class: "faint", "data-explain-oldskill": v.skill.v }, T(` · made by ${sk(v.skill)} v${v.skill.v}; it is v${olderSkill(st, v)} now`, ` · 由 ${sk(v.skill)} v${v.skill.v} 產生；現在是 v${olderSkill(st, v)}`)) : null),
     h("div", { class: "rx-vbody" },
       m?.full ? h("pre", { class: "rx-vfull", "data-explain-promptfull": v.n }, m.full) : null,
       can ? h("button", { type: "button", class: "btn sm", "data-explain-reuse": v.n, onclick: () => openConfirm(r, sid, "generate", `[data-explain-reuse="${v.n}"]`, m?.kind === "prompt" ? v.prompt : m?.kind === "default" ? "" : undefined) },
@@ -554,7 +564,7 @@ function genStrip(r, st, run) {
     h("b", {}, T(`${sk(run.skill)} is making a new version${run.head ? ` for ${short(run.head)}` : ""}`, `${sk(run.skill)} 正在產生新的一版${run.head ? `（${short(run.head)}）` : ""}`)),
     h("span", { class: "faint" }, `${fmtMin(ms)} · ${T(`round ${run.rounds.length || 1}`, `第 ${run.rounds.length || 1} 輪`)}`),
     h("span", { class: "faint", "data-explain-model": "" }, whoRuns(run)),
-    last ? h("span", { class: "faint" }, last.text) : null, h("span", { class: "rx-genstrip-fill" }),
+    last ? h("span", { class: "faint" }, last.local && run.local ? localMiss(run.local) : last.text) : null, h("span", { class: "rx-genstrip-fill" }),
     readOnly() ? null : h("button", { type: "button", class: "btn sm", "data-explain-stop": "", disabled: X.posting.has(`${id}/stop`) ? true : null, onclick: () => stop(id) }, T("Stop", "停止")));
 }
 function progressCard(r, st, run) {
@@ -574,7 +584,7 @@ function progressCard(r, st, run) {
             (prep.reasons || []).length ? h("small", { class: "faint" }, ` · ${(prep.reasons || []).map((x) => T(x.en, x.zh)).join(T("; ", "；"))}`) : null)) : null,
         step(read && !(prep && prep.state === "running") ? "now" : "todo", read && !(prep && prep.state === "running") ? "●" : "○", T(`The skill works, round by round (round ${rounds || 1})`, `skill 一輪輪地做（第 ${rounds || 1} 輪）`),
           // the skill's own lines, and each script call with its outcome (✓ ⚠ ✗), worded here in the captain's language
-          prog.length > 1 ? h("ul", { class: "rx-sub-steps" }, prog.slice(1).slice(-12).map((p) => { if (!p.script) return h("li", {}, p.text); const s = scriptLine(p.script); return h("li", { class: `rx-callrow ${s.cls}` }, h("span", { class: "d" }, s.mark), " ", s.body); })) : null),
+          prog.length > 1 ? h("ul", { class: "rx-sub-steps" }, prog.slice(1).slice(-12).map((p) => { if (p.local && run.local) return h("li", { class: "rx-callrow warn", "data-explain-localline": "" }, h("span", { class: "d" }, "⚠"), " ", localMiss(run.local)); if (!p.script) return h("li", {}, p.text); const s = scriptLine(p.script); return h("li", { class: `rx-callrow ${s.cls}` }, h("span", { class: "d" }, s.mark), " ", s.body); })) : null),
         step("todo", "○", T("It checks its own output, then says it is done", "它自己檢查產出，滿意了才說完成")),
         step("todo", "○", T("Studio shows it in the isolated frame", "Studio 放進隔離框顯示"))),
       h("div", { class: "rx-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(run.limitMin), "aria-valuenow": String(Math.round(ms / 60000)), "aria-label": T("Time used of the safety limit", "安全時限已用掉的時間") }, h("i", { style: `width:${pct}%` })),

@@ -106,6 +106,9 @@ try {
     ok(await wait(p, '[data-home-import="claude/home-skill"]'), "the skills home lists its skills to pick from");
     await p.click('[data-home-import="claude/home-skill"]');
     ok(await wait(p, '[data-skill="home-skill"]') && (await p.textContent('[data-skill="home-skill"]')).includes("~/.claude/skills/home-skill"), "import from a skills home in the page: picked and listed");
+    // it follows that folder in the review room: the row says so beside the folder (home shortened); a folder import elsewhere does not
+    ok(await p.getAttribute('[data-skill="home-skill"] [data-skill-local]', "data-skill-local") === "~/.claude/skills/home-skill" && /Follows your local copy|跟著本機更新/.test(await p.textContent('[data-skill="home-skill"] [data-skill-local]')),
+      "a skills-home skill shows the folder it follows and that it follows it");
     // done 2, as the captain sees it
     await importFolder(p, empty); await p.waitForFunction(() => /SKILL\.md/.test(document.querySelector("[data-import-msg]")?.textContent || ""), null, { timeout: 8000 }).catch(() => {});
     ok(/no SKILL\.md/.test(await p.textContent("[data-import-msg]")) && (await p.getAttribute("[data-import-msg]", "data-state")) === "error", "a refused import shows the reason in the page", await p.textContent("[data-import-msg]"));
