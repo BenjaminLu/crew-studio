@@ -268,8 +268,10 @@ A redraw of the page never moves, rebuilds or refits a live terminal (`TM.dockPa
 mark and PR popover are drawn anew, each control that had the focus getting it back (`TM.swap`). In Single the pane shown
 is held by id, so a terminal that starts, ends or moves in the order (a sandbox going live) is only a tab; the pane
 changes only when another tab is chosen or its terminal leaves. In Grid a pane is added or taken off in place, and the
-order and the cells are CSS (`order`, the span), so no pane element moves. The dock is drawn whole only when it changes
-kind (empty, Single, Grid); a live update then waits while one of its terminals has the keys. The waiting line coming or
+others are put in the tab order around the pane that has the keys, which never moves, so the reading order (the DOM's,
+which Tab and a screen reader follow) is the screen's. The dock is drawn whole only when it changes kind (empty, Single,
+Grid); while one of its terminals has the keys a live update waits for that, its tabs, PR chips, pane headers and popover
+drawn as usual meanwhile, and tries again each time the focus leaves a terminal of the dock. The waiting line coming or
 going changes the dock's height, and the panes refit to it, as on any resize.
 A terminal page's keys stay the Terminals page's; on the Mission page keys go to the focused terminal.
 

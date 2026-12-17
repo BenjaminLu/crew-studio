@@ -1055,7 +1055,10 @@ function paint(live) {
   if (dock && TM?.dockEl && !TM.dockPatch(dock, id, dockOpts(d, id))) {
     // the dock changes kind (Single, Grid, empty): drawn anew, but a live update waits while one of its terminals has the keys
     const typing = document.activeElement?.closest?.(".xterm") && dock.contains(document.activeElement);
-    if (live && typing) { if (!dock.dataset.held) { dock.dataset.held = "1"; dock.addEventListener("focusout", () => setTimeout(() => { if (curId() === id) redraw(); }, 0), { once: true }); } }
+    // meanwhile its chrome (tabs, PR chips, pane headers, popover) is drawn as usual; only its panes wait. Each focus that
+    // leaves a terminal tries again (into another terminal of the dock, it waits on that one)
+    if (live && typing) { TM.dockChrome(dock, id, dockOpts(d, id));
+      if (!dock.dataset.held) { dock.dataset.held = "1"; dock.addEventListener("focusout", () => { delete dock.dataset.held; setTimeout(() => { if (curId() === id) redraw(); }, 0); }, { once: true }); } }
     else swap(dock, terminalsSec(d, id));
   }
   fitChips(); placeSheet();
@@ -1135,7 +1138,7 @@ window.liveListen?.("terminals", () => setTimeout(() => { if (curId()) redraw();
 // a PR the Mission now follows by itself (the lead's gh pr create, a branch of its folders, a workflow Task of it): its page
 // says so in a raised toast (above the terminal's input line) and its chip pulses; the keys stay where they are
 window.liveListen?.("mission-pr-linked", (ev) => {
-  let x = null; try { x = JSON.parse(ev.data); } catch {} refresh();
+  let x = null; try { x = JSON.parse(ev.data); } catch {} // the refetch is the stream list's above
   if (!x || typeof x.pr !== "string" || x.mission !== curId()) return;
   const n = `#${x.pr.split("#")[1] ?? ""}`, s = x.source && typeof x.source === "object" ? x.source : {}, key = x.pr.toLowerCase();
   const why = s.via === "lead-hook" ? [T(" (the lead agent just opened it)", "（主 agent 剛開的 PR）")]

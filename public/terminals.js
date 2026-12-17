@@ -1243,49 +1243,62 @@ TM.dockEl = (mid, o = {}) => {
         h("button", { type: "button", class: "btn primary", "data-mission-start-lead": "dock", onclick: o.start }, icon("play", "ic sm"), T("Start", "開工")))
       : h("p", { class: "faint" }, T("No terminal on this Mission now.", "這個任務目標現在沒有終端機。"))), chips ? o.pop?.() || null : null);
   let body;
-  if (grid) { const cols = ts.length === 2 ? 1 : 2, span = dockSpans(ts.length, cols); body = h("div", { class: `ms-dock-panes grid${ts.length === 2 ? " lead2" : ""}`, style: `--cols:${cols}` }, ts.map((t, i) => dockPane(t, span[i], now, i))); }
-  else body = h("div", { class: "ms-dock-panes one" }, dockPane(ts.find((t) => t.id === focus) || ts[0], 1, now, 0));
+  if (grid) { const cols = ts.length === 2 ? 1 : 2, span = dockSpans(ts.length, cols); body = h("div", { class: `ms-dock-panes grid${ts.length === 2 ? " lead2" : ""}`, style: `--cols:${cols}` }, ts.map((t, i) => dockPane(t, span[i], now))); }
+  else body = h("div", { class: "ms-dock-panes one" }, dockPane(ts.find((t) => t.id === focus) || ts[0], 1, now));
   return sec(dockRow(mid, now, o), body, o.pop?.() || null);
 };
 /** one pane of the dock: its header and its terminal's host (the same element for as long as the terminal is shown) */
-function dockPane(t, span, now, order) {
+function dockPane(t, span, now) {
   return h("div", { class: `wt-pane ms-dpane${t.id === now.focus ? " focus" : ""}${t.sandbox ? " ro" : ""}`, "data-dock-pane": t.id, role: "tabpanel", "aria-label": labelOf(t),
-    style: `${span > 1 ? `grid-column:span ${span};` : ""}order:${order}`,
+    style: span > 1 ? `grid-column:span ${span}` : null,
     onmousedown: () => { if (TM.dockSt.focus !== t.id) { TM.dockSt.focus = t.id; document.querySelectorAll("[data-dock-pane]").forEach((x) => x.classList.toggle("focus", x === document.querySelector(`[data-dock-pane="${CSS.escape(t.id)}"]`)));
       document.querySelectorAll("[data-dock-tab]").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.dockTab === t.id))); } } },
     dockHead(t, now.grid), t.sandbox ? sbPane(t.sandbox).host : pane0(t).host);
 }
-/** A redraw of the dock that never moves, rebuilds or refits a pane's terminal. Single: the tab row is drawn anew (a
- *  terminal added, ended or moved in the order is a tab), and the one pane only when the pane shown changes (a tab chosen,
- *  or its terminal gone). Grid: a pane is added or taken off in place, and the order and the cells are CSS (order, span),
- *  so no pane element moves. Always: the pane headers, the focus mark and the popover. false: the dock changed kind (empty,
- *  Single or Grid) and the caller draws it anew. */
+/** A redraw of the dock that never moves, rebuilds or refits the terminal that has the keys. Single: the tab row is drawn
+ *  anew (a terminal added, ended or moved in the order is a tab), and the one pane only when the pane shown changes (a tab
+ *  chosen, or its terminal gone). Grid: a pane is added or taken off in place, and the others are put in the tab order
+ *  around the one that has the keys (it never moves), so the reading order is the screen's. Always: the tab row, the pane
+ *  headers, the focus mark and the popover (TM.dockChrome). false: the dock changed kind (empty, Single or Grid) and the
+ *  caller draws it anew (or, while a terminal has the keys, only its chrome: TM.dockChrome). */
 TM.dockPatch = (secEl, mid, o = {}) => {
   const now = dockNow(mid, o), body = secEl.querySelector(":scope > .ms-dock-panes");
   if (!now.ts.length || !body || body.classList.contains("grid") !== now.grid) return false;
   const ids = now.ts.map((t) => t.id);
   if (ids.length !== TM.dockIds.size || ids.some((id) => !TM.dockIds.has(id))) { TM.dockIds = new Set(ids); queueMicrotask(muxSync); }
-  const row = secEl.querySelector(":scope > .ms-dock-h"); if (row) swapKeep(row, dockRow(mid, now, o));
   if (now.grid) {
     const cols = ids.length === 2 ? 1 : 2, span = dockSpans(ids.length, cols);
     body.style.setProperty("--cols", String(cols)); body.classList.toggle("lead2", ids.length === 2);
     for (const el of [...body.children]) if (!ids.includes(el.dataset.dockPane)) el.remove();
-    now.ts.forEach((t, i) => { let el = body.querySelector(`:scope > [data-dock-pane="${CSS.escape(t.id)}"]`);
-      if (!el) body.append(el = dockPane(t, span[i], now, i));
-      el.style.order = String(i); el.style.gridColumn = span[i] > 1 ? `span ${span[i]}` : ""; });
+    const want = now.ts.map((t, i) => { const el = body.querySelector(`:scope > [data-dock-pane="${CSS.escape(t.id)}"]`) || dockPane(t, span[i], now); el.style.gridColumn = span[i] > 1 ? `span ${span[i]}` : ""; return el; });
+    // the DOM order is the tab order; the pane that has the keys stays where it is and the others are placed around it
+    const a = document.activeElement, keep = want.find((el) => el.isConnected && el.contains(a)), k = keep ? want.indexOf(keep) : -1;
+    if (k < 0) { let prev = null; for (const el of want) { const at = prev ? prev.nextElementSibling : body.firstElementChild; if (at !== el) body.insertBefore(el, at); prev = el; } }
+    else {
+      let next = keep; for (let j = k - 1; j >= 0; j--) { if (want[j].nextElementSibling !== next || !want[j].isConnected) body.insertBefore(want[j], next); next = want[j]; }
+      let prev = keep; for (let j = k + 1; j < want.length; j++) { if (prev.nextElementSibling !== want[j]) prev.after(want[j]); prev = want[j]; }
+    }
   } else {
     const shown = body.firstElementChild, want = now.ts.find((t) => t.id === now.focus) || now.ts[0];
-    if (shown?.dataset.dockPane !== want.id) { const nw = dockPane(want, 1, now, 0); if (shown) shown.replaceWith(nw); else body.append(nw); }
+    if (shown?.dataset.dockPane !== want.id) { const nw = dockPane(want, 1, now); if (shown) shown.replaceWith(nw); else body.append(nw); }
   }
+  dockChrome(secEl, mid, o, now);
+  return true;
+};
+/** The dock's chrome drawn anew, its panes as they are: the tab row, each shown pane's header (in the style its panes are
+ *  drawn in), the focus mark and the popover. Also what a dock waiting to change kind gets meanwhile. */
+function dockChrome(secEl, mid, o = {}, now = dockNow(mid, o)) {
+  const body = secEl.querySelector(":scope > .ms-dock-panes"), grid = !!body?.classList.contains("grid");
+  const row = secEl.querySelector(":scope > .ms-dock-h"); if (row && now.ts.length) swapKeep(row, dockRow(mid, now, o));
   for (const t of now.ts) {
-    const pe = body.querySelector(`:scope > [data-dock-pane="${CSS.escape(t.id)}"]`); if (!pe) continue;
+    const pe = body?.querySelector(`:scope > [data-dock-pane="${CSS.escape(t.id)}"]`); if (!pe) continue;
     pe.classList.toggle("focus", t.id === now.focus);
-    const old = pe.querySelector(":scope > .wt-ph"); if (old) swapKeep(old, dockHead(t, now.grid));
+    const old = pe.querySelector(":scope > .wt-ph"); if (old) swapKeep(old, dockHead(t, grid));
   }
   const op = secEl.querySelector(":scope > .rm-pop"), np = o.pop?.() || null;
   if (op && np) swapKeep(op, np); else if (op) op.remove(); else if (np) secEl.append(np);
-  return true;
-};
+}
+TM.dockChrome = (secEl, mid, o = {}) => dockChrome(secEl, mid, o);
 // the dock's panes are the Terminals page's own (pane() below the fold of this file is that one)
 const pane0 = (t) => pane(t);
 // leaving the Mission page: the dock's terminals leave the shared stream unless a tab shows them

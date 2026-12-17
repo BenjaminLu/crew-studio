@@ -47,15 +47,17 @@ const mission = (o) => writeFileSync(join(data, "missions", `${o.id}.json`), JSO
   done: [{ id: "d1", text: "README 有這一節", checked: false, evidence: null }, { id: "d2", text: "CI 是綠的", checked: false, evidence: null }],
   materials: [{ id: "m1", kind: "folder", title: "notes", ref: notes, source: "manual", addedAt: at }], materialSeq: 1, tasks: [], prs: [], asks: [], createdAt: at, updatedAt: at, ...o }));
 mission({ id: "M-01", title: "Before the start", materials: [{ id: "m1", kind: "folder", title: "notes", ref: notes, source: "manual", addedAt: at }, { id: "m2", kind: "folder", title: "lab", ref: lab, source: "manual", addedAt: at }], materialSeq: 2 });
-mission({ id: "M-02", title: "Docs and CI" });
+// M-02's PRs and how Studio picked each up are the real server's (its file's prs and prSource: GET /api/missions/M-02 answers
+// each PR's source); only their stage, which needs PR watch, is fed below. #23 and #24 have no record: "manual", no time
+const at21 = new Date(new Date().setHours(12, 6, 0, 0)).toISOString(), at22 = new Date(new Date().setHours(12, 9, 0, 0)).toISOString();
+mission({ id: "M-02", title: "Docs and CI", prs: ["acme/lab#21", "acme/lab#22", "acme/lab#23", "acme/lab#24"],
+  prSource: { "acme/lab#21": { via: "lead-hook", at: at21, terminal: null, branch: "docs/how-to-run-tests" }, "acme/lab#22": { via: "branch", at: at22, terminal: null, branch: "ci/run-tests" } } });
 mission({ id: "M-03", title: "On hold", status: "paused" });
 // what the backend answers for each PR (PR watch's stage, and how Studio picked it up)
 const today = (h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString(); };
-const pr = (n, title, stage, you, source) => ({ id: `acme/lab#${n}`, title, url: `https://github.com/acme/lab/pull/${n}`, stage, found: true, gone: false, liveAt: null, watch: null, missed: [], you, ...(source ? { source } : {}) });
-const PRS = [pr(21, "README: How to run the tests", "merge", true, { via: "lead-hook", at: today(12, 6), terminal: null, branch: "docs/how-to-run-tests" }),
-  pr(22, "CI: run the tests", "review", false, { via: "branch", at: today(12, 9), terminal: null, branch: "ci/run-tests" }),
-  pr(23, "CONTRIBUTING: link the tests", "review", false, { via: "manual", at: null, terminal: null, branch: null }),
-  pr(24, "chore: align the test command", "fix", false, null)];
+const pr = (n, title, stage, you) => ({ id: `acme/lab#${n}`, title, url: `https://github.com/acme/lab/pull/${n}`, stage, found: true, gone: false, liveAt: null, watch: null, missed: [], you });
+const PRS = [pr(21, "README: How to run the tests", "merge", true), pr(22, "CI: run the tests", "review", false),
+  pr(23, "CONTRIBUTING: link the tests", "review", false), pr(24, "chore: align the test command", "fix", false)];
 const BUN = process.versions.bun ? process.execPath : execFileSync("which", ["bun"], { encoding: "utf8" }).trim();
 const TOKEN = "mission-roomy-ui-session";
 const env = { ...process.env }; for (const k of ["GITHUB_TOKEN", "GH_TOKEN", "CREW_GITHUB_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "CREW_BROWSER", "CREW_APP_WINDOW"]) delete env[k];
@@ -73,7 +75,7 @@ try {
   const context = async ({ width = 1440, height = 900, chat = false, theme = "light" } = {}) => {
     const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: theme });
     await ctx.addInitScript((chat) => { Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" }); try { localStorage.setItem("crew.lang", "zh-TW"); localStorage.setItem("crew.onboarding.journey.dismissed.v1", "1"); localStorage.setItem("crew.chatOpen", chat ? "1" : "0"); } catch {} }, chat);
-    await ctx.route(/\/api\/missions\/M-02$/, async (r) => { if (r.request().method() !== "GET") return r.continue(); try { const res = await r.fetch(); const j = await res.json(); j.prs = feed.prs; j.mission.prs = feed.prs.map((p) => p.id);
+    await ctx.route(/\/api\/missions\/M-02$/, async (r) => { if (r.request().method() !== "GET") return r.continue(); try { const res = await r.fetch(); const j = await res.json(); j.prs = feed.prs.map((p) => ({ ...p, source: j.prs.find((x) => x.id === p.id)?.source })); j.mission.prs = feed.prs.map((p) => p.id);
       if (feed.cards.length) j.pending.cards = feed.cards; if (feed.taskPr) j.mission.taskPr = feed.taskPr; await r.fulfill({ response: res, json: j }); } catch {} });
     // the Mission's workflow Tasks as the server lists them (sandbox panes), fed here
     await ctx.route(/\/api\/terminals$/, async (r) => { if (r.request().method() !== "GET" || !feed.sbs.length) return r.continue().catch(() => {}); try { const res = await r.fetch(); const j = await res.json(); j.sandboxes = feed.sbs; await r.fulfill({ response: res, json: j }); } catch {} });
@@ -217,6 +219,8 @@ try {
     const order0 = await t.locator("[data-dock-tab]").evaluateAll((es) => es.map((e) => e.dataset.dockTab).join());
     feed.sbs = [...keep, sb(31, true), sb(32, false)]; await wrun();
     ok(await until(async () => (await t.locator("[data-dock-tab]").evaluateAll((es) => es.map((e) => e.dataset.dockTab).join())) !== order0, 6000) && await inLead(), `${layout}: their order changes (the live one first): the lead keeps the keys`, await active(t));
+    if (layout === "grid") { const ord = await t.evaluate(() => [[...document.querySelectorAll("[data-dock-tab]")].map((e) => e.dataset.dockTab).join(), [...document.querySelectorAll(".ms-dock-panes [data-dock-pane]")].map((e) => e.dataset.dockPane).join()]);
+      ok(ord[0] === ord[1], "grid: the panes' reading order (the DOM's) is the tabs' order, after the reorder too", JSON.stringify(ord)); }
     await t.evaluate((id) => fetch(`/api/terminals/${id}/kill`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), made.terminal.id);
     feed.sbs = keep; await wrun();
     ok(await until(async () => (await t.locator("[data-dock-tab]").count()) === tabs0, 8000) && await inLead() && (layout === "one" || await t.locator(".ms-dock-panes.grid [data-dock-pane]").count() === tabs0), `${layout}: they end and leave the dock: the lead keeps the keys`, await active(t));
@@ -224,7 +228,26 @@ try {
     ok(await until(() => typed(`q${layout}zz`)), `${layout}: what is typed before and after reaches the lead, nothing lost`, await t.evaluate(() => [...document.querySelectorAll("[data-dock-pane] .xterm-rows > div")].map((d) => d.textContent).filter((x) => x.trim()).slice(-3).join(" | ")));
     await t.keyboard.press("Enter");
   }
-  await t.locator("[data-mission-menu]").click(); await t.locator('.rm-menu [data-dock-layout="one"]').click(); await t.waitForSelector(".ms-dock-panes.one"); feed.sbs = []; await wrun();
+  // Grid becomes Single while the lead has the keys (its one other pane ends): the panes wait, the chrome does not; the
+  // focus moving to another terminal of the dock keeps them waiting, leaving the terminals draws them
+  { const lead = (await t.evaluate(() => fetch("/api/terminals").then((x) => x.json()))).terminals.find((x) => x.role === "lead" && x.mission === "M-02" && x.running);
+    feed.sbs = []; await wrun(); await t.waitForFunction(() => document.querySelectorAll("[data-dock-tab]").length === 1, null, { timeout: 8000 }).catch(() => {});
+    const sh = await t.evaluate((dir) => fetch("/api/terminals", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mission: "M-02", preset: "shell", cwd: dir, cols: 80, rows: 24 }) }).then((x) => x.json()), notes);
+    await t.waitForSelector(`.ms-dock-panes.grid [data-dock-pane="${sh.terminal.id}"]`, { timeout: 8000 });
+    await t.locator(`[data-dock-pane="${lead.id}"] .xterm`).click(); await t.evaluate((id) => { window.__xt = document.querySelector(`[data-dock-pane="${id}"] .xterm`); }, lead.id);
+    feed.prs = PRS.slice(0, 2); await t.evaluate(() => window.crewMissions.reload()); await t.waitForTimeout(600);
+    await t.evaluate((id) => fetch(`/api/terminals/${id}/kill`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), sh.terminal.id);
+    feed.prs = PRS.slice(0, 3); await t.evaluate(() => window.crewMissions.reload());
+    const chipsNow = async () => (await t.locator("[data-pr-chip]").evaluateAll((es) => es.map((e) => e.dataset.prChip))).join();
+    ok(await until(async () => (await chipsNow()) === "acme/lab#21,acme/lab#22,acme/lab#23" && (await t.locator("[data-dock-tab]").count()) === 1) && await inLead() && await t.locator(".ms-dock-panes.grid").count() === 1,
+      "Grid going Single while the lead has the keys: the panes wait (the same xterm keeps them), but the tabs and PR chips are drawn as usual", JSON.stringify([await chipsNow(), await t.locator("[data-dock-tab]").count(), await active(t)]));
+    const other = t.locator(`[data-dock-pane="${sh.terminal.id}"] .xterm`);
+    if (await other.count()) { await other.click(); await t.waitForTimeout(400);
+      ok(await t.locator(".ms-dock-panes.grid").count() === 1, "the focus moving into another terminal of the dock: still waiting (that one has the keys now)"); }
+    await t.locator("[data-mission-fold]").focus(); await t.waitForTimeout(400);
+    ok(await until(async () => (await t.locator(".ms-dock-panes.one").count()) === 1 && !(await t.locator(".ms-dock-panes.grid").count())), "the focus leaving the terminals: the dock catches up (Single)", JSON.stringify([await t.locator(".ms-dock-panes").getAttribute("class")]));
+    feed.prs = PRS.slice(0, 2); }
+  await t.evaluate(() => window.crewTerminals.dockLayout("one")); await t.waitForSelector(".ms-dock-panes.one"); feed.sbs = []; await wrun();
   // Esc in a terminal is its program's; Tab out of the menu or the popover closes it
   await t.locator("[data-mission-menu]").click(); await t.waitForSelector('.rm-menu [role="menu"]');
   for (let i = 0; i < 25 && await t.locator('.rm-menu [role="menu"]').count(); i++) { await t.keyboard.press("Tab"); await t.waitForTimeout(30); }
