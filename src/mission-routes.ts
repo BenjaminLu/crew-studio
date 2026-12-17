@@ -24,7 +24,7 @@ import { ROOM_ID, isRoomHostWorkflow } from "./domain/review-room";
 import { FolderPickerError, type FolderPicker } from "./folder-picker";
 import { IntakeError, intake, type ReadDeps } from "./mission-intake";
 import { contentOf, createMaterialRooms, materialRow, openError, type MaterialRow, type RoomsPort } from "./mission-rooms";
-import { MissionStore, applyLive, byYouFirst, liveChanges, materialsOfRoom, missionPending, nextMaterialId, missionSummary, notLive, prEntry, prSource, recordedLive, unfiled, wasUnlinked, type CardRef, type Mission, type MissionStatus, type PrRow } from "./missions";
+import { MissionStore, applyLive, byYouFirst, liveChanges, materialsOfRoom, missionPending, nextMaterialId, missionSummary, notLive, prEntry, prSource, recordedLive, unfiled, wasUnlinked, missionView, type CardRef, type Mission, type MissionStatus, type PrRow } from "./missions";
 
 export type MissionDeps = { dataDir: string; session: string;
   runs: () => { id: string; title: string; status: string; workflow: string }[];
@@ -98,7 +98,8 @@ export function createMissionRoutes(d: MissionDeps) {
     const runs = d.runs(), rows = rowsNow(), cards = d.openCards(), rr = d.rooms();
     const rowOf = finder(rows);
     m = remember(m, rowOf, save);
-    return { mission: m, pending: missionPending(m, cards),
+    // the lead's conversation as the page reads it (missionView): never its session id or folder
+    return { mission: missionView(m), pending: missionPending(m, cards),
       tasks: m.tasks.map((id) => { const r = runs.find((x) => key(x.id) === key(id)); return { id, title: r?.title ?? id, status: r?.status ?? null, found: !!r }; }),
       // the PRs that wait on the captain (a fix, a merge, a service a release may have missed) come first
       // source: how the PR came in ({via: lead-hook | branch | run | manual, at, terminal, branch}; src/mission-autolink.ts)
@@ -263,8 +264,8 @@ export function createMissionRoutes(d: MissionDeps) {
         const saved = store.update(id, (x) => edit(x, sub, b));
         // finishing is the captain's call: the write goes through, and the answer names the PRs not in production yet
         if (sub === "" && b.status === "done") { const rowOf = finder(rowsNow());
-          return json({ ...saved, notLive: saved.prs.map((p) => prEntry(p, rowOf(p), recordedLive(saved, p))).filter((p) => notLive(p.stage)).map((p) => ({ id: p.id, title: p.title, stage: p.stage })) }); }
-        return json(saved);
+          return json({ ...missionView(saved), notLive: saved.prs.map((p) => prEntry(p, rowOf(p), recordedLive(saved, p))).filter((p) => notLive(p.stage)).map((p) => ({ id: p.id, title: p.title, stage: p.stage })) }); }
+        return json(missionView(saved));
       }
       catch (e: any) { if (e instanceof Bad) throw e; if (/^no such mission/.test(e.message)) return json({ error: e.message, code: "notFound" }, 404); throw new Bad(e.message); }
     } catch (e: any) {

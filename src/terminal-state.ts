@@ -14,8 +14,10 @@ export type StateReason = "starting" | "output" | "busy" | "question" | "prompt"
 export type AgentKind = "claude" | "codex" | "cursor" | "aider" | "opencode" | "gemini" | "amp" | "shell" | "custom";
 export type Detected = { state: TermState; reason: StateReason; ask: string | null };
 
-// CSI, OSC (BEL or ST terminated), other two-byte escapes, then the C0 controls except \n and \r
-const ANSI = /\x1b\[[0-?]*[ -\/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]|[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/g;
+// CSI, OSC (BEL or ST terminated), an escape with intermediates (a character set: ESC ( B, ESC ) 0, ESC # 8), every other
+// two-byte escape (ESC 7 and ESC 8 save and restore the cursor, ESC = and ESC > set the keypad, ESC c resets), then the C0
+// controls except \n and \r
+const ANSI = /\x1b\[[0-?]*[ -\/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -\/]+[0-~]|\x1b[0-~]|[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/g;
 export const stripAnsi = (s: string) => s.replace(ANSI, "");
 /** The text as a terminal leaves it line by line: a carriage return rewrites its line from the start. */
 export const screenLines = (s: string) => stripAnsi(s).split("\n").map((l) => { const i = l.replace(/\r+$/, "").lastIndexOf("\r"); return (i >= 0 ? l.slice(i + 1) : l).replace(/\r+$/, ""); });

@@ -351,7 +351,7 @@ const focusNow = (sel) => { if (!sel) return; const el = document.querySelector(
 /** a menu item that leads into the sheet: it scrolls there and the focus follows */
 const reveal = (sel) => requestAnimationFrame(() => { const el = document.querySelector(sel); if (!el) return; el.scrollIntoView({ block: "center", behavior: "smooth" }); el.focus({ preventScroll: true }); });
 /** the lead waits on the captain: it asks (a question, a menu: its ask) or sits quiet at its prompt (state waiting) */
-function leadWait(id) { const l = liveLead(id); return l && l.state === "waiting" ? { lead: l, asks: !!l.ask || l.reason === "question" } : null; }
+function leadWait(id) { const l = liveLead(id); return l && (l.state === "waiting" || l.resumed) ? { lead: l, asks: !!l.ask || l.reason === "question", resumed: !!l.resumed } : null; }
 /** the sidebar's number for a Mission: its cards and answers, its PRs waiting on the captain, and its lead when it waits
  *  (a quiet lead only when nothing else does: it most likely waits on that) */
 function waitCount(m) {
@@ -410,6 +410,7 @@ function menuOf(d, id) {
     r || !open ? null : { k: "finish", ic: "check", attrs: { "data-mission-set": "done" }, l: T("Mark done", "標記完成"), go: () => { if (openPrs(id).length) { MS.finishing.add(id); own(); refocus("[data-finish-anyway]"); } else { MS.finishing.delete(id); act(id, "", { status: "done" }, "head"); } } },
     "-",
     !r && open && TM?.dockEl && !liveLead(id) && (lead || nPanes) ? { k: "lead", ic: "play", l: lead ? T("Start the lead agent again", "再開工（主 agent）") : T("Start the lead agent", "開工（主 agent）"), attrs: { "data-mission-start-lead": "menu", title: unsandboxed() }, go: () => startLead(id) } : null,
+    !r && open && TM?.dockEl && !liveLead(id) && resumable(m, id) ? { k: "fresh", ic: "plus", l: T("New conversation (lead agent)", "開新對話（主 agent）"), attrs: { "data-mission-start-lead-fresh": "menu", title: T("Start the lead agent on a new conversation, with a new brief", "用新的 brief 讓主 agent 開一段新對話") }, go: () => startLead(id, true) } : null,
     !r && open && TM?.canWrite ? { k: "term", ic: "plus", attrs: { "data-mission-term-open": id }, l: T("Open a terminal", "開終端機"), href: `#/terminals?mission=${enc(id)}` } : null,
     nPanes > 1 && innerWidth > 760 ? { k: "layout", ic: "sidebar", attrs: { "data-dock-layout": TM.dockSt.layout === "grid" ? "one" : "grid" }, l: TM.dockSt.layout === "grid" ? T("Layout: single (one pane at a time)", "版面：單一（一次一個窗格）") : T("Layout: grid (panes side by side)", "版面：格狀（窗格並排）"),
       go: () => TM.dockLayout(TM.dockSt.layout === "grid" ? "one" : "grid") } : null,
@@ -444,10 +445,15 @@ function rmNotes(d, id) {
  *  lead quiet at its prompt when nothing else waits. Each has one action, named after what it does */
 function waitItems(d, id) {
   const out = [], lw = leadWait(id), TM = window.crewTerminals;
-  const leadItem = lw && { attrs: { "data-pending-lead": lw.lead.id },
-    text: lw.lead.ask ? [T("The lead agent asks: ", "主 agent 在問："), lw.lead.ask] : [d.prs.length ? T("The lead agent waits for your answer", "主 agent 在等你回覆") : T("The lead agent waits for your answer on its plan", "主 agent 在等你回覆它的計畫")],
+  const leadItem = lw && { attrs: { "data-pending-lead": lw.lead.id, ...(lw.lead.resumeTrust ? { "data-lead-trust": "1" } : lw.resumed ? { "data-lead-resumed": "1" } : {}) },
+    text: lw.lead.resumeTrust ? [T("The lead agent waits for you to trust this folder", "主 agent 在等你確認信任這個資料夾")]
+      : lw.resumed ? [T("The lead agent is back on its conversation, waiting for your go", "主 agent 已接回，等你說繼續")] : lw.lead.ask ? [T("The lead agent asks: ", "主 agent 在問："), lw.lead.ask] : [d.prs.length ? T("The lead agent waits for your answer", "主 agent 在等你回覆") : T("The lead agent waits for your answer on its plan", "主 agent 在等你回覆它的計畫")],
     act: () => h("button", { type: "button", class: "btn sm primary", "data-lead-reply": lw.lead.id, onclick: (e) => { e.stopPropagation(); TM?.dockFocus?.(lw.lead.id, true); } }, T("Reply", "回覆")) };
-  if (leadItem && lw.asks) out.push(leadItem);
+  if (leadItem && (lw.asks || lw.resumed)) out.push(leadItem);
+  // a resume Claude Code refused: the next 開工 starts a new conversation (docs/units/web-terminal.md "Coming back after Studio restarts")
+  const ll = !lw && lastLead(id);
+  if (ll && !ll.running && ll.resumeError && !ro() && TM?.dockEl) out.push({ attrs: { "data-lead-resume-err": ll.id }, text: [T("The lead agent could not resume its last conversation: Start begins a new one", "主 agent 接不回上次的對話：開工會開新對話")],
+    act: () => h("button", { type: "button", class: "btn sm primary", "data-lead-start-new": ll.id, onclick: (e) => { e.stopPropagation(); startLead(id); } }, T("Start", "開工")) });
   for (const c of d.pending.cards) out.push({ attrs: { "data-pending-card": c.id }, text: [h("span", { class: "kind k-card" }, T("Card", "卡片")), " ", LX(c.title) || c.id],
     act: () => h("a", { class: "btn sm primary", href: `#/run/${enc(c.run)}?card=${enc(c.id)}`, "data-pending-card-go": c.id }, T("Answer", "處理")) });
   for (const p of byYou(d.prs).filter((x) => x.you)) {
@@ -461,7 +467,7 @@ function waitItems(d, id) {
   }
   for (const a of d.pending.answers) out.push({ attrs: { "data-pending-ask": a.id }, text: [h("b", {}, a.who), T(" answered: ", " 回覆了："), a.what],
     act: () => ro() ? null : h("button", { type: "button", class: "btn sm primary", "data-ask-confirm": a.id, onclick: (e) => { e.stopPropagation(); act(id, "asks", { id: a.id, status: "confirmed" }, "asks"); } }, T("Confirm", "確認")) });
-  if (leadItem && !lw.asks && !out.length) out.push(leadItem);
+  if (leadItem && !lw.asks && !lw.resumed && !out.length) out.push(leadItem);
   return out;
 }
 function rmLine(d, id) {
@@ -938,13 +944,21 @@ const unsandboxed = () => T("Not sandboxed: runs with your user's full permissio
 const leadModel = () => store.get(LEAD_KEY, "opus") || "opus";
 const termsOf = (id) => (window.crewTerminals?.list || []).filter((t) => t.mission === id);
 const liveLead = (id) => termsOf(id).find((t) => t.role === "lead" && t.running) || null;
-async function startLead(id) {
+/** the newest lead terminal of the Mission, running or not */
+const lastLead = (id) => termsOf(id).filter((t) => t.role === "lead").sort((a, b) => String(b.startedAt || "").localeCompare(String(a.startedAt || "")))[0] || null;
+/** 開工 would resume the lead's last conversation: a session really exists. The Mission says so; its newest lead listed,
+ *  when there is one, carries one that did not fail to resume (a lead from before session ids carries none). With no lead
+ *  listed (ended long ago, removed), the Mission's word stands */
+const resumable = (m, id) => { const l = lastLead(id); return l ? (m.lead ? !!m.lead.resumable : true) && !!l.conversation && !l.resumeError : !!m.lead?.resumable; };
+// A Mission whose lead had a conversation gets it back on 開工 (the server resumes it); 開新對話 (fresh) starts a new one.
+async function startLead(id, fresh = false) {
   if (MS.leading) return; MS.leading = id; MS.errs.delete(`${id}:lead`); release(); own();
   const TM = window.crewTerminals;
   try {
-    const r = await fetch("/api/terminals/lead", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mission: id, model: leadModel(), cols: 120, rows: 32 }) });
+    const r = await fetch("/api/terminals/lead", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mission: id, model: leadModel(), cols: 120, rows: 32, ...(fresh ? { fresh: true } : {}) }) });
     const j = await r.json().catch(() => ({})); if (!r.ok || j.error) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { code: j.code });
     toast(j.existing ? T("The lead agent is already running: here it is.", "主 agent 已經在跑：在這裡。")
+      : j.resumed ? h("span", { "data-lead-toast": "1" }, h("span", { "data-lead-toast-main": "1" }, T(`Back on the lead agent's last conversation: Claude Code · ${j.label}`, `接回主 agent 上次的對話：Claude Code · ${j.label}`)))
       : h("span", { "data-lead-toast": "1" }, h("span", { "data-lead-toast-main": "1" }, T(`Started on the default crew: Claude Code · ${j.label} (change it in Settings)`, `用預設 crew 開工：Claude Code · ${j.label}（可在設定改）`)),
         h("br"), h("span", { class: "ms-unsb", "data-lead-toast-unsandboxed": "1" }, unsandboxed())));
     MS.leading = null; await TM?.load?.(); TM?.dockFocus?.(j.terminal.id);

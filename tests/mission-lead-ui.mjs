@@ -8,7 +8,9 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 //   開工: no dialog and no confirmation, one toast 「用預設 crew 開工：Claude Code · Opus（可在設定改）」, exactly one lead
 //   terminal (role lead, on the Mission), its pane first in the dock with the real xterm showing its Task(...) output; the
 //   captain types into it and it answers; with a live lead ⋯ offers no second 開工 (still one); the model chosen in Settings is
-//   the one started; a Mission that knows no folder says so and starts nothing;
+//   the one started; once the lead ended, 開工 comes back to its conversation (--resume, 「主 agent 已接回，等你說繼續」 in the
+//   amber line) and ⋯ 開新對話 starts a new one; a real Studio restart (SIGTERM, start again) brings the lead back the same
+//   way, its untrusted folder's trust prompt said first (「主 agent 在等你確認信任這個資料夾」); a Mission that knows no folder says so and starts nothing;
 //   the dock: lead first, then the sandbox pane, then other terminals; Grid and Single (⋯); 看沙盒窗格 brings a pane forward;
 //   a workflow Task of the Mission (its round's output: the transcript route, fed a fixture here, as the Task page reads
 //   it): a read-only pane labelled R-<n> · <node> · 沙盒 · 唯讀 (no input element: typing reaches nothing), and 在 Terminal
@@ -41,6 +43,9 @@ const COST = /\$\s?\d|\bcost\b|\bUSD\b|\bprice\b|\btokens?\b|成本|費用|花�
 const E = "\\033";
 writeFileSync(join(bin, "claude"), [
   "#!/bin/sh",
+  // a folder marked .trust-once: Claude Code 2.1.351's trust prompt first (its bytes as recorded, tests/fixtures), answered by
+  // a line (the mark goes)
+  `if [ -e .trust-once ]; then rm -f .trust-once; cat '${join(here, "fixtures", "claude-2.1.351-trust-prompt.bin")}'; read ans; fi`,
   `printf '${E}[38;5;173m✻${E}[0m ${E}[1mWelcome to Claude Code${E}[0m (stand-in)\\n\\n'`,
   `printf '${E}[2m> You are the lead agent of a Crew Studio Mission…${E}[0m\\n\\n'`,
   `printf '${E}[38;5;173m●${E}[0m I will carry Payments migration: 2 pull requests in acme/ledger and acme/app.\\n\\n'`,
@@ -76,11 +81,11 @@ const ROUND = [{ kind: "text", t: null, text: "照 review 改：flag TTL 縮短�
   { kind: "toolResult", t: null, body: "✓ 42 pass\n0 fail", isError: false }, { kind: "text", t: null, text: "\u001b[2Jbuild round 2 done" }];
 try {
   const port = await freePort(), base = `http://127.0.0.1:${port}`;
-  app = spawn(BUN, ["src/server.ts"], { cwd: root, stdio: ["ignore", "pipe", "pipe"], env: { ...env, HOME: home, CODEX_HOME: join(home, ".codex"), PATH: `${bin}:${dirname(BUN)}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: "/bin/sh",
+  const startApp = () => spawn(BUN, ["src/server.ts"], { cwd: root, stdio: ["ignore", "pipe", "pipe"], env: { ...env, HOME: home, CODEX_HOME: join(home, ".codex"), PATH: `${bin}:${dirname(BUN)}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: "/bin/sh",
     CREW_SESSION_TOKEN: TOKEN, CREW_PORT: String(port), CREW_DATA: data, CREW_FM_STATE: state, CREW_MAIN_PROJECT: ledger, CREW_GH: "0", CREW_GH_NO_CLI: "1", CREW_CHAT_PROVIDER: "stub",
     CREW_INSTALL_RUNNER: "mock", CREW_NO_REAL_INSTALL: "1", CREW_SANDBOX: "0", CREW_TERMINAL_IDLE_MS: "400", CREW_TERMINAL_MAX: "30", CREW_RUNTIME_DIR: runtime, CREW_OPEN_TOOL: "/usr/bin/true", CREW_DEFAULTS_TOOL: "/nonexistent/defaults",
     CREW_HOST_CODEX_BIN: join(here, "stub-host-codex.mjs"), CREW_HOST_CLAUDE_BIN: join(here, "stub-host-claude.mjs"), CREW_HOST_CLAUDE_PROJECTS: join(home, ".claude/projects") } });
-  app.stdout.resume(); app.stderr.resume(); await waitUp(base, app);
+  app = startApp(); app.stdout.resume(); app.stderr.resume(); await waitUp(base, app);
   const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
   browser = withSession(await chromium.launch({ headless: true }), base, TOKEN);
   const context = async ({ width = 1440, height = 900, lang = "zh-TW", theme = "light", sandbox = false, phone = false } = {}) => {
@@ -188,15 +193,29 @@ try {
   ok(await until(() => handBody) && handBody.mission === "M-01" && handBody.missionPr === "acme/app#1408" && handBody.workflow === wfv, "Start sends the workflow start with mission and missionPr (POST /api/wruns, the sandbox as is)", JSON.stringify(handBody));
   await p.unroute(/\/api\/wruns$/);
 
-  // ---------- Settings: the lead's model ----------
+  // ---------- Settings: the lead's model; 開工 comes back to the lead's conversation, 開新對話 starts a new one ----------
   await p.goto(`${base}/?window=studio#/settings`); await seen(p.locator('[data-lead-model="sonnet"]'), 15000);
   await p.locator('[data-lead-model="sonnet"]').click();
-  await p.evaluate((id) => fetch(`/api/terminals/${id}/kill`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), leadId);
-  await until(async () => (await list(p)).terminals.find((t) => t.id === leadId)?.running === false, 8000);
+  const kill = async (id) => { await p.evaluate((id) => fetch(`/api/terminals/${id}/kill`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), id);
+    await until(async () => (await list(p)).terminals.find((t) => t.id === id)?.running === false, 8000); };
+  await kill(leadId);
   await p.goto(`${base}/?window=studio#/mission/M-01`); await seen(p.locator("[data-mission-menu]"), 15000); await p.waitForTimeout(400);
+  await p.locator("[data-mission-menu]").click();
+  ok(await seen(p.locator('.rm-menu [data-mission-start-lead-fresh="menu"]')) && (await p.locator('.rm-menu [data-mission-start-lead-fresh="menu"]').innerText()).trim() === "開新對話（主 agent）", "with the lead ended, ⋯ offers 開新對話 beside 開工");
   await menu(p, '[data-mission-start-lead="menu"]');
+  const back = await until(async () => { const t = await p.locator("[data-lead-toast-main]").allInnerTexts(); return t.find((x) => /接回/.test(x)); });
+  const resumedLead = await until(async () => (await leads(p)).find((t) => t.running && /--model sonnet --resume </.test(t.command)));
+  ok(back === "接回主 agent 上次的對話：Claude Code · Sonnet" && resumedLead?.resumed === true, "開工 comes back to the lead's last conversation, on the model chosen in Settings", JSON.stringify([back, resumedLead?.command]));
+  ok(await seen(p.locator("[data-lead-resumed]")) && /主 agent 已接回，等你說繼續/.test(await p.locator("[data-lead-resumed]").innerText()), "the amber line says the lead is back and waits for the go", await p.locator("[data-rm=line]").innerText().catch(() => ""));
+  await p.locator("[data-mission-menu]").click();
+  ok(await p.locator(".rm-menu [data-mission-start-lead-fresh]").count() === 0, "no 開新對話 while the lead runs");
+  await p.keyboard.press("Escape");
+  await kill(resumedLead?.id);
+  await p.goto(`${base}/?window=studio#/mission/M-01`); await seen(p.locator("[data-mission-menu]"), 15000); await p.waitForTimeout(300);
+  await p.evaluate(() => document.querySelectorAll(".toast").forEach((t) => t.remove()));
+  await menu(p, '[data-mission-start-lead-fresh="menu"]');
   const sonnet = await until(async () => { const t = await p.locator("[data-lead-toast-main]").allInnerTexts(); return t.find((x) => /Sonnet/.test(x)); });
-  ok(sonnet === "用預設 crew 開工：Claude Code · Sonnet（可在設定改）" && (await until(async () => (await leads(p)).find((t) => t.running && /--model sonnet/.test(t.command)))), "the model chosen in Settings is the one 開工 starts", JSON.stringify(sonnet));
+  ok(sonnet === "用預設 crew 開工：Claude Code · Sonnet（可在設定改）" && (await until(async () => (await leads(p)).find((t) => t.running && /--model sonnet --session-id <a new conversation>/.test(t.command)))), "開新對話 starts a new conversation with a new brief, on the model chosen in Settings", JSON.stringify(sonnet));
 
   // ---------- a Mission with no folder ----------
   await p.goto(`${base}/?window=studio#/mission/M-02`); await seen(p.locator('[data-mission-start-lead="dock"]'), 15000);
@@ -238,6 +257,22 @@ try {
     if (!ph) { await q.goto(`${base}/?window=studio#/terminals`); await q.waitForTimeout(900); await shot(q, `terminals-${width}-${theme}.png`); }
     await c.close();
   }
+  // ---------- Studio restarts: the lead comes back to its conversation and waits ----------
+  { const c = await context(), q = await c.newPage(); q.on("pageerror", (e) => errors.push(`restart: ${e}`));
+    await q.goto(`${base}/?window=studio#/mission/M-01`); await seen(q.locator("[data-mission-dock]"), 20000);
+    const was = (await leads(q)).find((t) => t.running);
+    writeFileSync(join(was?.cwd ?? notes, ".trust-once"), ""); // the folder is untrusted for the resume: the trust prompt comes first
+    const gone = new Promise((r) => app.once("exit", r)); app.kill("SIGTERM"); await gone;
+    app = startApp(); app.stdout.resume(); app.stderr.resume(); await waitUp(base, app);
+    await q.goto(`${base}/?window=studio#/mission/M-01`); await seen(q.locator("[data-mission-dock]"), 20000);
+    const back = await until(async () => (await leads(q)).find((t) => t.running && t.id !== was?.id), 15000);
+    ok(!!was && back?.resumed === true && /--model sonnet --resume <the conversation of M-01>/.test(back.command) && back.cwd === was.cwd, "after Studio restarts, the Mission's lead comes back to its conversation (--resume), in the folder it ran in", JSON.stringify([was?.id, back]));
+    ok(await seen(q.locator("[data-lead-trust]"), 10000) && /主 agent 在等你確認信任這個資料夾/.test(await q.locator("[data-lead-trust]").innerText()) && await q.locator("[data-lead-resumed]").count() === 0, "stopped at Claude Code's trust prompt, the amber line says it waits for the folder to be trusted, not 已接回");
+    await shot(q, "mission-lead-trust-1440-light.png");
+    await q.evaluate((id) => fetch(`/api/terminals/${id}/input`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ data: "\r" }) }), back?.id);
+    ok(await seen(q.locator("[data-lead-resumed]"), 10000) && /主 agent 已接回，等你說繼續/.test(await q.locator("[data-lead-resumed]").innerText()), "once trusted, the page's amber line says it is back and waits for the go");
+    await shot(q, "mission-lead-resumed-1440-light.png");
+    await c.close(); }
   ok(!readdirSync(join(home, ".claude")).length, "the stand-in wrote nothing to the (temporary) ~/.claude");
   ok(errors.length === 0, "no page errors", errors.join("\n"));
 } catch (e) { ok(false, "mission-lead-ui threw", e?.stack ?? String(e)); }
