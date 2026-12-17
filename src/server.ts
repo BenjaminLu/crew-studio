@@ -80,6 +80,7 @@ import { artifactDocument } from "./mission-rooms";
 import { MissionStore, missionStart } from "./missions";
 import { createFolderPicker } from "./folder-picker";
 import { missionPort, runInfoOf } from "./terminal-missions";
+import { createAutolink, githubPort } from "./mission-autolink";
 import { createProjectOverview } from "./project-overview";
 import { createPrWatch, FOLLOW_WORKFLOW } from "./pr-watch";
 import { modelJudge } from "./pr-watch-missed";
@@ -433,6 +434,9 @@ const terminals = new Terminals({ dataDir: DATA,
     catch (e: any) { throw new TermError(409, String(e?.message ?? e), String(e?.code ?? "review")); } },
   secrets: () => { let lk: string | null = null; try { lk = readFileSync(join(DATA, "ledger.key"), "utf8"); } catch {} return [SESSION, lk]; },
   log: (type, summary, data) => { try { studioLog.emit({ type, workflow: "terminal", summary, data }); } catch {} },
+  // a Mission lead's PR hook posts here (Studio's own loopback address); what it posts is read by the autolink below
+  hookUrl: () => `http://127.0.0.1:${server?.port ?? PORT}`,
+  onHook: (lead, payload) => { void autolink?.hook(lead, payload).catch(() => {}); },
   changed: (list) => send("terminals", { terminals: list }) });
 process.on("exit", () => { try { terminals.shutdown(); } catch {} });
 { const prev = remote.onRevoke; remote.onRevoke = (id) => { prev(id); terminals.cutDevice(id); }; }
@@ -556,7 +560,7 @@ nativeEngineForPolicy = runtime.engine;
 // external CLI grants (docs/units/cli-mcp-grant.md): issued and revoked on the board only; a grant token reaches four run tools, or the pull request list's
 const cliGrants = new CliGrants(DATA, (type, summary, data) => { try { studioLog.emit({ type, workflow: "cli-grant", actor: type === "cli_grant_issued" || type === "cli_grant_revoked" ? "captain" : "external-cli", summary, data }); } catch {} }, { dir: cliGrantsDir(), url: () => `http://127.0.0.1:${server?.port ?? PORT}` });
 installGrantViews(runtime.engine, cliGrants);
-const grantTools = createGrantTools({ engine: runtime.engine, grants: cliGrants, firstmate: () => runtime.firstmate, prs: () => prWatch.tools, observe: (g) => runtime.observeFor(g) });
+const grantTools = createGrantTools({ engine: runtime.engine, grants: cliGrants, firstmate: () => runtime.firstmate, prs: () => prWatch.tools, observe: (g) => runtime.observeFor(g), missions: missionStart(new MissionStore(DATA)) });
 /** the line the board shows to copy: the MCP helper with the grant's token file (and Studio's URL when not the default port) */
 const grantCommand = (file: string) => { const port = server?.port ?? PORT; return helperCommand("mcp", ["--grant-file", file, ...(port !== 4210 ? ["--url", `http://127.0.0.1:${port}`] : [])]); };
 const shq = (a: string) => /^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`;
@@ -693,6 +697,24 @@ const missionRoutes = createMissionRoutes({ dataDir: DATA, session: SESSION, pic
 terminals.o.missions = missionPort({ store: missionRoutes.store, home: homedir(), picker: folderPicker,
   page: (id) => missionRoutes.read(id), run: (id) => runInfoOf(runtime.engine.get(id)),
   projects: () => new Projects(DATA).list().filter((p) => p.enabled !== false && typeof p.path === "string" && p.path).map((p) => ({ id: p.id, name: p.name || p.id, path: p.path as string, base: p.base, repo: p.github?.repository ?? null })) });
+// a Mission's PRs picked up from what its lead does (src/mission-autolink.ts): the lead's `gh pr create` through its hook,
+// the backstop on the Mission's local branches and its Tasks' own PRs, at most once a minute and only while a lead runs
+// or ended within the hour; each checked on GitHub (the captain's own new PR) before it is linked and PR watch follows it
+let autolinkToken: { at: number; token: string | null } | null = null;
+const autolink = createAutolink({ store: missionRoutes.store,
+  github: () => { if (!autolinkToken || Date.now() - autolinkToken.at > 60_000) autolinkToken = { at: Date.now(), token: findToken(DATA).token }; return autolinkToken.token ? githubPort(autolinkToken.token) : null; },
+  leads: () => terminals.list().filter((t) => t.role === "lead").map((t) => ({ id: t.id, mission: t.mission, cwd: t.cwd, startedAt: t.startedAt, endedAt: t.endedAt, running: t.running })),
+  folders: (id) => terminals.missions().find((m) => m.id === id)?.folders ?? [],
+  run: (id) => { const r: any = runtime.engine.get(id); if (!r) return null; const pr = r.ctx?.pr;
+    return { id: r.id, createdAt: typeof r.createdAt === "string" ? r.createdAt : null, pr: pr && typeof pr === "object" && typeof pr.url === "string" ? pr.url : null, child: typeof r.ctx?.childRun === "string" ? r.ctx.childRun : null }; },
+  // PR watch follows each auto-linked PR tagged with its Mission, apart from the captain's own list; the sweep takes a tag off
+  // (unlinked, Mission done, live in production)
+  follow: (id, mission) => { prWatch.followPr(id, mission); }, unfollow: (id, mission) => { prWatch.unfollowPr(id, mission); }, followed: () => prWatch.autoFollows(),
+  // the merged PRs PR watch shows live, read once a sweep
+  live: () => { try { const v: any = prWatch.view(); return new Set<string>((v.merged ?? []).filter((r: any) => r.ship?.live === true || r.tab === "live").map((r: any) => String(r.id))); } catch { return new Set<string>(); } },
+  emit: (e) => send("mission-pr-linked", e),
+  log: (summary, data) => { try { studioLog.emit({ type: "mission.pr-linked", workflow: "missions", summary, data }); } catch {} } });
+{ const t = setInterval(() => autolink.tick(), 20_000); (t as any).unref?.(); process.once("exit", () => clearInterval(t)); }
 /** The only reads that answer without Studio's session: the launch challenge (its proof needs the token anyway). */
 const PUBLIC_READS = new Set(["/api/instance", "/api/session"]);
 async function handle(req: Request, via: "loopback" | "lan"): Promise<Response> {

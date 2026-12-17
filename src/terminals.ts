@@ -22,7 +22,7 @@
 //   `terminal.start` / `terminal.exit` line in Studio's activity log. A log only: never evidence for a merge or a gate.
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { detectState, screenLines, stripAnsi, DEFAULT_IDLE_MS, type AgentKind, type StateReason, type TermState } from "./terminal-state";
 import { git } from "./git";
 import { cliEnv, CURSOR_NO_SELF_UPDATE } from "./providers/no-self-update";
@@ -234,7 +234,10 @@ type Term = TermView & { proc: any; ring: Ring; tail: string; rawTail: string; l
   /** the transcript's file name in the record: kept for a terminal listed after a restart (it writes no more to it) */
   transcriptName: string | null; reviewing?: boolean;
   /** what Studio itself set on this launch (a lead's role, its brief as an argument): Restart starts it the same way */
-  own: OwnLaunch | null };
+  own: OwnLaunch | null;
+  /** a lead's PostToolUse hook (leadHook): its token (it authorizes POST /api/terminals/<id>/hook for this terminal only)
+   *  and its files, removed when the terminal ends */
+  hook?: { token: string; files: string[] } | null };
 /** A launch Studio makes itself (never taken from a request body): the lead's role, its arguments (the model and the brief,
  *  made by the server) and the command line shown for it. */
 type OwnLaunch = { role: "lead"; model: string; args: string[]; shown: string };
@@ -263,7 +266,42 @@ export type TerminalsOpts = {
   review?: (r: ReviewRequest) => Promise<{ run: string }>;
   /** "Open in a Studio window": Studio's authenticated launch as an app window (src/open.ts); answers what opened it, or false */
   openWindow?: () => Promise<string | false> | string | false;
+  /** Studio's own loopback address (http://127.0.0.1:<port>), for a lead's hook to post to; absent: a lead starts with no hook */
+  hookUrl?: () => string | null;
+  /** a lead's hook delivered a tool call (its JSON, untrusted): src/mission-autolink.ts reads it, after the answer */
+  onHook?: (lead: { id: string; mission: string | null; cwd: string; startedAt: string; endedAt: string | null; running: boolean }, payload: unknown) => void;
 };
+/** The largest hook payload read (a Bash call's output, as Claude Code hands it to the hook). */
+export const HOOK_MAX = 1024 * 1024;
+/** Single-quoted for a POSIX shell: the one form in which nothing is expanded. */
+const shq = (a: string) => `'${a.replace(/'/g, `'\\''`)}'`;
+/** curl's config-file string: quoted, its backslashes and quotes escaped (a path or address Studio made, never a payload). */
+const curlq = (a: string) => `"${a.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+/**
+ * A lead's tool hooks (docs/units/web-terminal.md "The Mission's lead agent"): Claude Code's --settings file, merged with
+ * the captain's own settings, with the same hook on the Bash tool for PostToolUse and PostToolUseFailure (a `gh pr create`
+ * followed by a command that fails reaches the second), which posts the call's JSON (on its stdin) to
+ * POST /api/terminals/<id>/hook. The command is fixed text: curl with a config file (-q: no ~/.curlrc) that holds the address
+ * and this terminal's token (so neither shows in `ps`), the payload read from stdin (--data-binary @-), never through a shell.
+ * It never goes through a proxy: the config says noproxy "*", and the command runs without any proxy variable (env -u), so
+ * an http_proxy or ALL_PROXY in the environment (curl sends even 127.0.0.1 through it) never sees the output or the token.
+ * It never holds the agent up or breaks it: one second to connect, three in all, five for the hook, every output discarded,
+ * and it always exits 0 (Studio down: nothing). Both files are 0600 in data/terminals/hooks (0700).
+ */
+/** The proxy variables curl reads, in both spellings: the hook's command runs without any of them. */
+export const PROXY_VARS = ["http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"];
+export function leadHook(dir: string, id: string, base: string, token: string): { settings: string; config: string; command: string } {
+  mkdirSync(dir, { recursive: true, mode: 0o700 }); try { chmodSync(dir, 0o700); } catch {}
+  const settings = join(dir, `${id}.settings.json`), config = join(dir, `${id}.curl`);
+  const curl = existsSync("/usr/bin/curl") ? "/usr/bin/curl" : "curl";
+  writeFileSync(config, [`url = ${curlq(`${base}/api/terminals/${id}/hook`)}`, `header = ${curlq("content-type: application/json")}`, `header = ${curlq(`x-crew-hook: ${token}`)}`,
+    `noproxy = ${curlq("*")}`, "silent", "connect-timeout = 1", "max-time = 3", `output = ${curlq("/dev/null")}`, ""].join("\n"), { mode: 0o600 });
+  const env = existsSync("/usr/bin/env") ? "/usr/bin/env" : "env";
+  const command = `${env} ${PROXY_VARS.map((v) => `-u ${v}`).join(" ")} ${curl} -q -K ${shq(config)} --data-binary @- >/dev/null 2>&1; exit 0`;
+  const one = [{ matcher: "Bash", hooks: [{ type: "command", command, timeout: 5 }] }];
+  writeFileSync(settings, JSON.stringify({ hooks: { PostToolUse: one, PostToolUseFailure: one } }, null, 1), { mode: 0o600 });
+  return { settings, config, command };
+}
 /** The project's checkout: its branch, head and commits beyond base (Studio's own git: no hooks, no user config). */
 export function gitFacts(path: string, base?: string | null): TermGit | null {
   // a project folder that is gone (moved, deleted) has no checkout to read: git cannot even start there
@@ -306,7 +344,10 @@ export class Terminals {
     this.cap = envNum("CREW_TERMINAL_SCROLLBACK", 2 * MIB); this.max = envNum("CREW_TERMINAL_MAX", 8);
     this.tMax = envNum("CREW_TERMINAL_TRANSCRIPT", 5 * MIB); this.idleMs = envNum("CREW_TERMINAL_IDLE_MS", DEFAULT_IDLE_MS);
     this.closeLeftovers(); this.prune(); this.restore();
+    // no terminal outlives Studio: a hook file left by the last run (a crash) authorizes nothing any more
+    rmSync(this.hookDir, { recursive: true, force: true });
   }
+  get hookDir() { return join(this.dir, "hooks"); }
   private env() { return this.o.env ?? process.env; }
   private shell() { return this.o.shell ?? this.env().SHELL ?? "/bin/sh"; }
   /** The presets whose CLI is on PATH, plus the shell. */
@@ -474,6 +515,10 @@ export class Terminals {
     const brief = this.o.missions?.brief?.(mission); if (!brief) throw new TermError(501, "the Mission's brief cannot be made here", "brief");
     return { role: "lead", model, args: ["--permission-mode", "default", "--model", model, brief], shown: `claude --permission-mode default --model ${model} "<the brief of ${mission}>"` };
   }
+  /** A lead's arguments with its hook's settings file (after the permission mode: the brief stays last), and the line shown. */
+  private withHook(launch: OwnLaunch, settings: string): { args: string[]; shown: string } {
+    return { args: [...launch.args.slice(0, 2), "--settings", settings, ...launch.args.slice(2)], shown: launch.shown.replace("--permission-mode default ", "--permission-mode default --settings <Studio's PR hook> ") };
+  }
   /** The Missions' workflow Tasks as read-only panes (a phone gets no worktree path). */
   sandboxes(desktop = true): Sandbox[] { let l: Sandbox[] = []; try { l = this.o.missions?.sandboxes?.() ?? []; } catch {} return desktop ? l : l.map((x) => ({ ...x, worktree: null })); }
 
@@ -485,10 +530,19 @@ export class Terminals {
     try { if (!statSync(real).isDirectory()) throw 0; } catch { throw new TermError(409, `the folder is missing: ${cwd}`, "folder"); }
     const cols = Math.max(20, Math.min(500, Math.floor(Number(spec.cols) || 100))), rows = Math.max(5, Math.min(200, Math.floor(Number(spec.rows) || 30)));
     let argv: string[], kind: AgentKind, label: string, preset: string | null = null;
-    const args = launch ? launch.args : spec.args ?? [];
+    // the id is chosen first: a lead's hook names its terminal in the address it posts to (leadHook)
+    const id = `T-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
+    const base = launch?.role === "lead" && spec.preset === "claude" ? this.o.hookUrl?.() ?? null : null;
+    let hook: { token: string; files: string[] } | null = null, run = launch;
+    if (base && launch) {
+      const token = randomBytes(32).toString("hex"), h = leadHook(this.hookDir, id, base, token);
+      hook = { token, files: [h.settings, h.config] }; run = { ...launch, ...this.withHook(launch, h.settings) };
+    }
+    const dropHook = () => { for (const f of hook?.files ?? []) rmSync(f, { force: true }); };
+    const args = run ? run.args : spec.args ?? [];
     if (!launch && (!Array.isArray(args) || args.length > 32 || args.some((a) => typeof a !== "string" || a.length > 1000 || a.includes("\0")))) throw new TermError(400, "args: at most 32 strings", "args");
     if (spec.preset) {
-      const p = this.presets().find((x) => x.id === spec.preset); if (!p) throw new TermError(404, `${spec.preset} is not installed on this Mac's PATH`, "preset");
+      const p = this.presets().find((x) => x.id === spec.preset); if (!p) { dropHook(); throw new TermError(404, `${spec.preset} is not installed on this Mac's PATH`, "preset"); }
       // the Claude preset starts as `claude` does: Studio never adds --remote-control (an older page may still send
       // remoteControl in its request, which is ignored)
       // cursor-agent updates itself unless told not to (src/providers/no-self-update.ts); Claude is told through its env below
@@ -499,11 +553,10 @@ export class Terminals {
       if (args.length) throw new TermError(400, "a custom command carries its own arguments", "args");
       kind = "custom"; label = c.split(/\s+/)[0].split("/").pop() || "command"; argv = [this.shell(), "-lc", c];
     }
-    if ([...this.terms.values()].filter((t) => t.running).length >= this.max) throw new TermError(429, `at most ${this.max} terminals run at once: stop one first`, "tooMany");
-    const id = `T-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
-    const command = launch ? launch.shown : spec.preset ? [preset === "shell" ? this.shell() : PRESETS.find((p) => p.id === preset)!.bin, ...argv.slice(1)].join(" ") : String(spec.command).trim();
+    if ([...this.terms.values()].filter((t) => t.running).length >= this.max) { dropHook(); throw new TermError(429, `at most ${this.max} terminals run at once: stop one first`, "tooMany"); }
+    const command = run ? run.shown : spec.preset ? [preset === "shell" ? this.shell() : PRESETS.find((p) => p.id === preset)!.bin, ...argv.slice(1)].join(" ") : String(spec.command).trim();
     const shown = new LinkRedactor().whole(command);
-    const t: Term = { id, mission, role: launch?.role ?? null, own: launch, cwd, project, preset, kind, label, command: shown, by, startedAt: new Date().toISOString(), endedAt: null, exitCode: null, signal: null,
+    const t: Term = { id, mission, role: launch?.role ?? null, own: launch, hook, cwd, project, preset, kind, label, command: shown, by, startedAt: new Date().toISOString(), endedAt: null, exitCode: null, signal: null,
       state: "working", reason: "starting", ask: null, cols, rows, running: true, transcriptTruncated: false, restored: false, stopped: null, git: { start: gitFacts(cwd, project.base), end: null }, review: null, line: "", lineAt: null, inputs: [],
       proc: null, ring: new Ring(this.cap), tail: "", rawTail: "", lastChunk: "", lastOutAt: Date.now(), sawOutput: false, subs: new Set(),
       decoder: new TextDecoder(), redactor: new SecretWindow(false), tFile: this.keepTranscripts ? join(this.dir, `${id}.log`) : null, tBytes: 0, timer: null, spec: { ...again(spec, { mission, cwd, project }, cols, rows), ...(round ? { round } : {}) }, seen: new Set(), linkSeen: false, transcriptName: null };
@@ -511,9 +564,11 @@ export class Terminals {
     try {
       // the Claude preset never updates the installed CLI under the captain's other sessions (src/providers/no-self-update.ts)
       const env = terminalEnv(this.env(), this.o.secrets?.() ?? []);
+      // a lead knows its Mission: `crew-studio run start` there files the Task it proposes under it (src/cli.ts)
+      if (launch?.role === "lead" && mission) env.CREW_STUDIO_MISSION = mission;
       t.proc = Bun.spawn(argv, { cwd: real, env: kind === "claude" ? cliEnv(env) : env,
         terminal: { cols, rows, data: (_term: any, d: Uint8Array) => this.onData(t, d) } } as any);
-    } catch (e: any) { if (t.tFile) rmSync(t.tFile, { force: true }); throw new TermError(500, `could not start ${label}: ${e?.message ?? e}`, "spawn"); }
+    } catch (e: any) { if (t.tFile) rmSync(t.tFile, { force: true }); dropHook(); throw new TermError(500, `could not start ${label}: ${e?.message ?? e}`, "spawn"); }
     this.terms.set(id, t); this.saveMeta(t);
     this.o.log?.("terminal.start", `terminal ${id} started ${label} in ${cwd}${mission ? ` for ${mission}` : ""}`, { id, mission, ...(launch ? { role: launch.role } : {}), cwd, project: project.id || null, preset, command: shown, by, unsandboxed: true });
     t.proc.exited.then((code: number) => setTimeout(() => this.onExit(t, code), 60));
@@ -589,7 +644,7 @@ export class Terminals {
   }
   private onExit(t: Term, code: number) {
     if (!t.running) return;
-    t.running = false; clearTimeout(t.timer); clearTimeout(t.killTimer);
+    t.running = false; clearTimeout(t.timer); clearTimeout(t.killTimer); this.endHook(t);
     this.writeTranscript(t, t.redactor.push(t.decoder.decode()) + t.redactor.flush());
     const sig = t.proc?.signalCode ?? null;
     t.exitCode = sig ? null : (typeof code === "number" ? code : null); t.signal = sig; t.endedAt = new Date().toISOString();
@@ -603,6 +658,29 @@ export class Terminals {
     // exit code, a signal: a broken rc file) or left work to review stays, with its last output, until removed.
     if (t.kind === "shell" && (t.userStopped || (t.exitCode === 0 && !t.signal)) && nothingToReview(t)) { this.saveMeta(t, { dismissed: true }); if (this.terms.get(t.id) === t) this.terms.delete(t.id); }
     this.changed();
+  }
+  /** A lead's hook ends with it: its files go and its token authorizes nothing any more. */
+  private endHook(t: Term) { for (const f of t.hook?.files ?? []) { try { rmSync(f, { force: true }); } catch {} } t.hook = null; }
+  /**
+   * POST /api/terminals/<id>/hook: a lead's PostToolUse hook delivers a tool call. Only that terminal's own token (x-crew-hook)
+   * authorizes it, only while it runs; Studio's session (its cookie or x-crew-session) and another terminal's token do not.
+   * The payload is untrusted: it is parsed as JSON and handed on after the answer (src/mission-autolink.ts), never echoed.
+   */
+  async hookCall(id: string, req: Request): Promise<{ status: number; body?: Record<string, unknown> }> {
+    // compared as bytes: a header of other characters (Latin-1) has another byte length, which is a refusal, never a throw
+    const t = this.terms.get(id), given = Buffer.from(req.headers.get("x-crew-hook") ?? "", "utf8"), want = t?.hook ? Buffer.from(t.hook.token, "utf8") : null;
+    const ok = !!t && t.running && t.role === "lead" && !!want && given.length === want.length && timingSafeEqual(given, want);
+    if (!ok) return { status: 403, body: { error: "this hook's token does not open this terminal", code: "hookToken" } };
+    const len = Number(req.headers.get("content-length") ?? 0); if (len > HOOK_MAX) return { status: 413, body: { error: "too large", code: "tooLarge" } };
+    // read up to HOOK_MAX, whatever the request says its length is
+    const chunks: Uint8Array[] = []; let size = 0;
+    try { const r = req.body?.getReader(); if (r) for (;;) { const { done, value } = await r.read(); if (done) break; size += value.length; if (size > HOOK_MAX) { await r.cancel().catch(() => {}); return { status: 413, body: { error: "too large", code: "tooLarge" } }; } chunks.push(value); } }
+    catch { return { status: 400, body: { error: "unreadable", code: "body" } }; }
+    const text = Buffer.concat(chunks).toString("utf8");
+    let payload: unknown; try { payload = JSON.parse(text); } catch { return { status: 400, body: { error: "send the hook's JSON", code: "json" } }; }
+    const lead = { id: t!.id, mission: t!.mission, cwd: t!.cwd, startedAt: t!.startedAt, endedAt: t!.endedAt, running: t!.running };
+    queueMicrotask(() => { try { this.o.onHook?.(lead, payload); } catch {} });
+    return { status: 204 };
   }
   private saveMeta(t: Term, extra: Record<string, unknown> = {}) {
     const { id, mission, role, cwd, project, preset, kind, label, command, by, startedAt, endedAt, exitCode, signal, cols, rows, transcriptTruncated, git, review } = t;
@@ -749,7 +827,7 @@ export class Terminals {
   /** Studio is stopping: every terminal's process group goes, at once (sync, so it also runs from an exit handler). */
   // Its record gets its end and where the checkout stood (Studio's own git, sync), so after the restart it is listed as
   // studio-stopped and Send for review's guard (the checkout moved since) has a head to compare with.
-  shutdown() { for (const t of this.terms.values()) if (t.running) { for (const s of ["SIGHUP", "SIGKILL"] as const) { try { process.kill(-t.proc.pid, s); } catch { try { t.proc.kill(s); } catch {} } }
+  shutdown() { for (const t of this.terms.values()) if (t.running) { this.endHook(t); for (const s of ["SIGHUP", "SIGKILL"] as const) { try { process.kill(-t.proc.pid, s); } catch { try { t.proc.kill(s); } catch {} } }
     t.stopped = "studio-stopped"; t.endedAt ??= new Date().toISOString(); try { t.git.end = gitFacts(t.cwd, t.project.base); } catch {}
     // a shell with nothing to send for review is not listed again after the restart (the page says once that it ended)
     // (kept on the terminal: its own exit, seen after this while Studio finishes stopping, writes the record again)
@@ -826,6 +904,16 @@ export async function terminalRoutes(svc: Terminals, req: Request, url: URL, who
   const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
   const desktop = who.kind === "desktop";
   try {
+    // a lead's PostToolUse hook (leadHook): this Mac only (loopback), no browser, and only the terminal's own hook token; the
+    // session and the page's cookie are not asked for and do not help (Terminals.hookCall)
+    const hk = /^\/api\/terminals\/([\w-]{1,64})\/hook$/.exec(p);
+    if (hk) {
+      if (req.method !== "POST") return json({ error: "POST" }, 405);
+      const o = req.headers.get("origin"), sfs = req.headers.get("sec-fetch-site");
+      if (!desktop || o || (sfs && sfs !== "none")) return json({ error: "a hook posts from this Mac, not from a page or a phone", code: "hookOnly" }, 403);
+      const r = await svc.hookCall(hk[1], req);
+      return r.status === 204 ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } }) : json(r.body ?? {}, r.status);
+    }
     if (writing) {
       if (!desktop) return json({ error: "a phone can watch terminals but not type, start or stop them: do this on the Mac", code: "desktopOnly" }, 403);
       // the page's own request: its cookie, sent by a browser that says it is same-origin (Origin and Sec-Fetch-Site present
