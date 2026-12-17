@@ -710,7 +710,8 @@ const autolink = createAutolink({ store: missionRoutes.store,
   // PR watch follows each auto-linked PR tagged with its Mission, apart from the captain's own list; the sweep takes a tag off
   // (unlinked, Mission done, live in production)
   follow: (id, mission) => { prWatch.followPr(id, mission); }, unfollow: (id, mission) => { prWatch.unfollowPr(id, mission); }, followed: () => prWatch.autoFollows(),
-  live: (id) => { try { const v: any = prWatch.view(); return (v.merged ?? []).some((r: any) => String(r.id).toLowerCase() === id.toLowerCase() && (r.ship?.live === true || r.tab === "live")); } catch { return false; } },
+  // the merged PRs PR watch shows live, read once a sweep
+  live: () => { try { const v: any = prWatch.view(); return new Set<string>((v.merged ?? []).filter((r: any) => r.ship?.live === true || r.tab === "live").map((r: any) => String(r.id))); } catch { return new Set<string>(); } },
   emit: (e) => send("mission-pr-linked", e),
   log: (summary, data) => { try { studioLog.emit({ type: "mission.pr-linked", workflow: "missions", summary, data }); } catch {} } });
 { const t = setInterval(() => autolink.tick(), 20_000); (t as any).unref?.(); process.once("exit", () => clearInterval(t)); }

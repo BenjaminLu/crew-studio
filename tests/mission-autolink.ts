@@ -81,21 +81,24 @@ const PRS: Record<string, Record<number, () => any>> = {
     34: app(34, "captain-dev", earlier, "docs/how-to-run-tests", "closed", true), // a local branch, from before the lead
     35: app(35, "captain-dev", after, "old/stale"),              // a local branch no lead touched
     41: app(41, "captain-dev", after, "crew/R-78"),              // the PR a Task opened
+    70: app(70, "captain-dev", after, "feat/broken"),            // GitHub answers 500 for it (failing)
+    71: app(71, "captain-dev", after, "feat/after-broken"),      // named after #70 in one gh pr create
     // newer PRs of others: the backstop's PRs are past the first two pages
     ...Object.fromEntries(Array.from({ length: 60 }, (_, i) => [100 + i, app(100 + i, "someone-else", () => after((i + 1) * 1000), `filler/${i}`)])),
   },
-  "acme/web": { 51: pr("acme/web", 51, "captain-dev", after, "feat/shared"), 52: pr("acme/web", 52, "captain-dev", after, "old/web") },
+  "acme/web": { 51: pr("acme/web", 51, "captain-dev", after, "feat/shared"), 52: pr("acme/web", 52, "captain-dev", after, "old/web"), 53: pr("acme/web", 53, "captain-dev", after, "feat/after-500") },
   "acme/lib": { 60: pr("acme/lib", 60, "captain-dev", earlier, "feat/old"), 61: pr("acme/lib", 61, "captain-dev", after, "feat/lib-x") },
 };
 const reads: { path: string; inm: boolean; status: number }[] = [];
-let limit = false;
+let limit = false; const failing = new Set<string>();
 const gh = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(req) {
   const u = new URL(req.url), rec = { path: u.pathname + u.search, inm: req.headers.has("if-none-match"), status: 200 }; reads.push(rec);
   const answer = (body: unknown, status = 200) => { rec.status = status; return Response.json(body, { status }); };
   if (limit) return answer({ message: "API rate limit exceeded" }, 429);
   if (req.headers.get("authorization") !== "Bearer fixture-token") return answer({ message: "Bad credentials" }, 401);
   if (u.pathname === "/user") return answer({ login: "captain-dev" });
-  const one = /^\/repos\/(acme\/\w+)\/pulls\/(\d+)$/.exec(u.pathname); if (one) { const f = PRS[one[1]]?.[Number(one[2])]; return f ? answer(f()) : answer({ message: "Not Found" }, 404); }
+  const one = /^\/repos\/(acme\/\w+)\/pulls\/(\d+)$/.exec(u.pathname); if (one && failing.has(`${one[1]}#${one[2]}`)) return answer({ message: "Server Error" }, 500);
+  if (one) { const f = PRS[one[1]]?.[Number(one[2])]; return f ? answer(f()) : answer({ message: "Not Found" }, 404); }
   const list = /^\/repos\/(acme\/\w+)\/pulls$/.exec(u.pathname);
   if (list && PRS[list[1]]) {
     const per = Number(u.searchParams.get("per_page") || 30), page = Number(u.searchParams.get("page") || 1);
@@ -121,14 +124,14 @@ const mC = store.create({ title: "Lib by a PR only", prs: ["acme/lib#60"], mater
 const routes = createMissionRoutes({ dataDir: data, session: "s", runs: () => [], openCards: () => [], prRows: () => [], rooms: () => null, skills: () => [], artifactDoc: () => null } as any);
 const port = missionPort({ store, projects: () => [{ id: "lib", name: "lib", path: repo3, repo: "acme/lib" }], home, page: (id) => routes.read(id) });
 const runs = new Map<string, RunRef>();
-const events: AutolinkEvent[] = [], pending: Promise<string[]>[] = [], liveSet = new Set<string>();
+const events: AutolinkEvent[] = [], pending: Promise<string[]>[] = [], liveSet = new Set<string>(); let liveReads = 0;
 process.env.CREW_PR_WATCH = "0"; // PR watch's own refresh never runs here: only its lists are used
 const pw = createPrWatch({ dataDir: join(root, "pw"), poller: new GitHubPoller(), notify: () => {} });
 let svc: Terminals;
 const leadsNow = () => svc.list().filter((t) => t.role === "lead").map((t) => ({ id: t.id, mission: t.mission, cwd: t.cwd, startedAt: t.startedAt, endedAt: t.endedAt, running: t.running }));
 const deps = { store, github: () => githubPort("fixture-token"), folders: (id: string) => port.list().find((m) => m.id === id)?.folders ?? [], leads: leadsNow,
   run: (id: string) => runs.get(id) ?? null, follow: (id: string, m: string) => { pw.followPr(id, m); }, unfollow: (id: string, m: string) => { pw.unfollowPr(id, m); }, followed: () => pw.autoFollows(),
-  live: (id: string) => liveSet.has(id), emit: (e: AutolinkEvent) => events.push(e) };
+  live: () => { liveReads++; return liveSet; }, emit: (e: AutolinkEvent) => events.push(e) };
 const autolink = createAutolink(deps);
 // Studio's own address: a small server that hands every request to the terminal routes as Studio's handle does (loopback: desktop)
 const studio = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async (req) => (await terminalRoutes(svc, req, new URL(req.url), { kind: "desktop" }, req.method !== "GET", false)) ?? new Response("nf", { status: 404 }) });
@@ -301,7 +304,9 @@ try {
   ok(pw.autoFollows()["acme/web#51"] === undefined, "a done Mission's tag goes", JSON.stringify(pw.autoFollows()));
   store.update(holder.id, (m) => { m.status = "active"; });
   ok(JSON.stringify(pw.autoFollows()["acme/app#25"]) === JSON.stringify([m1.id]), "a PR still linked keeps its tag", JSON.stringify(pw.autoFollows()));
-  liveSet.add("acme/app#25"); autolink.sweep();
+  for (let i = 0; i < 5; i++) pw.followPr(`acme/app#25`, `M-x${i}`); // more (PR, Mission) pairs: PR watch's live list is still read once
+  liveSet.add("acme/app#25"); liveReads = 0; autolink.sweep();
+  ok(liveReads === 1, "a sweep reads PR watch's live PRs once, however many follows it looks at", String(liveReads));
   ok(pw.autoFollows()["acme/app#25"] === undefined && typeof store.get(m1.id)!.prLive?.["acme/app#25"] === "string", "once PR watch shows it live, its tag goes, its live time recorded on the Mission first", JSON.stringify({ auto: pw.autoFollows(), live: store.get(m1.id)!.prLive }));
 
   // ---------- CREW_STUDIO_MISSION: a run the lead starts ----------
@@ -332,6 +337,18 @@ try {
   { const al2 = createAutolink(deps); limit = true; const n2 = reads.length;
     await al2.poll(); const n3 = reads.length; await al2.poll(); await al2.poll(); limit = false;
     ok(n3 > n2 && al2.rateLimitedUntil > Date.now() && reads.length === n3, "a rate limit (429) stops every read until the backoff ends", JSON.stringify({ first: n3 - n2, more: reads.length - n3 })); }
+
+  // ---------- a PR GitHub fails to answer (500) is skipped, never the pass ----------
+  failing.add("acme/app#70");
+  const n5 = pending.length;
+  await call("POST", hookPath, bash("gh pr create", "https://github.com/acme/app/pull/70\nhttps://github.com/acme/app/pull/71"), { "x-crew-hook": tok }, { kind: "desktop" }, false); await settle(n5 + 1);
+  ok(!prsOf(m1.id).includes("acme/app#70") && prsOf(m1.id).includes("acme/app#71"), "the hook: a PR that answers 500 is skipped, the next one in the same call is linked", JSON.stringify(prsOf(m1.id)));
+  // Mission 1 (the first lead) has a Task whose PR answers 500; a Mission after it in the pass still gets its new branch's PR
+  store.update(m1.id, (m) => { m.tasks.push("R-80"); }); runs.set("R-80", { id: "R-80", createdAt: new Date(leadAt + 60_000).toISOString(), pr: "https://github.com/acme/app/pull/70", child: null });
+  await sleep(1100); g(repo2, "checkout", "-q", "-b", "feat/after-500"); g(repo2, "checkout", "-q", "main");
+  await autolink.poll();
+  ok([mA, mB].some((m) => prsOf(m.id).includes("acme/web#53")), "the backstop: a Task's PR that answers 500 is skipped, and a Mission later in the pass still links its PR", JSON.stringify([prsOf(mA.id), prsOf(mB.id)]));
+  failing.clear();
 
   // ---------- Studio down: the hook is silent; the lead ends: its hook goes ----------
   const dead = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("") }), deadBase = `http://127.0.0.1:${dead.port}`; dead.stop(true);

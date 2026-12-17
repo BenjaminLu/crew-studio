@@ -159,11 +159,11 @@ export type AutolinkDeps = {
   /** a workflow Task by id (the engine's), else null */
   run?: (id: string) => RunRef | null;
   /** PR watch follows a PR linked here, tagged with the Mission (src/pr-watch.ts followPr), so its stage shows until
-   *  production; unfollow takes the tag off; followed lists every auto-follow with its tags; live: PR watch shows it live */
+   *  production; unfollow takes the tag off; followed lists every auto-follow with its tags; live: the PRs PR watch shows live (read once a sweep) */
   follow?: (id: string, mission: string) => void;
   unfollow?: (id: string, mission: string) => void;
   followed?: () => Record<string, string[]>;
-  live?: (id: string) => boolean;
+  live?: () => Set<string>;
   emit?: (e: AutolinkEvent) => void;
   log?: (summary: string, data: Record<string, unknown>) => void;
   now?: () => number;
@@ -181,7 +181,12 @@ export function createAutolink(d: AutolinkDeps) {
   const gh = () => (now() < rateUntil ? null : d.github());
   /** a read that hit the rate limit: none for RATE_MS, doubling each time after (RATE_MAX_MS at most) */
   const limited = (e: unknown) => { if (e instanceof RateLimited) { rateUntil = now() + rateMs; rateMs = Math.min(RATE_MAX_MS, rateMs * 2); return true; } return false; };
+  /** A PR's answer, or null: not found, or a read that failed (a 5xx, a 403 from an organisation's SAML): that PR is
+   *  skipped this time, never the pass. Only a rate limit throws, which stops every read. */
   async function pullOf(g: GitHubPort, repo: string, n: number): Promise<Pull | null> {
+    try { return await pullRead(g, repo, n); } catch (e) { if (e instanceof RateLimited) throw e; return null; }
+  }
+  async function pullRead(g: GitHubPort, repo: string, n: number): Promise<Pull | null> {
     const k = `${repo}#${n}`.toLowerCase(), hit = pulls.get(k);
     if (hit && now() - hit.at < (hit.p ? PULL_KEEP_MS : MISSING_KEEP_MS)) return hit.p;
     const p = await g.pull(repo, n); rateMs = RATE_MS;
@@ -290,11 +295,14 @@ export function createAutolink(d: AutolinkDeps) {
   function sweep() {
     if (!d.followed || !d.unfollow) return;
     let all: Record<string, string[]> = {}; try { all = d.followed(); } catch { return; }
+    // PR watch's live PRs, read once a sweep, and only when something followed is still linked (lower case)
+    let liveNow: Set<string> | null = null;
+    const isLive = (id: string) => { if (!liveNow) { try { liveNow = new Set([...(d.live?.() ?? [])].map((x) => x.toLowerCase())); } catch { liveNow = new Set(); } } return liveNow.has(id.toLowerCase()); };
     for (const [id, missions] of Object.entries(all)) for (const mid of missions) {
       const m = d.store.get(mid);
       let drop = !m || m.status === "done" || !m.prs.some((x) => eq(x, id)) || prSource(m, id).via === "manual";
       if (!drop && m) {
-        let live = !!recordedLive(m, id); try { live ||= !!d.live?.(id); } catch {}
+        const live = !!recordedLive(m, id) || isLive(id);
         if (live) { if (!recordedLive(m, id)) try { d.store.update(mid, (x) => { if (!recordedLive(x, id)) x.prLive = { ...(x.prLive ?? {}), [x.prs.find((p) => eq(p, id)) ?? id]: iso(now()) }; }); } catch {} drop = true; }
       }
       if (drop) try { d.unfollow(id, mid); } catch {}
