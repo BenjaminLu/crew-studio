@@ -123,7 +123,19 @@ try {
   await p.goto(`${base}/?window=studio#/mission/M-02`); await p.waitForSelector('[data-mission-page="M-02"]:not([data-loading]) [data-mission-start-lead="dock"]', { timeout: 20000 });
   ok(await p.locator('[data-mission-fold][aria-expanded="true"]').count() === 1, "M-02 before 開工: expanded");
   await p.locator('[data-mission-start-lead="dock"]').click();
-  const line = await until(async () => { const t = await p.locator(".rm-wait[data-pending-lead]").allInnerTexts(); return t[0]; }, 12000);
+  // the captain types at once with an input method (composition events, no keydown): the lead starts, turns waiting, turns
+  // working at each commit; the terminal's box must not move or resize under the composition (a resize makes Claude Code
+  // redraw, and the input method stalls)
+  { const cdp = await p.context().newCDPSession(p);
+    await until(() => p.evaluate(() => !!document.activeElement?.closest?.("[data-dock-pane] .xterm")), 8000); await p.waitForTimeout(150);
+    await p.evaluate(() => { const box = () => { const r = document.querySelector("[data-mission-dock] .xterm")?.getBoundingClientRect(); return r ? `${Math.round(r.top)}/${Math.round(r.height)}` : "none"; };
+      window.__boxes = new Set([box()]); window.__imeLook = true; const look = () => { window.__boxes.add(box()); if (window.__imeLook) requestAnimationFrame(look); }; look(); });
+    for (let i = 0; i < 5; i++) { for (const c of ["ㄋ", "ㄋㄧ", "你"]) { await cdp.send("Input.imeSetComposition", { text: c, selectionStart: c.length, selectionEnd: c.length }); await p.waitForTimeout(120); }
+      await cdp.send("Input.insertText", { text: "你" }); await p.waitForTimeout(400); }
+    const boxes = await p.evaluate(() => { window.__imeLook = false; return [...window.__boxes]; });
+    ok(boxes.length === 1 && boxes[0] !== "none", "typing with an input method right after 開工: the lead's terminal never moves or resizes", JSON.stringify(boxes));
+    await p.keyboard.press("Control+KeyU"); await cdp.detach(); }
+  const line = await until(async () => { const t = await p.locator(".rm-wait[data-pending-lead]").allInnerTexts(); return t[0]; }, 15000);
   ok(/主 agent 在等你回覆它的計畫/.test(line || "") && /回覆/.test(line || ""), "the lead quiet at its prompt: one amber line 「主 agent 在等你回覆它的計畫」 with 回覆", line);
   ok(await until(async () => (await p.locator('[data-mission-fold]').getAttribute("aria-expanded")) === "false"), "once a lead runs the header is folded");
   ok(await p.evaluate(() => document.querySelectorAll("[data-dock-pane]").length === 1 && !document.querySelector("[data-dock-pane] .wt-pn") && /merge|notes/.test(document.querySelector("[data-dock-pane] .wt-ph")?.textContent || "")), "the dock: Single by default, a thin pane header (state, folder, branch; the tab names it)");
