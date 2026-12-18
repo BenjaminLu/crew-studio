@@ -17,7 +17,7 @@ const data = mkdtempSync(join(tmpdir(), "crew-room-explain-"));
 const { prepareSandbox, registerSandbox } = await import("../src/sandbox-repo");
 prepareSandbox(data); registerSandbox(data);
 const { installCode } = await import("../src/domain/code");
-const { OUTPUT_CSP, STORAGE_SHIM, EXPLAINER_FRAME, QA_FRAME, injected, kindOf, PROMPT_MAX, normPrompt, TAB_CSP, PROMPT_EXAMPLE, untag, instructionsBlock } = await import("../src/domain/review-explain");
+const { OUTPUT_CSP, STORAGE_SHIM, LINK_SHIM, TAB_RELAY, EXPLAINER_FRAME, QA_FRAME, injected, kindOf, PROMPT_MAX, normPrompt, TAB_CSP, PROMPT_EXAMPLE, untag, instructionsBlock } = await import("../src/domain/review-explain");
 const { createHash } = await import("node:crypto");
 const { Projects } = await import("../src/doors");
 const def = readFileSync(join(root, "packs/firstmate/workflows/code-firstmate.wf.yaml"), "utf8")
@@ -137,7 +137,7 @@ const cap = X.cap(id, 1);
 let page = X.page(cap.cap, id, "1", "index.html"), html = await page.text();
 ok(page.status === 200 && page.headers.get("content-security-policy") === OUTPUT_CSP && /default-src 'none'/.test(OUTPUT_CSP) && /connect-src 'none'/.test(OUTPUT_CSP) && /^sandbox allow-scripts;/.test(OUTPUT_CSP) && !/allow-same-origin/.test(OUTPUT_CSP) && page.headers.get("x-content-type-options") === "nosniff",
   "a version's page carries the output CSP: no network, an opaque-origin sandbox", JSON.stringify(Object.fromEntries(page.headers)));
-ok(html.indexOf(STORAGE_SHIM) > 0 && !html.includes("crew-room-select") && !html.includes('data-crew-studio="select"') && html.indexOf(STORAGE_SHIM) < html.indexOf("<title>") && html.includes("data-node=\"round\""), "the storage shim comes before anything of the page's own, and it is Studio's only script there (no region helper: a question is about the whole page)");
+ok(html.indexOf(STORAGE_SHIM) > 0 && html.indexOf(LINK_SHIM) > html.indexOf(STORAGE_SHIM) && (html.match(/data-crew-studio=/g) ?? []).length === 2 && !html.includes("crew-room-select") && !html.includes('data-crew-studio="select"') && html.indexOf(LINK_SHIM) < html.indexOf("<title>") && html.includes("data-node=\"round\""), "the storage and link shims come before anything of the page's own, and they are Studio's only scripts there (no region helper: a question is about the whole page)");
 ok((await X.page("1.0", id, "1", "index.html").text()).includes("capability") && X.page("1.0", id, "1", "index.html").status === 401 && X.page(cap.cap, id, "2", "index.html").status === 401 && X.page(cap.cap, id, "9", "index.html").status === 401 && X.page(cap.cap, "PR-000000000000-9", "1", "index.html").status === 401,
   "no capability (or another version's, or another room's) serves nothing, and says nothing about whether the version or room exists");
 ok(X.page(cap.cap, id, "1", "../state.json").status !== 200 && X.page(cap.cap, id, "1", ".notes.md").status === 404, "nothing outside the version is served");
@@ -346,8 +346,10 @@ delete process.env.CREW_REVIEW_EXPLAIN_LIMIT_MIN; release?.();
   // ---------- "Open in new tab": Studio's page framing the version's /rrx/ page, with the same sandbox and the same output CSP ----------
   const c = X.cap(id, ver.n), tab = X.tab(c.cap, id, String(ver.n)), body = await tab.text();
   const src = /<iframe sandbox="allow-scripts" [^>]*src="([^"]+)"/.exec(body)?.[1]?.replace(/&amp;/g, "&") ?? "";
-  ok(tab.status === 200 && tab.headers.get("content-security-policy") === TAB_CSP && /frame-src 'self'/.test(TAB_CSP) && /default-src 'none'/.test(TAB_CSP) && !/script-src/.test(TAB_CSP) && !/<script/i.test(body) && tab.headers.get("referrer-policy") === "no-referrer",
-    "the new tab is a page of Studio's that runs nothing and frames only Studio's own addresses", JSON.stringify(Object.fromEntries(tab.headers)));
+    const scripts = [...body.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]), hash = createHash("sha256").update(TAB_RELAY).digest("base64");
+  ok(tab.status === 200 && tab.headers.get("content-security-policy") === TAB_CSP && /frame-src 'self'/.test(TAB_CSP) && /default-src 'none'/.test(TAB_CSP) && TAB_CSP.includes(`script-src 'sha256-${hash}';`) && !/script-src[^;]*unsafe/.test(TAB_CSP)
+    && scripts.length === 1 && scripts[0] === TAB_RELAY && (body.match(/<script/gi) ?? []).length === 1 && tab.headers.get("referrer-policy") === "no-referrer",
+    "the new tab is a page of Studio's whose one script is the link relay, pinned by its hash, and frames only Studio's own addresses", JSON.stringify(Object.fromEntries(tab.headers)));
   ok(src === `${c.base}index.html` && !/allow-same-origin|allow-top|allow-popups/.test(body), "its frame is the version's /rrx/ page by the fresh capability, sandbox allow-scripts only", src);
   const inner = X.page(c.cap, id, String(ver.n), "index.html");
   ok(inner.status === 200 && inner.headers.get("content-security-policy") === OUTPUT_CSP && (await inner.text()).includes(STORAGE_SHIM), "the framed page is served exactly as in the room: the output CSP, Studio's scripts first");

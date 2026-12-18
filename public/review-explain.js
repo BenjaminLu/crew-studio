@@ -887,6 +887,11 @@ function exitFull() {
   const back = () => { if (s) { for (const [e, t, l] of s.out) { e.scrollTop = t; e.scrollLeft = l; } scrollTo(s.x, s.y); } document.querySelector("[data-explain-full]")?.focus({ preventScroll: true }); };
   back(); requestAnimationFrame(() => requestAnimationFrame(back));
 }
+// a link that leaves Studio, clicked in the output's frame (no allow-popups there): the frame's link shim hands it up
+// (src/domain/review-explain.ts LINK_SHIM) and it opens in a new window, as every external link of Studio's does. Only from
+// the frame on the stage, only http(s), and only while the click's activation (which reaches this page from the frame) lasts: a page cannot open one unasked.
+addEventListener("message", (e) => { const d = e.data; if (!L.frame || e.source !== L.frame.contentWindow || d?.crewStudio !== "open-link" || typeof d.href !== "string") return;
+  let u; try { u = new URL(d.href); } catch { return; } if (!/^https?:$/.test(u.protocol) || navigator.userActivation?.isActive === false) return; window.open(u.href, "_blank", "noopener,noreferrer"); });
 addEventListener("fullscreenchange", () => { if (L.full === "native" && !document.fullscreenElement) exitFull(); });
 /** F on the stage (or on the output's layer): full screen; never while typing or with a modifier */
 addEventListener("keydown", (e) => {
@@ -921,7 +926,7 @@ function mount(id, v) {
   if (!sameOutput) {
     el.replaceChildren(); L.frame = null; L.video = null;
     if (v.kind === "html" || v.kind === "markdown" || v.kind === "text") {
-      // allow-scripts only: an opaque origin (no allow-same-origin, no popups, no forms, no top navigation)
+      // allow-scripts only: an opaque origin (no allow-same-origin, no popups, no forms, no top navigation); its external links come up as messages
       L.frame = h("iframe", { class: "rx-frame", sandbox: "allow-scripts", referrerpolicy: "no-referrer", title: `${sk(v.skill)} v${v.n}`, "data-explain-frame": `${v.n}` });
       el.append(L.frame); capFor(id, v).then((src) => { if (L.frame && L.key?.startsWith(`${id}/${v.n}/`)) L.frame.src = src; }).catch((e) => { X.err.set(id, bi(e.message)); refresh(id); });
     } else if (v.kind === "video") { L.video = h("video", { class: "rx-media", controls: true, preload: "metadata", src: `${base(id)}/media/${v.n}/${v.entry.split("/").map(enc).join("/")}`, "data-explain-video": "" }); el.append(L.video); }

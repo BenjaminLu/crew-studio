@@ -146,8 +146,8 @@ Diagrams
   the packet's CSS variables, data-node="<latin-id>" on every selectable shape, data-en / data-hant / data-hans on every <text>.
 - Nothing on the page loads from a URL (no Google Fonts, no CDN, no image link): it is shown in a frame with no network.
   Links are GitHub permalinks you build the same way (the Head commit, lines found in head/): a failure row's \`ref\` and
-  the code links references/spec.md asks for; never another URL. A step's \`ref\` follows the same rule. The room's frame
-  opens no window, so a link's label must say what it points at.
+  the code links references/spec.md asks for; never another URL. A step's \`ref\` follows the same rule. A click on one in
+  the room's frame opens it in a new window; its label still says what it points at.
 - The packet has one system map (\`systems\`, references/spec.md "systems"): the boundary map and every runbook draw it,
   and every figure with \`edges\` says its \`view\` and \`state\` and draws the same systems by the same names. An architecture or
   sequence section drawn from data says its \`state\` only.

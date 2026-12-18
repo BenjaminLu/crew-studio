@@ -874,13 +874,18 @@ try {
     const [tab] = await Promise.all([c5.waitForEvent("page"), w.click("[data-explain-newtab]")]);
     await tab.waitForLoadState("load");
     const tabUrl = new URL(tab.url()), tabResp = await w.evaluate(async (u) => { const r = await fetch(u); return { csp: r.headers.get("content-security-policy"), body: await r.text() }; }, tabUrl.pathname);
-    ok(new RegExp(`^/rrxt/\\d+\\.[0-9a-f]{32}/${ID}/1$`).test(decodeURIComponent(tabUrl.pathname)) && /frame-src 'self'/.test(tabResp.csp) && /default-src 'none'/.test(tabResp.csp) && !/<script/i.test(tabResp.body), "the new tab is Studio's page by a capability, running nothing, framing only Studio", JSON.stringify({ u: tabUrl.pathname, csp: tabResp.csp }));
+    ok(new RegExp(`^/rrxt/\\d+\\.[0-9a-f]{32}/${ID}/1$`).test(decodeURIComponent(tabUrl.pathname)) && /frame-src 'self'/.test(tabResp.csp) && /default-src 'none'/.test(tabResp.csp) && /script-src 'sha256-[A-Za-z0-9+/=]+';/.test(tabResp.csp) && (tabResp.body.match(/<script/gi) ?? []).length === 1 && /crewStudio!=='open-link'/.test(tabResp.body), "the new tab is Studio's page by a capability, whose one script (pinned by hash) is the link relay, framing only Studio", JSON.stringify({ u: tabUrl.pathname, csp: tabResp.csp }));
     const tf = await tab.$eval("iframe", (e) => ({ sandbox: e.getAttribute("sandbox"), src: e.getAttribute("src") }));
     ok(tf.sandbox === "allow-scripts" && /^\/rrx\/\d+\.[0-9a-f]{32}\//.test(tf.src) && tf.src !== roomSrc, "its frame is sandbox=allow-scripts on a fresh /rrx/ capability (not the room's)", JSON.stringify({ tf, roomSrc }));
     const inner = tab.frames().find((f) => /\/rrx\//.test(f.url())); await inner.waitForFunction(() => document.getElementById("probe")?.textContent !== "probing", null, { timeout: 10000 });
     const tprobe = await inner.$eval("#probe", (e) => e.textContent), innerCsp = await w.evaluate(async (u) => (await fetch(u)).headers.get("content-security-policy"), tf.src);
     ok(/origin:null/.test(tprobe) && /parent:blocked/.test(tprobe) && /fetch:blocked/.test(tprobe) && /abs:blocked/.test(tprobe) && /storage:zh/.test(tprobe) && /^sandbox allow-scripts; default-src 'none'/.test(innerCsp) && /connect-src 'none'/.test(innerCsp),
       "in the new tab the page is still an opaque origin with no network, under the same output CSP", JSON.stringify({ tprobe, innerCsp }));
+    // a link that leaves Studio, clicked in the new tab's frame, opens in a window of its own (the request stops at the test's route)
+    await inner.evaluate(() => { const a = document.createElement("a"); a.id = "ext"; a.href = "https://example.invalid/cited"; a.target = "_blank"; a.textContent = "cited"; document.body.prepend(a); });
+    const [ext] = await Promise.all([c5.waitForEvent("page", { timeout: 5000 }).catch(() => null), inner.click("#ext")]);
+    ok(!!ext && inner.url() === tf.src.replace(/^/, new URL(tab.url()).origin) , "in the new tab, an external link in the page opens in a new window and the page stays", JSON.stringify({ ext: ext?.url() ?? null, inner: inner.url() }));
+    if (ext) await ext.close();
     await tab.setViewportSize({ width: 1440, height: 900 }); await tab.screenshot({ path: join(shots, "13-new-tab.png") }); await tab.close();
     await pickVersion(w, 4); await w.waitForSelector('[data-explain-frame="4"]');
     const hits0 = probeHits.length, [tab4] = await Promise.all([c5.waitForEvent("page"), w.click("[data-explain-newtab]")]); await tab4.waitForLoadState("load"); await tab4.waitForTimeout(2000);

@@ -267,7 +267,10 @@ Task, the page not marked read, and no cost in either. Neither throws: a refusal
 The browser's back walks Studio's own pages (each is a route). Studio runs in an app window without a back button, so a link
 that leaves Studio (GitHub, a cited page, anything not Studio's origin) always opens in a new window (`target=_blank`,
 `noopener`): the links Studio draws say so, and a document-level handler opens any other external link the same way, never
-in place (a link whose own handler takes the click, or that is not http(s), is left to it).
+in place (a link whose own handler takes the click, or that is not http(s), is left to it). A page shown in the room's frame (no `allow-popups`) cannot
+open a window itself: Studio's link shim in the page hands a click on an external http(s) link (left or middle, not taken by
+the page's own handler) to the room, or to the "Open in new tab" page, which opens it the same way. Only from the frame it
+shows and only while that click's activation lasts, so a page's message alone opens nothing.
 
 ## The page and its questions
 
@@ -338,8 +341,8 @@ Quality first: a skill's run is not one model round.
   room's head commit (`/blob/<sha>/<path>#La-Lb`, the lines found in `head/`, in place of upstream's `git grep`), a mode whose
   handling the materials do not show stays in the table but is never `handled` and is an open question, and a document room
   cites the document's sentence instead (`planned` only where the document says so). Such head-commit permalinks (a row's
-  evidence, upstream's code links) are the only links the page carries; in the room's frame (no `allow-popups`) they open no
-  window, so they are read there by their label and open from the downloaded page. A page shows one
+  evidence, upstream's code links) are the only links the page carries; a click on one in the room's frame opens it in a new
+  window, through the link shim above. A page shows one
   conclusion and one picture; detail opens on a click, and `verify.py` fails a page that shows too many words before one. Its
   fonts (Geist) are embedded, which the room's CSP allows (`font-src data:`). The page's own search (`/`), its `#q=<code>`
   deep link and its row-to-map links work inside the frame.

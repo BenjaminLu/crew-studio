@@ -8,7 +8,7 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // features work inside the room's frame (sandbox="allow-scripts", an opaque origin, OUTPUT_CSP): "/" focuses its search and
 // Enter lands on the runbook row with its place on the map marked; #q=<code> on the page's address opens the first hit;
 // a row's number moves focus to its place on the map and Enter there marks its rows; the evidence link is the head-commit
-// permalink, labelled owner/repo · file:La–Lb, and the frame opens no window for it. No script error, no CSP violation, no
+// permalink, labelled owner/repo · file:La–Lb, and a click on it opens it in a new window (a message alone opens none). No script error, no CSP violation, no
 // request off Studio. 1440 and 390 wide, light and dark. Nothing paid runs; needs python3 (the vendored scripts are stdlib only
 // when every hans is written, as here).
 //        node tests/review-baton-page-ui.mjs
@@ -111,16 +111,27 @@ try {
       "a row's number is an in-page link: Enter moves focus to its place on the map without leaving the page, and Enter there marks that place's rows", JSON.stringify({ nos: nos.length, target, jump, marks }));
     await w.screenshot({ path: join(shots, "2-row-to-map-1440-light.png") });
 
-    // the evidence link: the head-commit permalink, labelled by repository and lines; the frame opens no window for it
+    // the evidence link: the head-commit permalink, labelled by repository and lines
     const refs = await fr.$$eval("article.step.on a.fref", (as) => as.map((a) => ({ href: a.getAttribute("href"), text: a.textContent, rel: a.rel, target: a.target })));
     const want = ROWS.filter((r) => r.ref).map((r) => r.ref);
     ok(refs.length === want.length && refs.every((r, i) => r.href === want[i] && r.rel === "noopener noreferrer" && r.target === "_blank") && refs.every((r, i) => r.text.replace(/\u2060/g, "").replace(/\s/g, " ") === `${REPO} · ${want[i].split("/").pop().replace(/#L(\d+)-L(\d+)$/, ":$1–$2")}`),
       "each row's evidence is the permalink at the room's head commit, labelled owner/repo · file:La–Lb", JSON.stringify(refs));
-    const pages = c.pages().length, before = fr.url(), seen = errors.length; await fr.click("article.step.on a.fref"); await w.waitForTimeout(600);
-    // Chromium says why in the console: the frame has no allow-popups (a page in the room never opens a window of its own)
-    const blocked = errors.splice(seen).filter((e) => /Blocked opening .* sandboxed frame whose 'allow-popups' permission is not set/.test(e));
-    ok(c.pages().length === pages && fr.url() === before && blocked.length === 1 && !offsite.length, "clicking it in the room's frame opens no window and leaves the page where it is (the frame has no allow-popups); nothing leaves Studio",
-      JSON.stringify({ pages: c.pages().length, url: fr.url() === before, blocked, offsite }));
+    // clicking it opens the permalink in a new window (Studio's way for every external link), noopener, and the frame stays put;
+    // the frame has no allow-popups, so the frame's link shim hands it to the room, which opens it with the click's activation
+    // (the new window's request is the permalink: the test's route stops it there, so nothing reaches GitHub)
+    const before = fr.url(), seen = errors.length; offsite.length = 0;
+    const [pop] = await Promise.all([c.waitForEvent("page", { timeout: 5000 }).catch(() => null), fr.click("article.step.on a.fref")]);
+    await w.waitForTimeout(600);
+    const blocked = errors.slice(seen).filter((e) => /allow-popups/.test(e));
+    ok(!!pop && offsite.length === 1 && offsite[0] === want[0].split("#")[0] && fr.url() === before && !blocked.length,
+      "clicking it in the room's frame opens the permalink in a new window and leaves the page where it is",
+      JSON.stringify({ pop: !!pop, url: fr.url() === before, blocked, offsite }));
+    if (pop) await pop.close(); offsite.length = 0;
+    // a page cannot open one unasked: the same message sent once the click's activation is over (Playwright's evaluate is a
+    // gesture of its own, so the frame sends it from a timer past the 5 s window) opens nothing
+    const n0 = c.pages().length; await fr.evaluate((u) => { setTimeout(() => parent.postMessage({ crewStudio: "open-link", href: u }, location.origin), 6000); }, want[0]);
+    await w.waitForTimeout(7000);
+    ok(c.pages().length === n0 && !offsite.length, "the frame's message alone, with no click, opens no window", JSON.stringify({ pages: c.pages().length, n0, offsite }));
 
     // the figures drawn from data work in the frame: a path lights its boxes, a step moves on; the embedded font loads under the CSP
     const drawn = await fr.evaluate(async () => { const on = () => document.querySelector("article.step.on"), go = (n) => [...document.querySelectorAll("#outline button")].find((b) => b.textContent.includes(n)).click();
