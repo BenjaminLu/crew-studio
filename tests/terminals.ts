@@ -260,6 +260,21 @@ try {
   ok(await until(() => !alive(childPid), 4000), "its background grandchild is gone too");
   rmSync(join(proj, "child.pid"), { force: true });
 
+  // ---------- close: stop it and take it off the list, whatever its kind ----------
+  const cc = await create({ command: "sh -c 'sleep 60 & echo $! > close.pid; wait'" }); const idc = cc.body.terminal.id;
+  const closePid = Number(await until(() => { try { return readFileSync(join(proj, "close.pid"), "utf8").trim(); } catch { return ""; } }));
+  const cr = await raw("POST", `/api/terminals/${idc}/close`, {});
+  ok(cr.status === 200 && cr.body?.terminal?.id === idc, "close on a running terminal answers with its view", JSON.stringify(cr));
+  ok(await until(async () => !(await term(idc)), 4000), "a closed running terminal leaves the list once it has ended");
+  ok(await until(() => !alive(closePid), 4000), "its process group is gone");
+  ok(JSON.parse(readFileSync(join(data, "terminals", `${idc}.json`), "utf8")).dismissed === true, "its record says it was taken off the list");
+  rmSync(join(proj, "close.pid"), { force: true });
+  const ce = await create({ command: "exit 4" }); const ide = ce.body.terminal.id;
+  await until(async () => (await term(ide))?.running === false);
+  const er = await raw("POST", `/api/terminals/${ide}/close`, {});
+  ok(er.status === 200 && er.body?.ok === true && !(await term(ide)), "close on an ended terminal takes it off the list at once", JSON.stringify(er));
+  ok((await raw("POST", "/api/terminals/no-such-terminal/close", {})).status === 404, "close on an unknown terminal is 404");
+
   // ---------- the child's environment ----------
   const c3 = await create({ command: "env; echo ENV_END" }); const s3 = attach(c3.body.terminal.id);
   await until(() => s3.out.includes("ENV_END") && s3.exit); s3.close();
@@ -279,7 +294,7 @@ try {
   ok(await until(() => ps.status === 200 && ps.out.includes("Proceed with deploy?")), "a phone attaches and watches the output", `${ps.status} ${JSON.stringify(ps.out)}`);
   const st4 = await until(async () => { const t = await term(id4, { as: "phone", token: ptok }); return t?.state === "waiting" && t; });
   ok(st4?.reason === "question" && st4.ask === "Proceed with deploy? [y/N]", "the phone sees the same state: waiting for you, with the question", JSON.stringify(st4));
-  for (const [path, body] of [["/api/terminals", { project: "demo", command: "true" }], [`/api/terminals/${id4}/input`, { data: "y\r" }], [`/api/terminals/${id4}/resize`, { cols: 50, rows: 10 }], [`/api/terminals/${id4}/kill`, {}], [`/api/terminals/${id4}/restart`, {}]] as const) {
+  for (const [path, body] of [["/api/terminals", { project: "demo", command: "true" }], [`/api/terminals/${id4}/input`, { data: "y\r" }], [`/api/terminals/${id4}/resize`, { cols: 50, rows: 10 }], [`/api/terminals/${id4}/kill`, {}], [`/api/terminals/${id4}/close`, {}], [`/api/terminals/${id4}/restart`, {}]] as const) {
     const r = await raw("POST", path, body, { as: "phone", token: ptok });
     ok(r.status === 403 && r.body?.code === "desktopOnly", `a phone (even allowed to drive Firstmate) is refused: ${path.split("/").pop()}`, JSON.stringify(r));
   }

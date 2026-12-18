@@ -240,7 +240,7 @@ function linkFrom(lines: string[], i: number, m: RegExpMatchArray, cols: number)
 /** A view of a terminal's output. mux: one of several terminals on one stream (GET /api/terminals/mux), each event naming its terminal. */
 type Sub = { phone: boolean; ctl: ReadableStreamDefaultController<Uint8Array>; device?: string; mux?: boolean };
 type Term = TermView & { proc: any; ring: Ring; tail: string; rawTail: string; lastChunk: string; lastOutAt: number; sawOutput: boolean; subs: Set<Sub>;
-  decoder: TextDecoder; redactor: SecretWindow; tFile: string | null; tBytes: number; timer: any; spec: CreateSpec | null; killTimer?: any; userStopped?: boolean; dismissedAtShutdown?: boolean; seen: Set<string>; linkSeen: boolean;
+  decoder: TextDecoder; redactor: SecretWindow; tFile: string | null; tBytes: number; timer: any; spec: CreateSpec | null; killTimer?: any; userStopped?: boolean; closing?: boolean; dismissedAtShutdown?: boolean; seen: Set<string>; linkSeen: boolean;
   line: string; lineAt: { state: TermState; reason: StateReason } | null; inputs: string[];
   /** the transcript's file name in the record: kept for a terminal listed after a restart (it writes no more to it) */
   transcriptName: string | null; reviewing?: boolean;
@@ -739,7 +739,8 @@ export class Terminals {
     // a shell that ended well (exit 0, or the captain's Stop) with nothing to send for review leaves the list (and the
     // page's tabs) on its own, as a Terminal window closes on exit; its record and transcript stay. One that failed (an
     // exit code, a signal: a broken rc file) or left work to review stays, with its last output, until removed.
-    if (t.kind === "shell" && (t.userStopped || (t.exitCode === 0 && !t.signal)) && nothingToReview(t)) { this.saveMeta(t, { dismissed: true }); if (this.terms.get(t.id) === t) this.terms.delete(t.id); }
+    // The captain's Close (any kind): it leaves the list once it has ended, as closing a tab does
+    if (t.closing || (t.kind === "shell" && (t.userStopped || (t.exitCode === 0 && !t.signal)) && nothingToReview(t))) { this.saveMeta(t, { dismissed: true }); if (this.terms.get(t.id) === t) this.terms.delete(t.id); }
     this.changed();
   }
   /** Claude Code refused the resume: the resumed lead ended with an error after printing its own line
@@ -994,6 +995,12 @@ export class Terminals {
       catch (e) { if (!this.terms.has(id)) this.terms.set(id, t); this.changed(); throw e; }
     } finally { if (held) this.leading.delete(held); }
   }
+  /** Close (the × on a tab, Close in its menu): a running one is stopped as kill stops it and leaves the list once it has
+   *  ended (onExit), whatever its kind; an ended one is dismissed now. A lead's conversation stays with its Mission. */
+  close(id: string) {
+    const t = this.need(id); if (!t.running) { this.dismiss(id); return null; }
+    t.closing = true; return this.kill(id);
+  }
   /** Off the list, and off it after a restart too (its record says so); the record and the transcript stay. */
   dismiss(id: string) { const t = this.need(id); if (t.running) throw new TermError(409, "stop it first", "running"); this.saveMeta(t, { dismissed: true }); this.terms.delete(id); this.changed(); }
   /** Studio is stopping: every terminal's process group goes, at once (sync, so it also runs from an exit handler). */
@@ -1134,7 +1141,7 @@ export async function terminalRoutes(svc: Terminals, req: Request, url: URL, who
       if (!b || typeof b !== "object" || Array.isArray(b) || !("mission" in b)) return json({ error: "send {mission}: a Mission id, or null", code: "mission" }, 400);
       return json({ terminal: svc.setMission(one[1], b.mission) });
     }
-    const m = /^\/api\/terminals\/([\w-]{1,64})\/(stream|input|resize|kill|restart|dismiss|review)$/.exec(p);
+    const m = /^\/api\/terminals\/([\w-]{1,64})\/(stream|input|resize|kill|close|restart|dismiss|review)$/.exec(p);
     if (!m) return json({ error: "not found" }, 404);
     const [, id, op] = m;
     if (op === "stream" && !writing) return svc.attach(id, !desktop, who.device?.id);
@@ -1143,6 +1150,7 @@ export async function terminalRoutes(svc: Terminals, req: Request, url: URL, who
     if (op === "input") { svc.input(id, b?.data); return json({ ok: true }); }
     if (op === "resize") return json({ terminal: svc.resize(id, b?.cols, b?.rows) });
     if (op === "kill") return json({ terminal: svc.kill(id) });
+    if (op === "close") { const v = svc.close(id); return json(v ? { terminal: v } : { ok: true }); }
     if (op === "restart") return json({ terminal: await svc.restart(id, "desktop") });
     if (op === "dismiss") { svc.dismiss(id); return json({ ok: true }); }
     if (op === "review") return json({ terminal: await svc.sendForReview(id, "desktop") });
