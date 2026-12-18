@@ -1010,7 +1010,8 @@ export class Terminals {
     t.stopped = "studio-stopped"; t.endedAt ??= new Date().toISOString(); try { t.git.end = gitFacts(t.cwd, t.project.base); } catch {}
     // a shell with nothing to send for review is not listed again after the restart (the page says once that it ended)
     // (kept on the terminal: its own exit, seen after this while Studio finishes stopping, writes the record again)
-    if (t.kind === "shell" && nothingToReview(t)) t.dismissedAtShutdown = true;
+    // and one the captain closed that was still waiting out its SIGKILL: it was leaving the list, so it stays off it
+    if (t.closing || (t.kind === "shell" && nothingToReview(t))) t.dismissedAtShutdown = true;
     this.saveMeta(t); if (t.role === "lead") this.closeAlive(t.mission, t.id, t.endedAt!); } }
 
   /** The output stream: a replay of the ring first (the phone's with the link removed), then live output, state, exit. */

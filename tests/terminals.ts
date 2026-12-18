@@ -105,6 +105,13 @@ const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catc
   const rec = JSON.parse(readFileSync(join(d, "terminals", `${sh.id}.json`), "utf8"));
   ok(rec.dismissed === true && rec.reason === "studio-stopped", "a shell Studio stopped, with nothing to review, keeps its dismissal after its exit is seen", JSON.stringify({ dismissed: rec.dismissed, reason: rec.reason }));
   ok(!mk().list().some((t) => t.id === sh.id), "and is not listed after the restart");
+  // a terminal the captain closed that ignores SIGHUP (still waiting out its SIGKILL) when Studio stops: it stays off the list
+  const b = mk(), hup = await b.create({ project: "p", command: "trap '' HUP; sleep 60" });
+  await sleep(300); b.close(hup.id); b.shutdown();
+  // read at once: Studio may be gone before the process's exit is seen
+  const rec2 = JSON.parse(readFileSync(join(d, "terminals", `${hup.id}.json`), "utf8"));
+  ok(rec2.dismissed === true && !mk().list().some((t) => t.id === hup.id), "a terminal being closed when Studio stops is not listed after the restart", JSON.stringify({ dismissed: rec2.dismissed, reason: rec2.reason }));
+  await sleep(600);
   rmSync(d, { recursive: true, force: true });
 }
 

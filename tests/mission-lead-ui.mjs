@@ -128,6 +128,15 @@ try {
   const sbItems = await p.$$eval("[data-term-ctx] [data-term-ctx-mi]", (es) => es.map((e) => e.dataset.termCtxMi));
   ok(sbItems.includes("openPage") && !sbItems.includes("close") && !sbItems.includes("restart"), "and its right-click menu has no Close and no Restart", JSON.stringify(sbItems));
   await p.keyboard.press("Escape");
+  // ⌘W on a sandbox pane on the Terminals page: no Close, but the key is the page's (never the browser's, which would close a
+  // Studio window) and the pane leaves the layout, as Close pane
+  await p.evaluate(() => { location.hash = "#/terminals/S-R-7"; }); await p.locator('.wt-pane[data-term-pane="S-R-7"] [data-sb-host]').waitFor({ timeout: 10000 });
+  await p.locator('.wt-pane[data-term-pane="S-R-7"] [data-sb-host]').click();
+  await p.evaluate(() => { window.__w = null; addEventListener("keydown", (e) => { if (e.code === "KeyW") window.__w = e.defaultPrevented; }, true); });
+  await p.keyboard.press("Meta+KeyW");
+  ok(await until(async () => (await p.locator('.wt-pane[data-term-pane="S-R-7"]').count()) === 0) && await p.evaluate(() => window.__w) === true && await p.evaluate(() => window.crewTerminals.sandboxes.some((x) => x.id === "S-R-7")),
+    "⌘W on a sandbox pane: the key is the page's (default prevented), the pane leaves the layout, the round stays", JSON.stringify(await p.evaluate(() => window.__w)));
+  await p.evaluate(() => { location.hash = "#/mission/M-01"; }); await p.locator('[data-dock-pane="S-R-7"]').waitFor({ timeout: 15000 });
   await shot(p, "mission-before-1440-light.png");
 
   // ---------- 開工 ----------

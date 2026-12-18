@@ -26,7 +26,8 @@ no longer need" asks for.
 
 ## The right-click menu
 
-One menu model for both pages, built from the Terminals page's existing `menuItems`, so the two never drift.
+One right-click model (`ctxItems` in `public/terminals.js`) used by both pages, so the two never drift; it shares the ⋯
+menu's actions and labels where they overlap.
 
 On a tab (dock tab row, Terminals page tab strip):
 

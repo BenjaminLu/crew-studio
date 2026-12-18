@@ -12,7 +12,7 @@ const TM = { closedIds: new Set(), arm: null, ctx: null, refused: new Map(), lis
   mission: store.get("crew.term.mission", ""), cwd: store.get("crew.term.cwd", ""), pathPicker: false, picking: false, assign: null, tab: store.get("crew.chat.tab", "chat") };
 window.crewTerminals = TM;
 const getJ = async (u) => { const r = await fetch(u); const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { code: j.code, body: j }); return j; };
-const sendJ = (method) => async (u, b) => { const r = await fetch(u, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(b ?? {}) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j; };
+const sendJ = (method) => async (u, b) => { const r = await fetch(u, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(b ?? {}) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, code: j.code }); return j; };
 const postJ = sendJ("POST"), patchJ = sendJ("PATCH");
 const STATE = { working: ["run", () => T("Working", "執行中")], waiting: ["human", () => T("Waiting for you", "等你")], done: ["ok", () => T("Done", "完成")], exited: ["bad", () => T("Exited", "已結束")] };
 const badge = (t) => { const [c, l] = STATE[t.state] || STATE.working; const code = t.state === "exited" ? (t.signal ? ` ${t.signal}` : t.exitCode != null ? ` ${t.exitCode}` : "") : "";
@@ -550,7 +550,10 @@ function run(act, arg) {
       TM.showNew = !TM.showNew; if (TM.showNew) { TM.openIn = "tab"; TM.popIn = false; } render(); if (TM.showNew) { document.getElementById("termCmd")?.focus(); freshMissions().then((ch) => { if (ch) relaunchAny(); }); } else focusTerm(); return true; }
     case "kill": if (!TM.canWrite || !t?.running || t.sandbox) return false; termOp(t.id, "kill"); return true;
     // Close (⌘W): it stops and leaves the list; one at work asks twice (closeTerm)
-    case "close": if (!TM.canWrite || !t || t.sandbox) return false; closeTerm(t, { at: document.querySelector(`[data-pane-head="${CSS.escape(t.id)}"] [data-pane-act="close"]`) }); return true;
+    // a sandbox round (the workflow's) or a view-only page: ⌘W only takes the pane off the layout, as it did before Close; the
+    // key is always the page's while a pane is focused (in a Studio window the browser would close the whole window)
+    case "close": if (!tab || !pn) return false; if (!TM.canWrite || !t || t.sandbox) { detachPane(tab, pn); break; }
+      closeTerm(t, { at: document.querySelector(`[data-pane-head="${CSS.escape(t.id)}"] [data-pane-act="close"]`) }); return true;
     // a terminal from before Studio restarted has no command to run again here: start a new one
     case "restart": if (!TM.canWrite || !t || t.restored || t.sandbox) return false; termOp(t.id, "restart"); return true;
     case "dismiss": if (!TM.canWrite || !t || t.running || t.sandbox) return false; termOp(t.id, "dismiss"); return true;
@@ -1335,11 +1338,14 @@ const armWord = () => T("Still running: Close again to stop it", "還在執行�
 const midOf = (el) => el?.closest?.("[data-mission-dock]")?.dataset.missionDock || null;
 /** Close (or arm): "armed", "closed", "failed" or "no" (nothing to close here). o.at: the control used; o.mid: the dock's Mission */
 async function closeTerm(t, o = {}) {
+  // the terminal as the page knows it now, not as it was when its × was drawn (it may have started working since)
+  t = (t && (TM.list || []).find((x) => x.id === t.id)) || t;
   if (!TM.canWrite || !t || t.sandbox) return "no";
   if (atWork(t) && !armedFor(t)) { TM.arm = { id: t.id, until: Date.now() + ARM_MS }; armShow(t, o.at); return "armed"; }
   TM.arm = null; armHide();
+  // gone already (a shell that ended well leaves by itself, another window closed it): what Close asked for, so no error
   try { await postJ(`/api/terminals/${encodeURIComponent(t.id)}/close`, {}); }
-  catch (e) { toast(String(e.message || e)); return "failed"; } // refused or gone: the tab stays, the page says why
+  catch (e) { if (e.status !== 404) { toast(String(e.message || e)); return "failed"; } } // refused: the tab stays, the page says why
   goneHere([t.id], o.mid || midOf(o.at));
   toast(T(`Closed ${labelOf(t)}`, `已關閉 ${labelOf(t)}`));
   return "closed";
@@ -1449,7 +1455,7 @@ async function ctxDo(act, el) {
 /** "Close the ended ones": every ended terminal (the dock: of its Mission) leaves the list */
 async function closeEnded(o) {
   const ts = (TM.list || []).filter((x) => !x.running && !x.sandbox && (!o.dock || x.mission === o.mid)), done = [];
-  for (const t of ts) { try { await postJ(`/api/terminals/${encodeURIComponent(t.id)}/close`, {}); done.push(t.id); } catch (e) { toast(String(e.message || e)); } }
+  for (const t of ts) { try { await postJ(`/api/terminals/${encodeURIComponent(t.id)}/close`, {}); done.push(t.id); } catch (e) { if (e.status === 404) done.push(t.id); else toast(String(e.message || e)); } }
   if (done.length) { goneHere(done, o.mid); toast(T(`Closed ${done.length} ended terminal${done.length === 1 ? "" : "s"}`, `已關閉 ${done.length} 個已結束的終端機`)); }
 }
 // a right-click on a tab or a terminal (this page's, a dock's) opens the menu; in the capture phase, ahead of xterm, whose own

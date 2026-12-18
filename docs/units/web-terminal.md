@@ -364,6 +364,10 @@ The keys are the platform's own terminal's (`public/term-keys.js`, the prototype
 | Resize, zoom | ⌃⌘arrows, ⇧⌘↩ | Alt+Shift+arrows, Ctrl+Shift+Enter |
 | Close (stop it, off the list) | ⌘W, in a browser tab ⌥W | Ctrl+Shift+W, in a browser tab Ctrl+Alt+W |
 | Close pane (last: the tab) | the ⋯ menu | the ⋯ menu |
+
+⌘W never closes Studio's window: every page prevents the browser's ⌘W and ⇧⌘W (Ctrl+W, Ctrl+Shift+W off a Mac;
+`public/app.js`), so in a Studio window, where the key reaches the page, it closes a terminal where one has the focus (on a
+sandbox round or a phone, only its pane) and does nothing elsewhere.
 | Clear, go to, sidebar, keys | ⌘K, ⇧⌘O, ⌘B, ⌘/ | Ctrl+Shift+K, Ctrl+Shift+P, Ctrl+Shift+B, Ctrl+Shift+/ |
 | Close tab (its terminals run on) | ⌥⇧⌘W | Ctrl+Alt+Shift+W |
 | The ⋯ menu | ⌘. | Ctrl+Shift+. |

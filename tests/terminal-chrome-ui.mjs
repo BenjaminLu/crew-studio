@@ -367,14 +367,20 @@ try {
     await p.keyboard.press("Meta+KeyW");
     ok(await seen(p.locator(".toast", { hasText: "refused for the test" }), 3000) && (await tabs(p)).length === nt7 && (await listed(c7)), "a refused Close: the page says why, the tab stays");
     await p.unroute(/\/api\/terminals\/[^/]+\/close$/);
+    // a 404 (it had already gone: a shell that ended well, another window's Close) is what Close asked for: the tab goes, no error
+    await p.route(/\/api\/terminals\/[^/]+\/close$/, (r) => r.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "no such terminal", code: "missing" }) }));
+    await p.keyboard.press("Meta+KeyW");
+    ok(await until(async () => (await tabs(p)).length === nt7 - 1) && !(await p.locator(".toast", { hasText: "no such terminal" }).count()), "a Close answered 404 (already gone): the tab goes, with no error");
+    await p.unroute(/\/api\/terminals\/[^/]+\/close$/);
+    await p.evaluate((id) => fetch(`/api/terminals/${id}/close`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), c7);
+    await until(async () => !(await listed(c7)), 5000);
     // Close the ended ones: offered only with some ended, and every ended one goes
     const gone1 = await p.evaluate(() => fetch("/api/terminals", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project: "orbit", command: "exit 3", cols: 80, rows: 24 }) }).then((r) => r.json()).then((j) => j.terminal.id));
     await until(async () => (await list(p)).some((t) => t.id === gone1 && !t.running) && p.evaluate((id) => crewTerminals.list.some((t) => t.id === id && !t.running), gone1), 8000);
     const withEnded = await cmenu(selTab);
     ok(withEnded.at(-1)?.act === "closeEnded" && /Close the ended ones \(\d+\)/.test(withEnded.at(-1).text), "with an ended terminal, the tab's menu offers Close the ended ones", JSON.stringify(withEnded));
     await p.locator('[data-term-ctx] [data-term-ctx-mi="closeEnded"]').click();
-    ok(await until(async () => !(await list(p)).some((t) => !t.running)) && (await listed(c7)), "Close the ended ones takes every ended terminal off the list, and only those");
-    await p.keyboard.press("Meta+KeyW"); await until(async () => !(await listed(c7)), 5000);
+    ok(await until(async () => !(await list(p)).some((t) => !t.running)) && (await listed(c1)), "Close the ended ones takes every ended terminal off the list, and only those");
     // ⋯ keeps Close tab and Close pane for the layout only
     const more = await items(p);
     ok(more.includes("closeTab") && more.includes("closePane"), "⋯ still has Close tab and Close pane (they keep the terminal running)", JSON.stringify(more));
@@ -514,6 +520,10 @@ try {
   {
     const ctxE = await context(), e = await ctxE.newPage(); e.on("pageerror", (x) => errors.push(`ended: ${x}`));
     await e.goto(`${base}/?window=studio#/missions`); await e.waitForTimeout(500);
+    // ⌘W and ⇧⌘W never close Studio: on a page with no terminal the browser's default is prevented, and the page stays
+    await e.evaluate(() => { window.__w = []; addEventListener("keydown", (x) => { if (x.code === "KeyW") window.__w.push(x.defaultPrevented); }, true); });
+    for (const k of ["Meta+KeyW", "Shift+Meta+KeyW"]) await e.keyboard.press(k);
+    ok(JSON.stringify(await e.evaluate(() => window.__w)) === "[true,true]" && /#\/missions/.test(e.url()) && !e.isClosed(), "⌘W and ⇧⌘W on the Missions page: prevented, the page stays", JSON.stringify(await e.evaluate(() => window.__w)));
     await e.evaluate(async () => { for (const t of (await (await fetch("/api/terminals")).json()).terminals) if (t.running) await fetch(`/api/terminals/${t.id}/kill`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }); });
     await until(async () => !(await list(e)).some((t) => t.running), 10000);
     const all = await list(e), exited = all.filter((t) => t.state === "exited").length;
