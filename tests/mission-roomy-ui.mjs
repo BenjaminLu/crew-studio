@@ -131,6 +131,16 @@ try {
   await p.evaluate(() => document.activeElement?.blur());
   await p.locator("[data-lead-reply]").click();
   ok(await until(() => p.evaluate(() => !!document.activeElement?.closest?.("[data-dock-pane] .xterm"))), "回覆 gives the lead's terminal the keys", await active(p));
+  // typing in the lead's terminal: each key makes it draw (working), each pause makes it wait again; the amber line about it
+  // stays as it was, so the dock never moves under the keys
+  await p.evaluate(() => { const d = document.querySelector("[data-mission-dock]"); window.__tops = new Set(); window.__lines = new Set();
+    const look = () => { window.__tops.add(Math.round(d.getBoundingClientRect().top)); window.__lines.add(document.querySelectorAll(".rm-wait[data-pending-lead]").length); if (window.__look) requestAnimationFrame(look); }; window.__look = true; look(); });
+  const states = new Set();
+  for (const ch of "hold") { await p.keyboard.type(ch); for (let i = 0; i < 12; i++) { await p.waitForTimeout(250); states.add(await p.evaluate(() => crewTerminals.list.find((t) => t.role === "lead")?.state)); } }
+  const moved = await p.evaluate(() => { window.__look = false; return { tops: [...window.__tops], lines: [...window.__lines] }; });
+  ok(states.has("working") && states.has("waiting") && moved.tops.length === 1 && JSON.stringify(moved.lines) === "[1]",
+    "typing in the lead's terminal (it turns working and waiting again): the amber line stays and the dock never moves", JSON.stringify({ states: [...states], moved }));
+  for (let i = 0; i < 4; i++) await p.keyboard.press("Backspace");
   await p.keyboard.type("ok\r", { delay: 10 });
   ok(await until(() => p.evaluate(() => /You said: ok/.test([...document.querySelectorAll("[data-dock-pane] .xterm-rows > div")].map((d) => d.textContent).join("\n")))), "and what is typed reaches it");
 
