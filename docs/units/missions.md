@@ -267,9 +267,10 @@ A Task, PR or open card is Unfiled when no active or paused Mission references i
     page; 看 #N for a fix or a missed service), an answered ask (確認), and the lead quiet at its prompt (terminal state
     `waiting`: 「主 agent 在等你回覆它的計畫」, or 「…在等你回覆」 once it has PRs, with 回覆, which gives its terminal the keys)
     when nothing else waits, since it most likely waits on that. More than one: the first, and 「還有 n 件」 unfolds the rest.
-    While the captain types in the lead's terminal (until 5 s after the last key there), a line about the lead that shows
-    stays: each key makes the lead draw and turn working until it is quiet again, and the line coming and going with it
-    moved the dock up and down under the keys.
+    While the captain types in the lead's terminal (until 5 s after the last key, composition or input there: an input
+    method may send no keydown), the line about the lead stays as it was, shown or not: each key makes the lead draw and
+    turn working until it is quiet again, and the line coming and going with it moved the dock up and down under the keys
+    and resized the terminal, which stalled an input method composing there.
     Nothing waits: no line (no empty box). A paused Mission has a slate line instead, 「已暫停」 with 繼續. The sidebar's count
     for a Mission is the same: its cards and answers, its PRs waiting on the captain, and its waiting lead.
   - **The dock** takes the rest of the window (docs/units/web-terminal.md, "The Mission's dock"); before 開工 it says where

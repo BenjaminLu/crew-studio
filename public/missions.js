@@ -353,18 +353,20 @@ const reveal = (sel) => requestAnimationFrame(() => { const el = document.queryS
 /** the lead waits on the captain: it asks (a question, a menu: its ask) or sits quiet at its prompt (state waiting) */
 function leadWait(id) { const l = liveLead(id); return l && (l.state === "waiting" || l.resumed) ? { lead: l, asks: !!l.ask || l.reason === "question", resumed: !!l.resumed } : null; }
 /** the page's line about the lead, held while the captain types in the lead's terminal: each key makes Claude Code draw, so
- *  the lead turns working and back to waiting at every pause, and the line would come and go with it, moving the dock up
- *  and down under the keys. Until HOLD_MS after the last key there, a line shown stays (it may still appear); then it
- *  follows the lead again. */
+ *  the lead turns working and back to waiting at every pause, and the line would come and go with it, moving the dock up and
+ *  down under the keys (and resizing the terminal, which makes Claude Code redraw: an input method composing there stalls).
+ *  Until HOLD_MS after the last key, composition or input in a dock terminal, the line stays as it was; then it follows the
+ *  lead again. A key counts by any of those events: an input method may send no keydown of its own. */
 const HOLD_MS = 5000;
 let leadKeyAt = 0, leadKeyTimer = null;
-addEventListener("keydown", (e) => { if (!e.target?.closest?.("[data-dock-pane] .xterm")) return; leadKeyAt = Date.now();
-  clearTimeout(leadKeyTimer); leadKeyTimer = setTimeout(() => { if (curId()) own(); }, HOLD_MS + 50); }, true);
+const typedInDock = (e) => { if (!e.target?.closest?.("[data-dock-pane] .xterm")) return; leadKeyAt = Date.now();
+  clearTimeout(leadKeyTimer); leadKeyTimer = setTimeout(() => { if (curId()) own(); }, HOLD_MS + 50); };
+for (const ev of ["keydown", "compositionstart", "compositionupdate", "compositionend", "input"]) addEventListener(ev, typedInDock, true);
 function heldLeadWait(id) {
-  const u = uiOf(id), now = leadWait(id), l = liveLead(id);
+  const u = uiOf(id), l = liveLead(id);
   const typing = l && Date.now() - leadKeyAt < HOLD_MS && document.activeElement?.closest?.(`[data-dock-pane="${CSS.escape(l.id)}"]`);
-  if (typing && u.leadWait && !now) return u.leadWait;
-  return (u.leadWait = now);
+  if (typing && "leadWait" in u) return u.leadWait;
+  return (u.leadWait = leadWait(id));
 }
 /** the sidebar's number for a Mission: its cards and answers, its PRs waiting on the captain, and its lead when it waits
  *  (a quiet lead only when nothing else does: it most likely waits on that) */
