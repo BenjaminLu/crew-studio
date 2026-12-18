@@ -222,8 +222,16 @@ export const withoutFontData = (tools: AgentTool[]): AgentTool[] => tools.map((t
     ? { error: "this text came from a read that left font data out; writing it would destroy the font. Replace only the lines you change, or run the script that builds the page again" } : t.run(a) } : t);
 /** A page in an opaque origin throws SecurityError on localStorage: this keeps an in-memory one in its place (nothing is kept). */
 export const STORAGE_SHIM = `(function(){var m={},st={getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(m,k)?m[k]:null},setItem:function(k,v){m[String(k)]=String(v)},removeItem:function(k){delete m[String(k)]},clear:function(){m={}},key:function(i){return Object.keys(m)[i]||null},get length(){return Object.keys(m).length}};var bad=function(n){try{var s=window[n];s.length;return false}catch(e){return true}};try{if(bad('localStorage'))Object.defineProperty(window,'localStorage',{value:st,configurable:true});if(bad('sessionStorage'))Object.defineProperty(window,'sessionStorage',{value:st,configurable:true})}catch(e){}})();`;
-/** Studio's one script at the very start of a served page, before anything of its own runs: the storage shim */
-export const injected = (html: string) => { const add = `<script data-crew-studio="storage">${STORAGE_SHIM}</script>`;
+/** The frame has no allow-popups, so a link that leaves Studio (a GitHub permalink, a cited page) would do nothing there: a
+ *  click on one (left or middle, no handler of the page's own having taken it) is handed to the page that frames it, which
+ *  opens it in a new window as Studio opens every external link (LINK_RELAY). Only http(s) and only off the page's origin;
+ *  an in-page link or one to the version's other files is left to the browser. */
+export const LINK_SHIM = `(function(){if(window.parent===window)return;var go=function(e){if(e.defaultPrevented||(e.button!==0&&e.button!==1))return;var t=e.target,a=t&&t.closest?t.closest('a[href]'):null;if(!a)return;var u;try{u=new URL(a.href,location.href)}catch(x){return}if(!/^https?:$/.test(u.protocol)||u.origin===location.origin)return;e.preventDefault();parent.postMessage({crewStudio:'open-link',href:u.href},location.origin)};document.addEventListener('click',go);document.addEventListener('auxclick',go)})();`;
+/** The framing page's side: a link handed up by the frame it shows (LINK_SHIM), only http(s), opens in a new window, noopener.
+ *  Only while the click's activation lasts (it reaches the framing page from the frame): a page cannot open one unasked. */
+export const linkRelay = (frame: string) => `addEventListener('message',function(e){var f=${frame},d=e.data;if(!f||e.source!==f.contentWindow||!d||d.crewStudio!=='open-link'||typeof d.href!=='string')return;var u;try{u=new URL(d.href)}catch(x){return}if(!/^https?:$/.test(u.protocol)||(navigator.userActivation&&!navigator.userActivation.isActive))return;window.open(u.href,'_blank','noopener,noreferrer')});`;
+/** Studio's scripts at the very start of a served page, before anything of its own runs: the storage shim, the link shim */
+export const injected = (html: string) => { const add = `<script data-crew-studio="storage">${STORAGE_SHIM}</script><script data-crew-studio="links">${LINK_SHIM}</script>`;
   const m = /<head[^>]*>/i.exec(html); return m ? html.slice(0, m.index + m[0].length) + add + html.slice(m.index + m[0].length) : add + html; };
 
 /** the explainer's own settings (Studio-wide): the wall-clock safety limit of one run, in minutes */
@@ -297,8 +305,10 @@ const looseName = (name: string) => [...name].map((ch) => {
 const TAG_TRUST = new RegExp(`(?:<|＜|﹤|&(?:lt|#0*60|#x0*3c);)${FILL}(?:([\\/／])${FILL})?(${["captain-instructions", "untrusted"].map(looseName).join("|")})`, "giu");
 const TAG_OTHER = /<(\/?)(selection|previous|question)/gi;
 /** the page "Open in new tab" shows: Studio's own address framing the version's /rrx/ page as the room does (sandbox allow-scripts,
- *  the output CSP, unchanged). It runs nothing itself, and its frame-src keeps a page that navigates its frame inside Studio. */
-export const TAB_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-src 'self'; child-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+ *  the output CSP, unchanged). Its one script is the link relay (pinned by hash), and its frame-src keeps a page that navigates
+ *  its frame inside Studio. */
+export const TAB_RELAY = linkRelay("document.querySelector('iframe[data-explain-tabframe]')");
+export const TAB_CSP = `default-src 'none'; script-src 'sha256-${createHash("sha256").update(TAB_RELAY).digest("base64")}'; style-src 'unsafe-inline'; frame-src 'self'; child-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 /** one skill_run call's caps: CPU seconds (every process it starts, each), the largest file it may write, its wall clock; and calls per round */
 const envNum = (k: string, dflt: number) => { const v = Number(process.env[k]); return Number.isFinite(v) && v > 0 ? v : dflt; };
 export const SCRIPT_LIMITS = () => ({ cpuS: envNum("CREW_REVIEW_EXPLAIN_SCRIPT_CPU_S", 300), fileMB: envNum("CREW_REVIEW_EXPLAIN_SCRIPT_FILE_MB", 60), wallS: envNum("CREW_REVIEW_EXPLAIN_SCRIPT_WALL_S", 600), calls: envNum("CREW_REVIEW_EXPLAIN_SCRIPT_CALLS", 60) });
@@ -1173,7 +1183,7 @@ export function installExplainer(d: ExplainerDeps) {
       catch (e: any) { return new Response(String(e?.message ?? e).slice(0, 200), { status: e?.code === "not_found" ? 404 : 400, headers: head("text/plain; charset=utf-8") }); }
     },
     /** GET /rrxt/<cap>/<room>/<v>: "Open in new tab": a page of Studio's that frames the version's /rrx/ page exactly as the room
-     *  does (sandbox allow-scripts, the same capability, the output CSP unchanged) and runs nothing itself */
+     *  does (sandbox allow-scripts, the same capability, the output CSP unchanged) and runs only the link relay */
     tab(cap: string, id: string, v: string): Response {
       const th = (status: number, type = "text/html; charset=utf-8") => ({ status, headers: { "content-type": type, "content-security-policy": TAB_CSP, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cache-control": "no-store" } });
       const txt = (status: number, t: string) => new Response(t, th(status, "text/plain; charset=utf-8"));
@@ -1184,7 +1194,7 @@ export function installExplainer(d: ExplainerDeps) {
         const src = `/rrx/${encodeURIComponent(cap)}/${k.id}/${x.n}/${x.entry.split("/").map(encodeURIComponent).join("/")}`;
         return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>${name}</title>`
           + `<style>html,body{margin:0;height:100%;background:#fff}iframe{display:block;border:0;width:100%;height:100%}</style></head>`
-          + `<body><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="${name}" src="${esc(src)}" data-explain-tabframe="${x.n}"></iframe></body></html>`, th(200)); }
+          + `<body><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="${name}" src="${esc(src)}" data-explain-tabframe="${x.n}"></iframe><script>${TAB_RELAY}</script></body></html>`, th(200)); }
       catch (e: any) { return txt(e?.code === "not_found" ? 404 : 400, String(e?.message ?? e).slice(0, 200)); }
     },
     /** a picture or a video of a version, for Studio's own <img> and <video> (session-authenticated, same policy, ranges) */
