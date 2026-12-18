@@ -352,6 +352,20 @@ const focusNow = (sel) => { if (!sel) return; const el = document.querySelector(
 const reveal = (sel) => requestAnimationFrame(() => { const el = document.querySelector(sel); if (!el) return; el.scrollIntoView({ block: "center", behavior: "smooth" }); el.focus({ preventScroll: true }); });
 /** the lead waits on the captain: it asks (a question, a menu: its ask) or sits quiet at its prompt (state waiting) */
 function leadWait(id) { const l = liveLead(id); return l && (l.state === "waiting" || l.resumed) ? { lead: l, asks: !!l.ask || l.reason === "question", resumed: !!l.resumed } : null; }
+/** the page's line about the lead, held while the captain types in the lead's terminal: each key makes Claude Code draw, so
+ *  the lead turns working and back to waiting at every pause, and the line would come and go with it, moving the dock up
+ *  and down under the keys. Until HOLD_MS after the last key there, a line shown stays (it may still appear); then it
+ *  follows the lead again. */
+const HOLD_MS = 5000;
+let leadKeyAt = 0, leadKeyTimer = null;
+addEventListener("keydown", (e) => { if (!e.target?.closest?.("[data-dock-pane] .xterm")) return; leadKeyAt = Date.now();
+  clearTimeout(leadKeyTimer); leadKeyTimer = setTimeout(() => { if (curId()) own(); }, HOLD_MS + 50); }, true);
+function heldLeadWait(id) {
+  const u = uiOf(id), now = leadWait(id), l = liveLead(id);
+  const typing = l && Date.now() - leadKeyAt < HOLD_MS && document.activeElement?.closest?.(`[data-dock-pane="${CSS.escape(l.id)}"]`);
+  if (typing && u.leadWait && !now) return u.leadWait;
+  return (u.leadWait = now);
+}
 /** the sidebar's number for a Mission: its cards and answers, its PRs waiting on the captain, and its lead when it waits
  *  (a quiet lead only when nothing else does: it most likely waits on that) */
 function waitCount(m) {
@@ -444,7 +458,7 @@ function rmNotes(d, id) {
 /** what waits, most pressing first: the lead asking, a card, a PR waiting on the captain, an answer to confirm, and the
  *  lead quiet at its prompt when nothing else waits. Each has one action, named after what it does */
 function waitItems(d, id) {
-  const out = [], lw = leadWait(id), TM = window.crewTerminals;
+  const out = [], lw = heldLeadWait(id), TM = window.crewTerminals;
   const leadItem = lw && { attrs: { "data-pending-lead": lw.lead.id, ...(lw.lead.resumeTrust ? { "data-lead-trust": "1" } : lw.resumed ? { "data-lead-resumed": "1" } : {}) },
     text: lw.lead.resumeTrust ? [T("The lead agent waits for you to trust this folder", "主 agent 在等你確認信任這個資料夾")]
       : lw.resumed ? [T("The lead agent is back on its conversation, waiting for your go", "主 agent 已接回，等你說繼續")] : lw.lead.ask ? [T("The lead agent asks: ", "主 agent 在問："), lw.lead.ask] : [d.prs.length ? T("The lead agent waits for your answer", "主 agent 在等你回覆") : T("The lead agent waits for your answer on its plan", "主 agent 在等你回覆它的計畫")],
