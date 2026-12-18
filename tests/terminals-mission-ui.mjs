@@ -225,7 +225,8 @@ try {
     const tabItems = await cmenu(`[data-dock-tab="${sh1}"]`);
     ok(JSON.stringify(tabItems.map((x) => x.act)) === JSON.stringify(["renameTab", "copyPath", "openPage", "restart", "close", "closeEnded"]) && tabItems[2].href === `#/terminals/${sh1}`,
       "right-click a dock tab: Rename…, Copy folder path, Open on the Terminals page, Restart, Close (and Close the ended ones, with some ended)", JSON.stringify(tabItems));
-    ok(await p.locator("[data-term-ctx] kbd").count() === 0, "no chord in the dock's menu (the page's keys are the Terminals page's)");
+    const kbds = await p.$$eval("[data-term-ctx] [data-term-ctx-mi]", (es) => es.filter((e) => e.querySelector("kbd")).map((e) => e.dataset.termCtxMi));
+    ok(JSON.stringify(kbds) === JSON.stringify(["close"]), "in the dock's tab menu only Close shows its chord (the dock's two keys are New tab and Close)", JSON.stringify(kbds));
     await p.locator('[data-term-ctx] [data-term-ctx-mi="renameTab"]').click(); await seen(p.locator(`[data-dock-naming="${sh1}"] input`), 3000);
     await p.locator(`[data-dock-naming="${sh1}"] input`).fill("logs"); await p.keyboard.press("Enter");
     ok(await until(async () => (await p.locator(`[data-dock-tab="${sh1}"] .ms-row-t`).innerText()) === "logs"), "Rename… names the dock tab");
@@ -249,6 +250,21 @@ try {
     await p.locator(`[data-dock-tab-close="${sh2}"]`).click();
     ok(await until(async () => !(await listed(sh2)) && !(await dockTabs()).includes(sh2)) && await p.evaluate(() => location.hash) === hash0, "a dock tab's × closes its terminal (it leaves the list), without leaving the page");
     ok(await until(async () => (await p.locator("[data-mission-dock] [data-dock-tab][aria-selected=true]").count()) === 1), "another tab is chosen in its place");
+    // ⌘T from anywhere on the Mission page: a shell here, as +; ⌘W with the focus in the dock: Close on the terminal it shows
+    await p.evaluate(() => document.activeElement?.blur()); await p.locator("body").click({ position: { x: 5, y: 5 } });
+    const before3 = (await list()).terminals.map((t) => t.id); await p.keyboard.press("Meta+KeyT");
+    const sh3 = await until(async () => (await list()).terminals.find((t) => !before3.includes(t.id))?.id);
+    const t3 = (await list()).terminals.find((t) => t.id === sh3);
+    ok(t3 && t3.mission === "M-02" && t3.kind === "shell" && await until(async () => (await p.locator(`[data-dock-tab="${sh3}"][aria-selected="true"]`).count()) === 1 && await p.evaluate((id) => !!document.activeElement?.closest(`[data-dock-pane="${id}"] .xterm`), sh3), 10000)
+      && await p.evaluate(() => location.hash) === hash0, "⌘T on the Mission page opens a shell on the dock with the keys, as +; the page stays", JSON.stringify(t3 && [t3.mission, t3.kind]));
+    await until(async () => (await list()).terminals.some((t) => t.id === sh3 && t.state !== "working"), 8000);
+    await p.evaluate(() => { window.__w = null; addEventListener("keydown", (e) => { if (e.code === "KeyW") window.__w = e.defaultPrevented; }, true); });
+    await p.keyboard.press("Meta+KeyW");
+    ok(!!sh3 && await until(async () => !(await listed(sh3)) && !(await dockTabs()).includes(sh3)) && await p.evaluate(() => window.__w) === true && await p.evaluate(() => location.hash) === hash0,
+      "⌘W in the dock's terminal closes it, as its ×; the key never reaches the browser", JSON.stringify(await p.evaluate(() => window.__w)));
+    // ⌘W with the focus off the dock closes nothing (and still never the window)
+    await p.locator("body").click({ position: { x: 5, y: 5 } }); const n4 = (await dockTabs()).length; await p.keyboard.press("Meta+KeyW"); await p.waitForTimeout(500);
+    ok((await dockTabs()).length === n4, "⌘W with the focus off the dock closes nothing");
     // Grid: a pane's × is Close too (it used to only hide the pane)
     await p.evaluate(() => crewTerminals.dockLayout("grid")); await seen(p.locator(`[data-dock-close="${sh1}"]`), 5000);
     await p.locator(`[data-dock-close="${sh1}"]`).click();

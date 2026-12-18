@@ -1400,10 +1400,10 @@ function ctxItems(t, where, o = {}) {
     [w && it("newTab", "New tab in this folder", "在這個資料夾開新分頁"), w && !o.dock && it("splitRight", "Split right", "向右分割"), w && !o.dock && it("splitDown", "Split down", "向下分割")],
     [close],
   ];
-  // a chord only where one works: the Terminals page's keys (term-keys.js); none on the dock
+  // a chord only where one works: the Terminals page's keys (term-keys.js); on the dock only New tab and Close
   const p = plat(), inT = inTab();
   return groups.map((g) => g.filter(Boolean)).filter((g) => g.length)
-    .map((g) => g.map((x) => ({ ...x, chord: o.dock || x.nokey || !K.KEYMAP.some((r) => r[1] === x.act) ? "" : K.useNow(x.act, p, inT) })));
+    .map((g) => g.map((x) => ({ ...x, chord: (o.dock && x.act !== "newTab" && x.act !== "close") || x.nokey || !K.KEYMAP.some((r) => r[1] === x.act) ? "" : K.useNow(x.act, p, inT) })));
 }
 /** Opens the right-click menu at the pointer for a terminal's tab or its body (where), on its first item; ↑ ↓ ↩ Esc as the ⋯
  *  menu. o.dock / o.mid: a Mission's dock; o.tab: the Terminals page's tab */
@@ -1477,6 +1477,19 @@ addEventListener("contextmenu", (e) => {
 addEventListener("pointerdown", (e) => { if (TM.ctx && !e.target.closest?.(".wt-ctx")) ctxClose(); if (TM.arm && !e.target.closest?.("[data-pane-act=close], [data-dock-tab-close], [data-dock-close], .wt-ctx")) { TM.arm = null; armHide(); } }, true);
 addEventListener("focusin", (e) => { if (TM.ctx && !e.target.closest?.(".wt-ctx")) ctxClose(); });
 addEventListener("hashchange", () => { ctxClose(); armHide(); });
+// the Mission page's dock has two of the Terminals page's keys: New tab (⌘T; ⌥T in a browser tab) opens a shell there, as its
+// +, from anywhere on the page; Close (⌘W; ⌥W) closes the terminal the dock shows, as its ×, while the focus is in the dock
+// (a working one asks twice, closeTerm). Capture phase, ahead of xterm, so the chord never also reaches the shell.
+addEventListener("keydown", (e) => {
+  if (onPage() || e.isComposing || !TM.canWrite) return;
+  const dock = document.querySelector("[data-mission-dock]"), mid = dock?.dataset.missionDock; if (!mid) return;
+  const hit = K.lookup(e, plat(), inTab()); if (hit?.act !== "newTab" && hit?.act !== "close") return;
+  if (hit.act === "close" && !dock.contains(document.activeElement)) return;
+  e.preventDefault(); e.stopPropagation();
+  if (hit.act === "newTab") { dockShell(mid); return; }
+  const t = dockTerms(mid).find((x) => x.id === TM.dockSt.focus);
+  if (t && !t.sandbox) closeTerm(t, { at: document.querySelector(`[data-dock-tab="${CSS.escape(t.id)}"]`), mid });
+}, true);
 /** + on the dock (and New tab in this folder there): a shell in the lead's folder (or the given terminal's), on this
  *  Mission, opened on the dock with the keys; no jump to the Terminals page */
 async function dockShell(mid, from = null) {

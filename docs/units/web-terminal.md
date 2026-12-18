@@ -323,7 +323,9 @@ the default) or **Grid** (every pane at once, the lead across the top), chosen i
 browser (`crew.dock.layout`). In Single a pane's header is one thin line of what its tab does not say (state, folder,
 branch, open it on the Terminals page); in Grid it starts with the pane's mark and name, and has × (Close, as the tab's).
 A right-click on a tab or a pane opens the menu of "Closing a terminal" below (with Open on the Terminals page, without the
-splits and without chords: the keys are the Terminals page's); Rename… names the tab in this browser (`crew.dock.names`).
+splits, and with only two chords); Rename… names the tab in this browser (`crew.dock.names`). The dock has two of the
+Terminals page's keys: New tab (⌘T; ⌥T in a browser tab) opens a shell there, as its +, from anywhere on the Mission page;
+Close (⌘W; ⌥W) closes the terminal the dock shows, as its ×, while the focus is in the dock.
 Closing the last terminal leaves the dock's empty state (with 開工 when the Mission has no lead). A sandbox pane keeps
 沙盒 · 唯讀 and 在 Terminal 接手 in either, and has no × and no Close. A phone sees the panes and no 開工,
 交給 workflow or 接手.
