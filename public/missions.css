@@ -323,6 +323,12 @@ button.ms-meta-lead:focus-visible{outline:2px solid var(--brand);outline-offset:
 .ms-dtab .ms-row-t{overflow:hidden;text-overflow:ellipsis}
 .ms-dtab:has(.wt-dot.waiting) .ms-row-t{color:var(--human)}
 .ms-dtab .ms-term-f{display:none}
+/* a dock tab's × (Close): every tab but a sandbox round's */
+.ms-dtab-w{display:flex;align-items:stretch;flex:none;min-width:0}
+.ms-dtab-x{display:grid;place-items:center;align-self:center;width:20px;height:20px;margin-left:-6px;margin-right:2px;padding:0;border:0;border-radius:4px;background:none;color:var(--text-3);cursor:pointer}
+.ms-dtab-x:hover{color:var(--text);background:var(--surface-2)}
+.ms-dtab-x:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+.ms-dtab-x .ic{width:12px;height:12px}
 .ms-dock-seg button{min-height:24px;padding:2px 9px;font-size:12px}
 .ms-dock-panes{display:grid;height:clamp(360px,62vh,620px);min-height:0}
 .ms-dock-panes.grid{grid-template-columns:repeat(var(--cols),minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:1px;background:var(--border)}
