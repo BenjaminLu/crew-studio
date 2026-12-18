@@ -13,6 +13,9 @@ const KEYMAP = [
   [["Terminal", "終端機"], "menu", ["The ⋯ menu", "⋯ 選單"], ["Meta+Period"], ["Ctrl+Shift+Period"]],
   [["Terminal", "終端機"], "launch", ["Launch an agent or a command…", "啟動 agent 或指令…"], ["Alt+Meta+KeyN"], ["Ctrl+Alt+Shift+KeyN"]],
   [["Terminal", "終端機"], "kill", ["Stop the terminal", "停止終端機"], ["Alt+Meta+KeyX"], ["Ctrl+Alt+Shift+KeyX"]],
+  // Close: the terminal stops and leaves the list, as closing a tab does in iTerm2 or VS Code (one at work asks twice); ⌘W,
+  // the chord closing a tab has everywhere. Close pane and Close tab (below) only change the layout
+  [["Terminal", "終端機"], "close", ["Close the terminal (stops it)", "關閉終端機（會停掉它）"], ["Meta+KeyW", "Alt+KeyW"], ["Ctrl+Shift+KeyW", "Ctrl+Alt+KeyW"]],
   [["Terminal", "終端機"], "restart", ["Restart it", "重新啟動"], ["Alt+Meta+KeyR"], ["Ctrl+Alt+Shift+KeyR"]],
   [["Terminal", "終端機"], "dismiss", ["Remove an ended terminal", "移除已結束的終端機"], ["Alt+Meta+Backspace"], ["Ctrl+Alt+Shift+Backspace"]],
   [["Terminal", "終端機"], "review", ["Send for review", "送審"], ["Alt+Meta+KeyS"], ["Ctrl+Alt+Shift+KeyS"]],
@@ -31,7 +34,7 @@ const KEYMAP = [
   [["Panes", "窗格"], "swap", ["Swap with the pane beside", "和旁邊的窗格交換"], ["Alt+Shift+Meta+Arrow"], ["Ctrl+Alt+Shift+Arrow"]],
   [["Panes", "窗格"], "resize", ["Resize", "調整大小"], ["Ctrl+Meta+Arrow"], ["Alt+Shift+Arrow"]],
   [["Panes", "窗格"], "zoom", ["Zoom / restore", "放大 / 還原"], ["Shift+Meta+Enter"], ["Ctrl+Shift+Enter"]],
-  [["Panes", "窗格"], "closePane", ["Close pane (the last one closes the tab)", "關閉窗格（最後一個就關分頁）"], ["Meta+KeyW", "Alt+KeyW"], ["Ctrl+Shift+KeyW", "Ctrl+Alt+KeyW"]],
+  [["Panes", "窗格"], "closePane", ["Close pane (its terminal keeps running; the last one closes the tab)", "關閉窗格（終端機照常執行；最後一個就關分頁）"], [], []],
   [["Panes", "窗格"], "clear", ["Clear the screen", "清畫面"], ["Meta+KeyK"], ["Ctrl+Shift+KeyK"]],
   [["Panes", "窗格"], "copy", ["Copy mode", "複製模式"], ["Shift+Meta+KeyC"], ["Ctrl+Shift+KeyM"]],
   [["Workspaces", "工作區"], "newWs", ["New workspace", "新工作區"], ["Meta+KeyN", "Alt+KeyN"], ["Ctrl+Shift+KeyN", "Ctrl+Alt+KeyN"]],

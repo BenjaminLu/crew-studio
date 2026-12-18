@@ -7,12 +7,12 @@
 // ("terminals"). Loaded before backbone.js.
 (() => {
 const XV = "6.0.0", FITV = "0.11.0", U11V = "0.9.0", GLV = "0.19.0";
-const TM = { refused: new Map(), list: null, presets: [], missions: [], canWrite: false, err: null, panes: new Map(), prev: new Map(), busy: false, cmd: "", args: "", showNew: false, slQ: "",
+const TM = { closedIds: new Set(), arm: null, ctx: null, refused: new Map(), list: null, presets: [], missions: [], canWrite: false, err: null, panes: new Map(), prev: new Map(), busy: false, cmd: "", args: "", showNew: false, slQ: "",
   // the launcher's Mission and folder: the Mission the captain came from (?mission=), else the last one used
   mission: store.get("crew.term.mission", ""), cwd: store.get("crew.term.cwd", ""), pathPicker: false, picking: false, assign: null, tab: store.get("crew.chat.tab", "chat") };
 window.crewTerminals = TM;
 const getJ = async (u) => { const r = await fetch(u); const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { code: j.code, body: j }); return j; };
-const sendJ = (method) => async (u, b) => { const r = await fetch(u, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(b ?? {}) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j; };
+const sendJ = (method) => async (u, b) => { const r = await fetch(u, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(b ?? {}) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, code: j.code }); return j; };
 const postJ = sendJ("POST"), patchJ = sendJ("PATCH");
 const STATE = { working: ["run", () => T("Working", "執行中")], waiting: ["human", () => T("Waiting for you", "等你")], done: ["ok", () => T("Done", "完成")], exited: ["bad", () => T("Exited", "已結束")] };
 const badge = (t) => { const [c, l] = STATE[t.state] || STATE.working; const code = t.state === "exited" ? (t.signal ? ` ${t.signal}` : t.exitCode != null ? ` ${t.exitCode}` : "") : "";
@@ -110,7 +110,8 @@ function apply(list) {
     }
     TM.prev.set(t.id, t.state);
   }
-  TM.list = list; seeRunning();
+  // a terminal this page closed stays off it, even on a list read before its process ended
+  TM.list = TM.closedIds.size ? list.filter((t) => !TM.closedIds.has(t.id)) : list; seeRunning();
 }
 // Studio restarted since this window last saw it (a PTY cannot outlive Studio): the terminals that were running when
 // this window last loaded the list, and are not running now, leave its tabs, and the page says once how many, rather
@@ -335,7 +336,8 @@ function pane(t) {
     // xterm keeps any other colour a program asks for (256-colour, truecolor) at 4.5:1 too
     const TT = window.crewTermTheme, { theme, dim } = TT.themeFor(css("--term-surface", css("--surface-2", "#111111")), css("--text", "#dddddd"), css("--accent", "#6699ff"));
     p.dimEl = h("style", {}, TT.dimCss(`[data-term-host="${CSS.escape(t.id)}"]`, dim)); p.host.append(p.dimEl);
-    const term = new window.Terminal({ cursorBlink: TM.canWrite, disableStdin: !TM.canWrite, scrollback: 5000, fontSize: 13, allowProposedApi: true, // term.unicode (Unicode 11 widths) is a proposed API
+    // a right-click opens Studio's menu (ctxMenu) and copies what the captain selected, never a word it picked itself
+    const term = new window.Terminal({ cursorBlink: TM.canWrite, disableStdin: !TM.canWrite, rightClickSelectsWord: false, scrollback: 5000, fontSize: 13, allowProposedApi: true, // term.unicode (Unicode 11 widths) is a proposed API
       fontFamily: TERM_FONT, theme, minimumContrastRatio: TT.AA });
     const fit = new window.FitAddon.FitAddon(); term.loadAddon(fit);
     if (TM.canWrite) {
@@ -456,7 +458,8 @@ async function termOp(id, op) {
 // ---------- tabs and panes (docs/units/web-terminal.md, "Tabs, panes and keys") ----------
 // The page's layout: tabs, each a binary tree of splits whose leaves are panes, each pane one terminal (its own PTY). It is
 // this viewer's own arrangement, kept in localStorage (a convenience: losing it loses no terminal). Closing a pane or a tab
-// takes the terminal off the screen, never stops it: Stop does that. The keys follow the platform (public/term-keys.js).
+// (the ⋯ menu) takes the terminal off the screen, never stops it; Close (the pane's ×, ⌘W, the right-click menu) stops it
+// and takes it off the list. The keys follow the platform (public/term-keys.js).
 const K = window.crewTermKeys;
 const plat = () => K.platformOf(navigator);
 // a Studio window: opened by `crew-studio launch` or the page's button (Chrome --app, ?window=studio, kept for this window),
@@ -546,6 +549,11 @@ function run(act, arg) {
     case "launch": { if (!TM.canWrite) return false; if (!document.querySelector("[data-term-detail]")) { TM.showNew = false; document.getElementById("termCmd")?.focus(); return true; }
       TM.showNew = !TM.showNew; if (TM.showNew) { TM.openIn = "tab"; TM.popIn = false; } render(); if (TM.showNew) { document.getElementById("termCmd")?.focus(); freshMissions().then((ch) => { if (ch) relaunchAny(); }); } else focusTerm(); return true; }
     case "kill": if (!TM.canWrite || !t?.running || t.sandbox) return false; termOp(t.id, "kill"); return true;
+    // Close (⌘W): it stops and leaves the list; one at work asks twice (closeTerm)
+    // a sandbox round (the workflow's) or a view-only page: ⌘W only takes the pane off the layout, as it did before Close; the
+    // key is always the page's while a pane is focused (in a Studio window the browser would close the whole window)
+    case "close": if (!tab || !pn) return false; if (!TM.canWrite || !t || t.sandbox) { detachPane(tab, pn); break; }
+      closeTerm(t, { at: document.querySelector(`[data-pane-head="${CSS.escape(t.id)}"] [data-pane-act="close"]`) }); return true;
     // a terminal from before Studio restarted has no command to run again here: start a new one
     case "restart": if (!TM.canWrite || !t || t.restored || t.sandbox) return false; termOp(t.id, "restart"); return true;
     case "dismiss": if (!TM.canWrite || !t || t.running || t.sandbox) return false; termOp(t.id, "dismiss"); return true;
@@ -798,7 +806,8 @@ const listButton = () => h("button", { type: "button", class: "wt-tbtn wt-ltog",
   title: T("Show / hide the session list", "顯示 / 隱藏 session 列表"), onclick: (e) => { e.stopPropagation(); toggleList(); focusTerm(); } }, icon("sidebar"));
 // a pane's slim header: the agent, its name, its Mission (a chip that opens the Mission), where it runs (folder · branch), its
 // state, and the pane's actions.
-// Its buttons are the ⋯ menu's harmless items (split, zoom, close pane: never Stop or Remove, which stay in the menu)
+// Its buttons are split, zoom, ⋯ and × (Close: it stops the terminal and takes it off the list, and asks twice while the
+// terminal works; view only, × only closes the pane). Stop and Remove stay in the ⋯ menu
 function paneHead(t, n, tab) {
   if (t.sandbox) return sbHead(t, n, tab);
   const b = branchOf(t), p = plat(), inT = inTab(), many = panesOf(tab.root).length > 1;
@@ -818,7 +827,11 @@ function paneHead(t, n, tab) {
     h("span", { class: "wt-pa" },
       TM.canWrite ? act("splitRight", "splitR", "Split right", "向右分割") : null, TM.canWrite ? act("splitDown", "splitD", "Split down", "向下分割") : null,
       many || tab.zoom ? act("zoom", tab.zoom ? "collapse" : "expand", tab.zoom ? "Restore" : "Zoom", tab.zoom ? "還原" : "放大") : null,
-      act("menu", "dots", "Terminal menu", "終端機選單"), act("closePane", "x", "Close pane (its terminal keeps running)", "關閉窗格（終端機照常執行）")));
+      act("menu", "dots", "Terminal menu", "終端機選單"),
+      TM.canWrite ? h("button", { type: "button", class: "wt-pbtn", "data-pane-act": "close", "aria-label": T(`Close ${labelOf(t)}`, `關閉 ${labelOf(t)}`),
+        title: `${T("Close: stops it and takes it off the list", "關閉：停掉它並從列表移除")} (${K.useNow("close", p, inT)})`,
+        onclick: (e) => { e.stopPropagation(); if (tab.focus !== n.id) { tab.focus = n.id; saveLay(); markFocus(); } closeTerm(t, { at: e.currentTarget }); } }, icon("x", "ic sm"))
+        : act("closePane", "x", "Close pane (its terminal keeps running)", "關閉窗格（終端機照常執行）")));
 }
 // the pane's Mission: its mark and title, a link to its page; a terminal of no Mission says Unfiled
 function missionChip(t) {
@@ -961,8 +974,8 @@ function helpSheet() {
     h("div", { class: "card wt-sheet", role: "dialog", "aria-label": T("Keys", "快捷鍵") },
       h("div", { class: "wt-sh" }, h("b", {}, T("Keys", "快捷鍵")), h("span", { class: "wt-seg" }, [["mac", "macOS"], ["win", "Windows / Linux"]].map(([k, l]) => h("button", { type: "button", "aria-pressed": String(p === k), onclick: () => { TM.ui.helpPlat = k; render(); } }, l))), h("kbd", {}, "Esc")),
       h("div", { class: "wt-help" }, kids),
-      h("p", { class: "faint wt-note" }, T("Mac follows iTerm2, Windows and Linux follow Windows Terminal, chosen by your computer. Where an action has two keys, a browser tab takes the first (new, close, next tab, new window) and the second works; in a Studio window or fullscreen the first works. The struck-out one is the one that does not work here. Closing a pane or a tab never stops its terminal: Stop does.",
-        "Mac 照 iTerm2，Windows 和 Linux 照 Windows Terminal，依你的電腦自動切換。有兩個鍵的那幾項，第一個在瀏覽器分頁裡會被瀏覽器拿走（新分頁、關分頁、切分頁、新視窗），這時第二個生效；在 Studio 視窗或全螢幕裡第一個就能用。劃掉的是現在用不到的那個。關掉窗格或分頁不會停掉終端機，要停請按「停止」。"))));
+      h("p", { class: "faint wt-note" }, T("Mac follows iTerm2, Windows and Linux follow Windows Terminal, chosen by your computer. Where an action has two keys, a browser tab takes the first (new, close, next tab, new window) and the second works; in a Studio window or fullscreen the first works. The struck-out one is the one that does not work here. Closing a pane or a tab never stops its terminal: Close (⌘W, the pane's ×) stops it and takes it off the list.",
+        "Mac 照 iTerm2，Windows 和 Linux 照 Windows Terminal，依你的電腦自動切換。有兩個鍵的那幾項，第一個在瀏覽器分頁裡會被瀏覽器拿走（新分頁、關分頁、切分頁、新視窗），這時第二個生效；在 Studio 視窗或全螢幕裡第一個就能用。劃掉的是現在用不到的那個。關掉窗格或分頁不會停掉終端機；「關閉」（⌘W、窗格的 ×）會停掉它並從列表移除。"))));
 }
 function pickerSheet() {
   const list = pickRows(), sel = Math.min(TM.ui.picker.sel, Math.max(0, list.length - 1));
@@ -1147,9 +1160,13 @@ function sbHead(t, n, tab) {
 // The lead first, then its workflow Tasks' sandbox panes, then the Mission's other running terminals, each the real xterm
 // (the same pane, stream and input as the Terminals page: one stream for every terminal shown, docs/units/web-terminal.md
 // "Wire"). Single (one pane, the tabs choose; the default) or Grid (every pane at once, the lead across the top), chosen
-// in the Mission's ⋯ menu. The tab row also carries the page's PR chips (o.chips) and + (open a terminal); there is no
-// title row and no status bar. Closing a pane (Grid) only takes it off this dock: its terminal runs on.
-TM.dockSt = { layout: store.get("crew.dock.layout", "one") === "grid" ? "grid" : "one", focus: null, closed: new Set() };
+// in the Mission's ⋯ menu. The tab row also carries the page's PR chips (o.chips) and + (a shell in the lead's folder, here);
+// there is no title row and no status bar. A tab's × (and Grid's pane ×, and Close in the right-click menu) closes its
+// terminal as the Terminals page does: it stops and leaves the list (a sandbox round has none: the workflow owns it).
+TM.dockSt = { layout: store.get("crew.dock.layout", "one") === "grid" ? "grid" : "one", focus: null };
+// a dock tab's own name (Rename… in its right-click menu): this browser's, as the Terminals page's tab names are
+TM.dockNames = (() => { try { const v = JSON.parse(localStorage.getItem("crew.dock.names") || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } })();
+const dockName = (t) => (typeof TM.dockNames[t.id] === "string" && TM.dockNames[t.id]) || labelOf(t);
 TM.dockLayout = (k) => { TM.dockSt.layout = k === "grid" ? "grid" : "one"; store.set("crew.dock.layout", TM.dockSt.layout); TM.dockRedraw?.(); };
 const recentFirst = (a, b) => String(b.startedAt || "").localeCompare(String(a.startedAt || ""));
 function dockTerms(mid) {
@@ -1157,14 +1174,14 @@ function dockTerms(mid) {
   const lead = leads.find((t) => t.running) || leads[0] || null;
   const sbs = TM.sandboxes.filter((x) => x.mission === mid).sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0) || recentFirst(a, b)).slice(0, 4).map(sbTerm);
   const others = mine.filter((t) => t.role !== "lead" && t.running).sort(recentFirst);
-  return [lead, ...sbs, ...others].filter((t) => t && !TM.dockSt.closed.has(t.id));
+  return [lead, ...sbs, ...others].filter(Boolean);
 }
 TM.dockTerms = dockTerms;
 /** the lead takes the top row when the rest then fill rows of two; the last pane takes any cell left */
 const dockSpans = (n, cols) => { const span = Array(n).fill(1); if (cols < 2 || n < 2) return span; const wide = (n - 1) % cols === 0; if (wide) span[0] = cols;
   const m = wide ? n - 1 : n, rem = m % cols; if (rem) span[n - 1] = cols - rem + 1; return span; };
 function dockFocus(id, keys = true) {
-  TM.dockSt.focus = id; TM.dockSt.closed.delete(id);
+  TM.dockSt.focus = id;
   const el = document.querySelector(`[data-dock-pane="${CSS.escape(id)}"]`);
   if (!el || TM.dockSt.layout === "one") TM.dockRedraw?.();
   requestAnimationFrame(() => {
@@ -1191,8 +1208,8 @@ function dockHead(t, grid) {
         onclick: (e) => { e.stopPropagation(); takeover(sb); } }, icon("terminal", "ic xs"), h("span", { class: "wt-tk-t" }, T("Take over in Terminal", "在 Terminal 接手"))) : null,
       h("a", { class: "wt-pbtn", href: sb ? `#/run/${encodeURIComponent(sb.run)}` : `#/terminals/${encodeURIComponent(t.id)}`, "data-dock-open": t.id, onclick: (e) => e.stopPropagation(),
         title: sb ? T(`Open ${sb.run}`, `打開 ${sb.run}`) : T("Open on the Terminals page", "在「終端機」頁打開"), "aria-label": sb ? T(`Open ${sb.run}`, `打開 ${sb.run}`) : T("Open on the Terminals page", "在「終端機」頁打開") }, icon(sb ? "workflow" : "expand", "ic sm")),
-      grid ? h("button", { type: "button", class: "wt-pbtn", "data-dock-close": t.id, title: T("Close pane (it runs on)", "關閉窗格（照常執行）"), "aria-label": T("Close pane (it runs on)", "關閉窗格（照常執行）"),
-        onclick: (e) => { e.stopPropagation(); TM.dockSt.closed.add(t.id); TM.dockRedraw?.(); } }, icon("x", "ic sm")) : null));
+      grid && !sb && TM.canWrite ? h("button", { type: "button", class: "wt-pbtn", "data-dock-close": t.id, title: T("Close: stops it and takes it off the list", "關閉：停掉它並從列表移除"), "aria-label": T(`Close ${labelOf(t)}`, `關閉 ${labelOf(t)}`),
+        onclick: (e) => { e.stopPropagation(); closeTerm(t, { at: e.currentTarget, mid: midOf(e.currentTarget) }); } }, icon("x", "ic sm")) : null));
 }
 /** what the dock holds and how: the same key, and a redraw only changes its headers, never a pane's terminal. A lead the
  *  page says waits on the captain (o.leadWaits: quiet at its prompt, the page's waiting line names it) is marked asking. */
@@ -1203,16 +1220,21 @@ function dockNow(mid, o = {}) {
   const focus = ts.length ? TM.dockSt.focus : null, grid = TM.dockSt.layout === "grid" && ts.length > 1 && innerWidth > 760;
   return { ts, focus, grid };
 }
-/** the tab row: the tabs (they keep their width), + (open a terminal on this Mission), then the page's PR chips */
+/** the tab row: the tabs (they keep their width; each but a sandbox round's with its ×), + (a shell here), then the page's PR chips */
 function dockRow(mid, now, o) {
   const tabs = h("div", { class: "ms-dock-tabs", role: "tablist", "aria-label": T("The Mission's terminals", "任務目標的終端機") },
-    now.ts.map((t, i) => { const says = t.sandbox ? sbSays(t.sandbox) : stateText(t);
-      return h("button", { type: "button", role: "tab", class: "ms-dtab", "data-dock-tab": t.id, "data-mission-term": t.id, "aria-selected": String(t.id === now.focus), title: `${labelOf(t)} · ${says}\n${t.cwd || ""}`,
-        "aria-label": T(`${labelOf(t)}, ${says}`, `${labelOf(t)}，${says}`), onclick: () => dockFocus(t.id) },
-        h("span", { class: "ms-dtab-n", "aria-hidden": "true" }, String(i + 1)), markEl(t), glyph(t), h("span", { class: "ms-row-t" }, labelOf(t)),
-        t.sandbox ? null : h("code", { class: "ms-term-f", title: t.cwd || "" }, folderName(t))); }));
-  const plus = o.canStart && TM.canWrite ? h("a", { class: "wt-tbtn ms-dock-plus", href: `#/terminals?mission=${encodeURIComponent(mid)}`, "data-mission-term-open": mid,
-    title: T("Open a terminal on this Mission", "在這個任務目標開終端機"), "aria-label": T("Open a terminal", "開終端機") }, icon("plus", "ic sm")) : null;
+    now.ts.map((t, i) => { const says = t.sandbox ? sbSays(t.sandbox) : stateText(t), name = dockName(t);
+      return h("span", { class: "ms-dtab-w", "data-dock-tab-w": t.id },
+        h("button", { type: "button", role: "tab", class: "ms-dtab", "data-dock-tab": t.id, "data-mission-term": t.id, "aria-selected": String(t.id === now.focus), title: `${name} · ${says}\n${t.cwd || ""}`,
+          "aria-label": T(`${name}, ${says}`, `${name}，${says}`), onclick: () => dockFocus(t.id) },
+          h("span", { class: "ms-dtab-n", "aria-hidden": "true" }, String(i + 1)), markEl(t), glyph(t), h("span", { class: "ms-row-t" }, name),
+          t.sandbox ? null : h("code", { class: "ms-term-f", title: t.cwd || "" }, folderName(t))),
+        t.sandbox || !TM.canWrite ? null : h("button", { type: "button", class: "ms-dtab-x", "data-dock-tab-close": t.id, "aria-label": T(`Close ${name}`, `關閉 ${name}`), title: T("Close: stops it and takes it off the list", "關閉：停掉它並從列表移除"),
+          onclick: (e) => { e.stopPropagation(); closeTerm(t, { at: e.currentTarget, mid }); } }, icon("x", "ic xs"))); }));
+  // + opens a shell on the dock itself, in the lead's folder (the folder of the terminal shown, with no lead), and gives it the keys
+  const plus = o.canStart && TM.canWrite ? h("button", { type: "button", class: "wt-tbtn ms-dock-plus", "data-mission-term-open": mid, disabled: TM.busy || null,
+    title: T("A new shell on this Mission, in the lead agent's folder", "在這個任務目標開新的 shell（主 agent 的資料夾）"), "aria-label": T("Open a terminal", "開終端機"),
+    onclick: (e) => { e.stopPropagation(); dockShell(mid); } }, icon("plus", "ic sm")) : null;
   return h("div", { class: "ms-dock-h" }, tabs, plus, o.chips?.() || null);
 }
 /** replace `old` with `nw`; a control that had the focus in it gets it back in the new one (found by its first data- attribute) */
@@ -1303,6 +1325,202 @@ TM.dockChrome = (secEl, mid, o = {}) => dockChrome(secEl, mid, o);
 const pane0 = (t) => pane(t);
 // leaving the Mission page: the dock's terminals leave the shared stream unless a tab shows them
 addEventListener("hashchange", () => setTimeout(() => { if (!/^#\/mission\//.test(location.hash) && TM.dockIds.size) { TM.dockIds = new Set(); if (TM.list) muxSync(); } }, 0));
+
+// ---------- Close, and the right-click menu (docs/units/web-terminal.md, "Closing a terminal") ----------
+// Close stops a terminal and takes it off the list (POST /api/terminals/<id>/close), from wherever it is shown: a pane's ×,
+// ⌘W, a dock tab's ×, Close in the right-click menu. One at work (running, "working") asks twice: the first Close arms it
+// and the control says so, a second Close of the same terminal within ARM_MS stops it; never a browser confirm(). A lead's
+// conversation stays with its Mission (開工 resumes it). A sandbox round and a phone have no Close.
+const ARM_MS = 4000;
+const atWork = (t) => !!t?.running && t.state === "working";
+const armedFor = (t) => !!t && TM.arm?.id === t.id && Date.now() < TM.arm.until;
+const armWord = () => T("Still running: Close again to stop it", "還在執行：再按一次「關閉」就會停掉它");
+const midOf = (el) => el?.closest?.("[data-mission-dock]")?.dataset.missionDock || null;
+/** Close (or arm): "armed", "closed", "failed" or "no" (nothing to close here). o.at: the control used; o.mid: the dock's Mission */
+async function closeTerm(t, o = {}) {
+  // the terminal as the page knows it now, not as it was when its × was drawn (it may have started working since)
+  t = (t && (TM.list || []).find((x) => x.id === t.id)) || t;
+  if (!TM.canWrite || !t || t.sandbox) return "no";
+  if (atWork(t) && !armedFor(t)) { TM.arm = { id: t.id, until: Date.now() + ARM_MS }; armShow(t, o.at); return "armed"; }
+  TM.arm = null; armHide();
+  // gone already (a shell that ended well leaves by itself, another window closed it): what Close asked for, so no error
+  try { await postJ(`/api/terminals/${encodeURIComponent(t.id)}/close`, {}); }
+  catch (e) { if (e.status !== 404) { toast(String(e.message || e)); return "failed"; } } // refused: the tab stays, the page says why
+  goneHere([t.id], o.mid || midOf(o.at));
+  toast(T(`Closed ${labelOf(t)}`, `已關閉 ${labelOf(t)}`));
+  return "closed";
+}
+TM.closeTerm = closeTerm;
+/** closed terminals leave this page at once: their panes (nothing typed is sent after), tabs, dock tabs and list rows; the
+ *  next tab, or the dock's next terminal, gets the keys */
+function goneHere(ids, mid) {
+  for (const id of ids) { TM.closedIds.add(id); const p = TM.panes.get(id); if (p) { clearTimeout(p.flushT); p.queue = ""; } closePane(id); TM.dockIds.delete(id); }
+  TM.list = (TM.list || []).filter((t) => !TM.closedIds.has(t.id));
+  for (const tab of [...TM.lay.tabs]) for (const pn of panesOf(tab.root)) if (ids.includes(pn.term)) detachPane(tab, pn);
+  saveLay();
+  if (onPage()) redo();
+  // the dock: the terminal shown stays shown (the first one when it was the one closed) and has the keys
+  else if (mid) { if (ids.includes(TM.dockSt.focus)) TM.dockSt.focus = null; TM.dockRedraw?.(); const ts = dockTerms(mid), nx = ts.find((t) => t.id === TM.dockSt.focus) || ts[0]; if (nx) dockFocus(nx.id); }
+  load();
+}
+/** the armed Close says so where it was asked: in the open menu's item, or in a small note by the × (⌘W: by the pane's ×) */
+function armShow(t, at) {
+  armHide();
+  if (at?.isConnected && at.closest(".wt-ctx")) { at.dataset.armed = "1"; const l = at.querySelector(".wt-ml"); if (l) l.textContent = armWord(); at.focus(); }
+  else {
+    const el = h("div", { class: "wt-armpop", role: "status", "data-term-armed": t.id }, armWord()); document.body.append(el); TM.armEl = el;
+    const r = at?.isConnected ? at.getBoundingClientRect() : null, w = el.offsetWidth, hh = el.offsetHeight;
+    const left = r ? Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) : Math.max(8, (innerWidth - w) / 2), top = r ? (r.bottom + 6 + hh > innerHeight - 8 ? r.top - hh - 6 : r.bottom + 6) : 64;
+    el.style.left = `${left}px`; el.style.top = `${Math.max(8, top)}px`;
+  }
+  TM.armT = setTimeout(armHide, ARM_MS);
+}
+function armHide() {
+  clearTimeout(TM.armT); TM.armEl?.remove(); TM.armEl = null;
+  for (const el of document.querySelectorAll(".wt-ctx [data-armed]")) { delete el.dataset.armed; const l = el.querySelector(".wt-ml"); if (l) l.textContent = T("Close", "關閉"); }
+}
+const termById = (id) => (TM.list || []).find((t) => t.id === id) || sbTermOf(id);
+const xtermOf = (id) => (TM.panes.get(id) || TM.sbPanes.get(id))?.term || null;
+async function copyText(s) {
+  try { await navigator.clipboard.writeText(s); return true; } catch {}
+  try { const ta = h("textarea", { style: "position:fixed;left:-9999px;opacity:0" }); ta.value = s; document.body.append(ta); ta.select(); const done = document.execCommand("copy"); ta.remove(); return done; } catch { return false; }
+}
+/** the right-click menu's items: one model for the Terminals page and a Mission's dock (o.dock), built as the ⋯ menu's are */
+function ctxItems(t, where, o = {}) {
+  const w = TM.canWrite, sb = !!t.sandbox, it = (act, en, zh, more = {}) => ({ act, en, zh, ...more });
+  const ended = (TM.list || []).filter((x) => !x.running && (!o.dock || x.mission === o.mid));
+  const close = w && !sb && it("close", "Close", "關閉", { attrs: { "data-term-close": t.id } });
+  const groups = where === "tab" ? [
+    [it("renameTab", "Rename…", "改名…"), t.cwd ? it("copyPath", "Copy folder path", "複製資料夾路徑") : null,
+      o.dock ? it("openPage", "Open on the Terminals page", "在「終端機」頁打開", { href: `#/terminals/${encodeURIComponent(t.id)}` }) : null],
+    [w && !t.restored && !sb && it("restart", "Restart", "重新啟動")],
+    [close, w && ended.length && it("closeEnded", `Close the ended ones (${ended.length})`, `關閉已結束的（${ended.length}）`)],
+  ] : [
+    [it("copy", "Copy", "複製", { disabled: !o.sel, nokey: true }), w && !sb && it("paste", "Paste", "貼上"), it("selectAll", "Select all", "全選"), it("clear", "Clear the screen", "清畫面")],
+    [w && it("newTab", "New tab in this folder", "在這個資料夾開新分頁"), w && !o.dock && it("splitRight", "Split right", "向右分割"), w && !o.dock && it("splitDown", "Split down", "向下分割")],
+    [close],
+  ];
+  // a chord only where one works: the Terminals page's keys (term-keys.js); on the dock only New tab and Close
+  const p = plat(), inT = inTab();
+  return groups.map((g) => g.filter(Boolean)).filter((g) => g.length)
+    .map((g) => g.map((x) => ({ ...x, chord: (o.dock && x.act !== "newTab" && x.act !== "close") || x.nokey || !K.KEYMAP.some((r) => r[1] === x.act) ? "" : K.useNow(x.act, p, inT) })));
+}
+/** Opens the right-click menu at the pointer for a terminal's tab or its body (where), on its first item; ↑ ↓ ↩ Esc as the ⋯
+ *  menu. o.dock / o.mid: a Mission's dock; o.tab: the Terminals page's tab */
+function ctxMenu(e, t, where, o = {}) {
+  e.preventDefault(); e.stopPropagation(); ctxClose();
+  const sel = where === "body" ? xtermOf(t.id)?.getSelection?.() || "" : "", c = { t, where, o: { ...o, sel }, back: document.activeElement };
+  const kids = where === "tab" ? [h("div", { class: "wt-ctx-h", "data-term-ctx-head": t.id, title: t.cwd || "" }, `${o.dock ? dockName(t) : labelOf(t)} · ${folderName(t)} · ${stateText(t)}`)] : [];
+  ctxItems(t, where, c.o).forEach((g, i) => { if (i || kids.length) kids.push(h("div", { class: "wt-msep", role: "separator" }));
+    for (const x of g) { const label = [h("span", { class: "wt-ml" }, T(x.en, x.zh)), x.chord ? h("kbd", {}, x.chord) : null];
+      kids.push(x.href ? h("a", { class: "fm-item", role: "menuitem", "data-term-ctx-mi": x.act, href: x.href, onclick: () => ctxClose() }, label)
+        : h("button", { type: "button", class: "fm-item", role: "menuitem", "data-term-ctx-mi": x.act, disabled: x.disabled || null, ...x.attrs, onclick: (ev) => { ev.stopPropagation(); ctxDo(x.act, ev.currentTarget); } }, label)); } });
+  const el = h("div", { class: "fm-pop wt-pop wt-ctx", role: "menu", "data-term-ctx": where, "data-term-ctx-for": t.id, "aria-label": T(`${labelOf(t)}: menu`, `${labelOf(t)}：選單`),
+    onkeydown: (ev) => { const xs = [...el.querySelectorAll("[role=menuitem]:not([disabled])")], i = xs.indexOf(document.activeElement);
+      if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); ctxClose(true); }
+      else if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); ev.stopPropagation(); xs[(i + (ev.key === "ArrowDown" ? 1 : -1) + xs.length) % xs.length]?.focus(); }
+      else if (ev.key === "Home" || ev.key === "End") { ev.preventDefault(); ev.stopPropagation(); xs[ev.key === "Home" ? 0 : xs.length - 1]?.focus(); }
+      else if (ev.key === "Tab") { ev.preventDefault(); ctxClose(true); } } }, kids);
+  document.body.append(el); c.el = el; TM.ctx = c;
+  // at the pointer, inside the window
+  const r = el.getBoundingClientRect();
+  el.style.left = `${Math.max(8, Math.min(e.clientX, innerWidth - r.width - 8))}px`; el.style.top = `${Math.max(8, Math.min(e.clientY, innerHeight - r.height - 8))}px`;
+  el.querySelector("[role=menuitem]:not([disabled])")?.focus({ preventScroll: true });
+}
+TM.ctxMenu = ctxMenu;
+/** the menu goes; back: the keys go back where they were (the terminal, most often) */
+function ctxClose(back = false) {
+  const c = TM.ctx; if (!c) return; TM.ctx = null; c.el?.remove();
+  if (!back) return;
+  // a terminal or a tab that had the focus gets it back; else (a right-click left it on the page) the terminal shown does
+  if (c.back?.isConnected && c.back.closest?.(".xterm, [data-dock-tab]")) c.back.focus({ preventScroll: true }); else if (onPage()) focusTerm(); else xtermOf(TM.dockSt.focus)?.focus();
+}
+async function ctxDo(act, el) {
+  const c = TM.ctx; if (!c) return; const { t, o } = c, x = xtermOf(t.id), keys = () => { if (onPage()) focusTerm(); else xtermOf(TM.dockSt.focus)?.focus(); };
+  if (act === "close") { const r = await closeTerm(t, { at: el, mid: o.mid }); if (r !== "armed") ctxClose(r === "failed"); return; }
+  ctxClose();
+  switch (act) {
+    case "copy": if (!(await copyText(o.sel))) toast(T("The browser did not allow copying: use ⌘C", "瀏覽器不允許複製：請按 ⌘C")); keys(); break;
+    case "paste": { let s = null; try { s = await navigator.clipboard.readText(); } catch {}
+      if (s == null) toast(T("The browser did not allow reading the clipboard: use ⌘V", "瀏覽器不允許讀取剪貼簿：請按 ⌘V")); else if (s) x?.paste(s); keys(); break; }
+    case "selectAll": x?.selectAll(); x?.focus(); break;
+    case "clear": x?.clear(); keys(); break;
+    case "copyPath": toast(await copyText(t.cwd || "") ? T(`Copied ${t.cwd}`, `已複製 ${t.cwd}`) : T("The browser did not allow copying", "瀏覽器不允許複製")); keys(); break;
+    case "renameTab": if (o.dock) dockRename(t); else if (o.tab) { TM.ui.naming = { tab: o.tab.id }; redo(); } break;
+    case "restart": if (o.dock) dockRestart(t); else termOp(t.id, "restart"); break;
+    case "closeEnded": closeEnded(o); break;
+    case "newTab": case "splitRight": case "splitDown": if (o.dock) dockShell(o.mid, t); else run(act); break;
+  }
+}
+/** "Close the ended ones": every ended terminal (the dock: of its Mission) leaves the list */
+async function closeEnded(o) {
+  const ts = (TM.list || []).filter((x) => !x.running && !x.sandbox && (!o.dock || x.mission === o.mid)), done = [];
+  for (const t of ts) { try { await postJ(`/api/terminals/${encodeURIComponent(t.id)}/close`, {}); done.push(t.id); } catch (e) { if (e.status === 404) done.push(t.id); else toast(String(e.message || e)); } }
+  if (done.length) { goneHere(done, o.mid); toast(T(`Closed ${done.length} ended terminal${done.length === 1 ? "" : "s"}`, `已關閉 ${done.length} 個已結束的終端機`)); }
+}
+// a right-click on a tab or a terminal (this page's, a dock's) opens the menu; in the capture phase, ahead of xterm, whose own
+// handler would move its input element under the pointer for the browser's menu
+addEventListener("contextmenu", (e) => {
+  const el = e.target?.closest ? e.target : null; if (!el || e.shiftKey) return; // Shift+right-click: the browser's own menu
+  const dock = el.closest("[data-mission-dock]"), host = el.closest("[data-term-host]");
+  if (dock) { const mid = dock.dataset.missionDock, tb = el.closest("[data-dock-tab-w]"), id = tb?.dataset.dockTabW || host?.dataset.termHost, t = id && termById(id);
+    if (t && (tb || host)) ctxMenu(e, t, tb ? "tab" : "body", { dock: true, mid }); return; }
+  if (!onPage() || !el.closest(".wt-full")) return;
+  const tb = el.closest(".wt-tabs [data-term-tab]");
+  if (tb) { const tab = TM.lay.tabs.find((x) => x.id === tb.dataset.termTab), t = termOf(focusPane(tab)); if (t) ctxMenu(e, t, "tab", { tab }); return; }
+  const pe = host?.closest(".wt-pane[data-pane]"), tab = curTab(), pn = pe && panesOf(tab?.root).find((x) => x.id === pe.dataset.pane), t = termOf(pn);
+  if (!t) return;
+  if (tab.focus !== pn.id) { tab.focus = pn.id; saveLay(); markFocus(); }
+  ctxMenu(e, t, "body", { tab });
+}, true);
+// a press anywhere but a Close control (or the menu) puts the armed Close down again
+addEventListener("pointerdown", (e) => { if (TM.ctx && !e.target.closest?.(".wt-ctx")) ctxClose(); if (TM.arm && !e.target.closest?.("[data-pane-act=close], [data-dock-tab-close], [data-dock-close], .wt-ctx")) { TM.arm = null; armHide(); } }, true);
+addEventListener("focusin", (e) => { if (TM.ctx && !e.target.closest?.(".wt-ctx")) ctxClose(); });
+addEventListener("hashchange", () => { ctxClose(); armHide(); });
+// the Mission page's dock has two of the Terminals page's keys: New tab (⌘T; ⌥T in a browser tab) opens a shell there, as its
+// +, from anywhere on the page; Close (⌘W; ⌥W) closes the terminal the dock shows, as its ×, while the focus is in the dock
+// (a working one asks twice, closeTerm). Capture phase, ahead of xterm, so the chord never also reaches the shell.
+addEventListener("keydown", (e) => {
+  if (onPage() || e.isComposing || !TM.canWrite) return;
+  const dock = document.querySelector("[data-mission-dock]"), mid = dock?.dataset.missionDock; if (!mid) return;
+  const hit = K.lookup(e, plat(), inTab()); if (hit?.act !== "newTab" && hit?.act !== "close") return;
+  if (hit.act === "close" && !dock.contains(document.activeElement)) return;
+  e.preventDefault(); e.stopPropagation();
+  if (hit.act === "newTab") { dockShell(mid); return; }
+  const t = dockTerms(mid).find((x) => x.id === TM.dockSt.focus);
+  if (t && !t.sandbox) closeTerm(t, { at: document.querySelector(`[data-dock-tab="${CSS.escape(t.id)}"]`), mid });
+}, true);
+/** + on the dock (and New tab in this folder there): a shell in the lead's folder (or the given terminal's), on this
+ *  Mission, opened on the dock with the keys; no jump to the Terminals page */
+async function dockShell(mid, from = null) {
+  if (!TM.canWrite || TM.busy) return;
+  const lead = dockTerms(mid).find((t) => t.role === "lead"), src = from || lead || dockTerms(mid).find((t) => !t.sandbox) || null;
+  const folder = TM.missions.find((m) => m.id === mid)?.folders?.[0]?.path;
+  const body = src?.sandbox ? (src.sandbox.worktree ? { mission: mid, round: src.sandbox.run } : folder ? { mission: mid, cwd: folder } : null) : src ? { from: src.id } : folder ? { mission: mid, cwd: folder } : null;
+  if (!body) { location.hash = `#/terminals?mission=${encodeURIComponent(mid)}`; return; } // no folder known here: the launcher says what to do
+  const shown = xtermOf(TM.dockSt.focus), size = shown ? { cols: shown.cols, rows: shown.rows } : { cols: 120, rows: 32 };
+  TM.busy = true;
+  try { const j = await postJ("/api/terminals", { ...size, ...body, preset: "shell" }); await load(); dockFocus(j.terminal.id); }
+  catch (e) { toast(String(e.message || e)); } finally { TM.busy = false; }
+}
+async function dockRestart(t) {
+  try { const j = await postJ(`/api/terminals/${encodeURIComponent(t.id)}/restart`, {}); await load(); dockFocus(j.terminal.id); }
+  catch (e) { toast(String(e.message || e)); }
+}
+/** Rename… on a dock tab: a field by the tab; Enter keeps (an empty name goes back to the terminal's own), Esc cancels */
+function dockRename(t) {
+  const tb = document.querySelector(`[data-dock-tab="${CSS.escape(t.id)}"]`), r = tb?.getBoundingClientRect(); if (!r) return;
+  document.querySelector("[data-dock-naming]")?.remove();
+  let done = false;
+  const end = (keep) => { if (done) return; done = true; if (keep) { const v = input.value.trim(); if (v && v !== labelOf(t)) TM.dockNames[t.id] = v; else delete TM.dockNames[t.id];
+      try { localStorage.setItem("crew.dock.names", JSON.stringify(TM.dockNames)); } catch {} }
+    box.remove(); TM.dockRedraw?.(); requestAnimationFrame(() => document.querySelector(`[data-dock-tab="${CSS.escape(t.id)}"]`)?.focus()); };
+  const input = h("input", { type: "text", autocomplete: "off", spellcheck: "false", value: dockName(t), "aria-label": T("Tab name", "分頁名稱"),
+    onkeydown: (e) => { if (e.isComposing) return; if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); end(true); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); end(false); } },
+    onblur: () => end(true) });
+  const box = h("div", { class: "fm-pop wt-ctx wt-dname", "data-dock-naming": t.id, style: `left:${Math.max(8, Math.min(r.left, innerWidth - 248))}px;top:${r.bottom + 4}px` }, input);
+  document.body.append(box); input.focus(); input.select();
+}
 
 // ---------- the page ----------
 const warnText = (path) => T(`Not sandboxed: runs with your user's full permissions in ${path}`, `不在沙箱內：以你的使用者完整權限在 ${path} 執行`);

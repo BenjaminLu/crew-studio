@@ -316,12 +316,18 @@ The Mission page's dock takes the window's height below the page's two header li
 something waits): the Mission's live terminals, as Orca shows a workspace's agents: the lead (the running one, else the
 latest), then its sandbox panes (the live ones first, at most four), then its other running terminals. Each pane is the
 Terminals page's own (the same xterm, input, resize, one shared stream; `TM.dockEl` in `public/terminals.js`). There is
-no title row and no status bar: one tab row holds the tabs (they keep their width), **+** (開終端機, a terminal on this
-Mission) and, on its right, the Mission's PR chips (docs/units/missions.md "UI"). **Single** (one pane; the tabs choose;
+no title row and no status bar: one tab row holds the tabs (they keep their width; each but a sandbox round's with an ×,
+Close), **+** (開終端機: a login shell on this Mission in the lead's folder, opened on the dock with the keys; with no lead,
+in the shown terminal's folder) and, on its right, the Mission's PR chips (docs/units/missions.md "UI"). **Single** (one pane; the tabs choose;
 the default) or **Grid** (every pane at once, the lead across the top), chosen in the page's ⋯ menu and kept in this
 browser (`crew.dock.layout`). In Single a pane's header is one thin line of what its tab does not say (state, folder,
-branch, open it on the Terminals page); in Grid it starts with the pane's mark and name, and has close (which only takes
-it off the dock). A sandbox pane keeps 沙盒 · 唯讀 and 在 Terminal 接手 in either. A phone sees the panes and no 開工,
+branch, open it on the Terminals page); in Grid it starts with the pane's mark and name, and has × (Close, as the tab's).
+A right-click on a tab or a pane opens the menu of "Closing a terminal" below (with Open on the Terminals page, without the
+splits, and with only two chords); Rename… names the tab in this browser (`crew.dock.names`). The dock has two of the
+Terminals page's keys: New tab (⌘T; ⌥T in a browser tab) opens a shell there, as its +, from anywhere on the Mission page;
+Close (⌘W; ⌥W) closes the terminal the dock shows, as its ×, while the focus is in the dock.
+Closing the last terminal leaves the dock's empty state (with 開工 when the Mission has no lead). A sandbox pane keeps
+沙盒 · 唯讀 and 在 Terminal 接手 in either, and has no × and no Close. A phone sees the panes and no 開工,
 交給 workflow or 接手.
 
 A redraw of the page never moves, rebuilds or refits a live terminal (`TM.dockPatch`): its tab row, pane headers, focus
@@ -342,8 +348,9 @@ terminal, its own PTY on the service above. A new tab or a split starts a login 
 terminal runs, under its Mission (`{from}`), as a terminal app opens one in its folder; with no terminal focused, in the
 launcher's Mission and folder; Launch… starts anything else in a new tab. The arrangement is
 this viewer's own, in `localStorage` (`crew.term.layout`): a reload keeps it, another browser has its own, and losing it
-loses no terminal. **Closing a pane or a tab never stops its terminal**: it leaves the screen and stays in the list, in Go to
-and on the Firstmate panel; Stop stops it. The last pane of a tab closes the tab, as in iTerm2. A terminal that is removed
+loses no terminal. **Closing a pane or a tab (the ⋯ menu's Close pane, Close tab) never stops its terminal**: it leaves the
+screen and stays in the list, in Go to and on the Firstmate panel. **Close** (the pane header's ×, ⌘W, the right-click
+menu; "Closing a terminal" below) stops it and takes it off the list. The last pane of a tab closes the tab, as in iTerm2. A terminal that is removed
 (or gone after a restart) leaves its pane. Dividers drag; a click in a pane focuses it without rebuilding the page; the
 address names the focused terminal (replaced in place, so moving between panes adds no history).
 
@@ -357,7 +364,12 @@ The keys are the platform's own terminal's (`public/term-keys.js`, the prototype
 | Split right, down | ⌘D, ⇧⌘D | Alt+Shift+=, Alt+Shift+- |
 | Move, next pane, swap | ⌥⌘arrows (⌃⌥arrows), ⌘] / ⌘[, ⌥⇧⌘arrows | Alt+arrows, Ctrl+Alt+] / [, Ctrl+Alt+Shift+arrows |
 | Resize, zoom | ⌃⌘arrows, ⇧⌘↩ | Alt+Shift+arrows, Ctrl+Shift+Enter |
-| Close pane (last: the tab) | ⌘W, in a browser tab ⌥W | Ctrl+Shift+W, in a browser tab Ctrl+Alt+W |
+| Close (stop it, off the list) | ⌘W, in a browser tab ⌥W | Ctrl+Shift+W, in a browser tab Ctrl+Alt+W |
+| Close pane (last: the tab) | the ⋯ menu | the ⋯ menu |
+
+⌘W never closes Studio's window: every page prevents the browser's ⌘W and ⇧⌘W (Ctrl+W, Ctrl+Shift+W off a Mac;
+`public/app.js`), so in a Studio window, where the key reaches the page, it closes a terminal where one has the focus (on a
+sandbox round or a phone, only its pane) and does nothing elsewhere.
 | Clear, go to, sidebar, keys | ⌘K, ⇧⌘O, ⌘B, ⌘/ | Ctrl+Shift+K, Ctrl+Shift+P, Ctrl+Shift+B, Ctrl+Shift+/ |
 | Close tab (its terminals run on) | ⌥⇧⌘W | Ctrl+Alt+Shift+W |
 | The ⋯ menu | ⌘. | Ctrl+Shift+. |
@@ -380,6 +392,28 @@ Studio window ⌥T, ⌥W and ⌥⇧] are Option-as-Meta and the shell's. The ⋯
 menu's ?; both platforms one click apart) show the chord that works where the page is; the table strikes out the other. The table
 also lists copy mode and a new workspace (⇧⌘C, ⌘N on a Mac): this page has no workspaces and xterm selects and copies by
 itself, so those chords are not taken and reach the terminal.
+
+## Closing a terminal
+
+Close is closing a tab in iTerm2 or VS Code: the terminal stops and leaves the list (`POST /api/terminals/<id>/close`, the
+same writer check as Stop: SIGHUP to its process group, SIGKILL two seconds later, and off the list once it has ended,
+whatever its kind; an ended one leaves at once). Its record and transcript stay. It is the pane header's × and ⌘W on the
+Terminals page, a tab's × (and Grid's pane ×) on a Mission's dock, and the last item of the right-click menu on either.
+An idle shell, an agent at its prompt or an ended terminal closes at once and the page names it. One at work (running,
+state working) asks twice, never with a browser dialog: the first Close arms it and says so where it was asked (the menu
+item turns into "Still running: Close again to stop it", or a note by the ×), and a second Close of that terminal within 4
+seconds stops it; a press anywhere else, or Close on another terminal, puts it down. The Mission's lead closes the same
+way; its conversation stays with the Mission, so 開工 resumes it. A sandbox round has no Close (the workflow owns it), nor
+does a phone. A refused Close (it is gone, or the server says no) says why, and the tab stays. Closing the terminal that
+has the keys gives them to the tab (or the dock's terminal) left in its place.
+
+The right-click menu is one model for both pages (`ctxItems` in `public/terminals.js`; Shift+right-click is the browser's
+own). On a tab: its name, folder and state at the head, then Rename…, Copy folder path, Open on the Terminals page (the
+dock), Restart (not a sandbox round, not one from before a restart), Close, and Close the ended ones (every ended terminal;
+the dock: the Mission's), when some have ended. On a terminal: Copy (xterm's selection; off with none), Paste (the
+clipboard, typed in), Select all, Clear the screen, New tab in this folder, Split right and Split down (the Terminals
+page), Close. It opens at the pointer on its first item that works (never Close); ↑ ↓ ↩ and Esc work as in the ⋯ menu, and
+Esc gives the keys back to the terminal. Chords show only where a key does it (the Terminals page's table).
 
 ## Typing
 

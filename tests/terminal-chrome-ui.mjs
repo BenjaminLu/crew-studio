@@ -2,7 +2,8 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 // The terminal page's chrome in a real browser (public/terminals.js, public/term-keys.js, docs/units/web-terminal.md
 // "Tabs, panes and keys", "The page"): the session list beside one slim strip (the list's button, tabs with a title and a state
 // dot each, a new tab, ⋯), each pane under a slim header, a status bar, and the terminal is the rest.
-//   a pane's header names it and holds only harmless actions (split, zoom, ⋯, close pane: never Stop or Remove); the terminal
+//   a pane's header names it and holds split, zoom, ⋯ and × (Close: it stops the terminal and takes it off the list, twice
+//   for one at work; never Stop or Remove); a right-click on a tab or a terminal opens one menu model (Close last); the terminal
 //   is at least the window's height less 104 px at 1440 x 900;
 //   every action the page once had a button for is a ⌘ chord on a Mac (Launch, Stop, Restart, Remove, Send for review,
 //   Retry, Open in a Studio window, new and close tab, split, zoom, clear, close pane, go to, keys, the menu itself), and
@@ -113,7 +114,7 @@ try {
     headMission: document.querySelector(".wt-pane .wt-ph [data-pane-mission]")?.dataset.paneMission }));
   ok(chrome.heads.length === 1 && chrome.heads.every(Boolean) && /Shell/.test(chrome.headText) && /Orbit launch/.test(chrome.headText) && /orbit-app/.test(chrome.headText) && /main/.test(chrome.headText) && chrome.headMission === "M-01",
     "the pane has a slim header: its agent, name, Mission chip, folder, branch and state", JSON.stringify(chrome));
-  ok(JSON.stringify(chrome.headActs) === JSON.stringify(["splitRight", "splitDown", "menu", "closePane"]) && chrome.paneOther === 0 && chrome.bars === 0, "its buttons are split right, split down, ⋯ and close pane: no Stop, no Remove, nothing else over the terminal", JSON.stringify(chrome));
+  ok(JSON.stringify(chrome.headActs) === JSON.stringify(["splitRight", "splitDown", "menu", "close"]) && chrome.paneOther === 0 && chrome.bars === 0, "its buttons are split right, split down, ⋯ and × (Close): no Stop, no Remove, nothing else over the terminal", JSON.stringify(chrome));
   ok(JSON.stringify(chrome.stripButtons) === JSON.stringify(["list", "newTab", "goto", "keys", "menu"]), "the strip's buttons: the session list, a new tab, Go to, the key table, ⋯", JSON.stringify(chrome.stripButtons));
   ok(JSON.stringify(chrome.tab) === JSON.stringify([["wt-dot working", "wt-tname", "wt-tk"]]) && await p.locator(".wt-tabs .wt-tk").first().innerText() === "⌘1", "a tab is a state dot, a title and its chord (⌘1)", JSON.stringify(chrome.tab));
   // working reads apart from secondary text and from idle: a solid slate dot that breathes (a still halo with less motion),
@@ -186,8 +187,8 @@ try {
   await p.locator(`.wt-pane[data-term-pane="${t2}"] .wt-ph [data-pane-act="menu"]`).click();
   ok(await seen(p.locator("[data-term-menu-pop]"), 3000) && (await focused(p)).term === t2, "the header's ⋯ focuses its pane and opens the menu for it");
   await p.keyboard.press("Escape");
-  await p.locator(`.wt-pane[data-term-pane="${t2}"] .wt-ph [data-pane-act="closePane"]`).click();
-  ok(await until(async () => (await panes(p)).length === 1 && (await list(p)).some((t) => t.id === t2 && t.running)), "the header's × closes the pane; its terminal keeps running");
+  await p.locator(`.wt-pane[data-term-pane="${t2}"] .wt-ph [data-pane-act="menu"]`).click(); await p.locator('[data-term-menu-pop] [data-term-mi="closePane"]').click();
+  ok(await until(async () => (await panes(p)).length === 1 && (await list(p)).some((t) => t.id === t2 && t.running)), "⋯ › Close pane closes the pane; its terminal keeps running");
   // a row in no tab (its pane just closed) still reads at 4.5:1: its label is a colour, never an opacity
   const off = await until(() => seenContrast(p, `.wt-sl [data-sl-row="${t2}"].off .wt-st`));
   ok(off && off.ratio >= 4.5 && off.opacity === 1, `a row in no tab reads at 4.5:1 or more (${off?.ratio}:1, opacity ${off?.opacity})`, JSON.stringify(off));
@@ -264,8 +265,9 @@ try {
   let f0;
   await both(p, "clear", "Meta+KeyK", "clear", async () => !/clear-me/.test(await rows(p, f0)), async () => { f0 = (await focused(p)).term; await p.locator(`.wt-pane[data-term-pane="${f0}"] .wt-xterm`).click(); await settle(p, f0);
     await p.keyboard.type("echo clear-me"); await p.keyboard.press("Enter"); await until(async () => /clear-me/.test(await rows(p, f0))); await p.waitForTimeout(150); });
-  let np;
-  await both(p, "close pane (its terminal keeps running)", "Meta+KeyW", "closePane", async () => (await panes(p)).length === np - 1, async () => { np = (await panes(p)).length; await p.locator(".wt-xterm").first().click(); });
+  // Close pane has no key any more (⌘W is Close: it stops the terminal); its ⋯ item only changes the layout
+  for (let i = 0; i < 2; i++) { const np = (await panes(p)).length; await p.locator(".wt-xterm").first().click(); await viaMenu(p, "closePane");
+    ok(await until(async () => (await panes(p)).length === np - 1), "close pane (its terminal keeps running): ⋯ › closePane"); }
   ok((await list(p)).filter((t) => t.running).length >= 5, "the closed panes' terminals still run");
   let nt;
   await both(p, "new tab", "Meta+KeyT", "newTab", async () => (await tabs(p)).length === nt + 1 && (await tabs(p)).at(-1).sel, async () => { nt = (await tabs(p)).length; await p.waitForTimeout(300); });
@@ -279,6 +281,110 @@ try {
   // rename (a double-click before, still): an item of the menu too
   await viaMenu(p, "renameTab"); await seen(p.locator("#termName"), 3000); await p.locator("#termName").fill("ops"); await p.keyboard.press("Enter");
   ok(await until(async () => (await p.locator('.wt-tabs [aria-selected="true"] .wt-tname').innerText()) === "ops"), "⋯ › Rename tab renames it");
+
+  // ---------- Close (the terminal stops and leaves the list) and the right-click menu ----------
+  { await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
+    const cmenu = async (sel) => { await p.locator(sel).first().click({ button: "right" }); await seen(p.locator("[data-term-ctx]"), 3000);
+      return p.$$eval("[data-term-ctx] [data-term-ctx-mi]", (es) => es.map((e) => ({ act: e.dataset.termCtxMi, off: e.disabled, text: e.textContent }))); };
+    const cshut = async () => { if (await p.locator("[data-term-ctx]").count()) await p.keyboard.press("Escape"); await until(async () => !(await p.locator("[data-term-ctx]").count()), 3000); };
+    const quiet = (id) => until(async () => (await list(p)).some((t) => t.id === id && t.running && t.state !== "working"), 10000);
+    const listed = async (id) => (await list(p)).some((t) => t.id === id);
+    const selTab = '.wt-tabs [data-term-tab][aria-selected="true"]';
+    const newShell = async () => { const n = (await tabs(p)).length; await p.keyboard.press("Meta+KeyT"); await until(async () => (await tabs(p)).length === n + 1 && (await tabs(p)).at(-1).sel, 10000);
+      const id = (await focused(p)).term; await settle(p, id); await quiet(id); return id; };
+    const c1 = await newShell(), cwd1 = (await list(p)).find((t) => t.id === c1)?.cwd;
+    // a tab's menu: what it is at its head, then Rename…, Copy folder path, Restart, Close; it opens on its first item
+    const tabItems = (await cmenu(selTab)).filter((x) => x.act !== "closeEnded");
+    ok(JSON.stringify(tabItems.map((x) => x.act)) === JSON.stringify(["renameTab", "copyPath", "restart", "close"]) && /Shell · orbit-app · /.test(await p.locator("[data-term-ctx-head]").innerText()),
+      "right-click a tab: its name, folder and state, then Rename…, Copy folder path, Restart, Close", JSON.stringify(tabItems));
+    ok(await p.evaluate(() => document.activeElement?.dataset.termCtxMi) === "renameTab" && (await p.locator('[data-term-ctx] [data-term-ctx-mi="close"] kbd').innerText()) === "⌘W", "it opens on its first item (Close never is), Close shows ⌘W");
+    await p.keyboard.press("ArrowDown");
+    ok(await p.evaluate(() => document.activeElement?.dataset.termCtxMi) === "copyPath", "↓ moves to Copy folder path");
+    await p.keyboard.press("Enter");
+    ok(await until(async () => !(await p.locator("[data-term-ctx]").count()) && await p.evaluate(() => navigator.clipboard.readText()) === cwd1), "↩ copies the folder's path", await p.evaluate(() => navigator.clipboard.readText()));
+    await cmenu(selTab); await p.keyboard.press("Escape");
+    ok(await until(async () => !(await p.locator("[data-term-ctx]").count()) && await p.evaluate(() => !!document.activeElement?.closest(".wt-pane.focus .wt-xterm"))), "Esc closes it and the terminal has the keys again",
+      await p.evaluate(() => `${document.querySelectorAll("[data-term-ctx]").length} ${document.activeElement?.tagName}.${document.activeElement?.className} ${document.activeElement?.closest(".wt-pane")?.className}`));
+    // the terminal's own menu: Copy (nothing selected: disabled), Paste, Select all, Clear the screen, New tab in this folder,
+    // Split right, Split down, Close
+    const body = `.wt-pane[data-term-pane="${c1}"] .wt-xterm .xterm-screen`;
+    const bodyItems = await cmenu(body);
+    ok(JSON.stringify(bodyItems.map((x) => x.act)) === JSON.stringify(["copy", "paste", "selectAll", "clear", "newTab", "splitRight", "splitDown", "close"]) && bodyItems[0].off === true && bodyItems.slice(1).every((x) => !x.off),
+      "right-click the terminal: Copy (disabled, nothing selected), Paste, Select all, Clear the screen, New tab in this folder, Split right, Split down, Close", JSON.stringify(bodyItems));
+    ok(await p.evaluate(() => document.activeElement?.dataset.termCtxMi) === "paste", "it opens on its first item that works");
+    await cshut();
+    await p.evaluate(() => navigator.clipboard.writeText("echo pasted-$((5*5))"));
+    await cmenu(body); await p.locator('[data-term-ctx] [data-term-ctx-mi="paste"]').click();
+    await until(async () => /echo pasted-/.test(await rows(p, c1))); await p.keyboard.press("Enter");
+    ok(await until(async () => /pasted-25/.test(await rows(p, c1))), "Paste types the clipboard into the terminal", await rows(p, c1));
+    await cmenu(body); await p.locator('[data-term-ctx] [data-term-ctx-mi="selectAll"]').click();
+    const copyOn = (await cmenu(body)).find((x) => x.act === "copy");
+    ok(copyOn && !copyOn.off, "with a selection (Select all), Copy is on");
+    await p.locator('[data-term-ctx] [data-term-ctx-mi="copy"]').click();
+    ok(await until(async () => /pasted-25/.test(await p.evaluate(() => navigator.clipboard.readText()))), "Copy copies the terminal's selection (xterm's), not the page's");
+    await p.evaluate((id) => crewTerminals.panes.get(id).term.clearSelection(), c1);
+    // New tab in this folder: a shell where this one runs, in a tab of its own
+    const nt1 = (await tabs(p)).length;
+    await cmenu(body); await p.locator('[data-term-ctx] [data-term-ctx-mi="newTab"]').click();
+    ok(await until(async () => (await tabs(p)).length === nt1 + 1 && (await focused(p)).term !== c1, 10000), "New tab in this folder opens a tab");
+    const c2 = (await focused(p)).term; await settle(p, c2); await quiet(c2);
+    ok((await list(p)).find((t) => t.id === c2)?.cwd === cwd1, "in the same folder");
+    // Close on an idle shell (the tab's menu): it goes at once, the page names it, the next tab has the keys
+    await cmenu(selTab); await p.locator('[data-term-ctx] [data-term-ctx-mi="close"]').click();
+    ok(await until(async () => (await tabs(p)).length === nt1 && !(await listed(c2))), "Close on an idle shell takes its tab and its terminal away at once");
+    ok(await seen(p.locator(".toast", { hasText: "Closed Shell" }), 3000), "the page says it closed it");
+    ok(await until(async () => p.evaluate(() => !!document.activeElement?.closest(".wt-pane.focus .wt-xterm"))), "the tab left in its place has the keys");
+    // a shell at work: the first Close arms it (the item says so, the tab stays), the second stops it
+    const c3 = await newShell(); await p.keyboard.type("yes > /dev/null"); await p.keyboard.press("Enter");
+    await until(async () => (await list(p)).some((t) => t.id === c3 && t.state === "working"), 8000);
+    const nt3 = (await tabs(p)).length;
+    await cmenu(selTab); await p.locator('[data-term-ctx] [data-term-ctx-mi="close"]').click(); await p.waitForTimeout(300);
+    ok(await p.locator('[data-term-ctx] [data-term-ctx-mi="close"][data-armed]').count() === 1 && /Still running: Close again to stop it/.test(await p.locator('[data-term-ctx] [data-term-ctx-mi="close"]').innerText())
+      && (await tabs(p)).length === nt3 && (await list(p)).some((t) => t.id === c3 && t.running), "a working shell: the first Close arms it, the item says so, nothing stops yet");
+    await p.locator('[data-term-ctx] [data-term-ctx-mi="close"]').click();
+    ok(await until(async () => (await tabs(p)).length === nt3 - 1 && !(await listed(c3)), 8000), "the second Close stops it and takes it off the list");
+    // the pane's × and ⌘W are Close too; ⌘W on a working one asks twice, its note by the pane's ×
+    const c4 = await newShell(), nt4 = (await tabs(p)).length;
+    await p.locator(`.wt-pane[data-term-pane="${c4}"] .wt-ph [data-pane-act="close"]`).click();
+    ok(await until(async () => (await tabs(p)).length === nt4 - 1 && !(await listed(c4))), "the pane header's × closes an idle shell");
+    const c5 = await newShell(); await spy(p); await p.keyboard.type("yes > /dev/null"); await p.keyboard.press("Enter");
+    await until(async () => (await list(p)).some((t) => t.id === c5 && t.state === "working"), 8000);
+    await p.keyboard.press("Meta+KeyW");
+    ok(await seen(p.locator(`[data-term-armed="${c5}"]`), 3000) && (await list(p)).some((t) => t.id === c5 && t.running) && !(await reached(p)).some((k) => k.startsWith("KeyW")), "⌘W on a working shell arms Close, says so by its ×, and never reaches the shell");
+    // arm-then-switch: Close on another terminal stops that one only
+    await p.keyboard.press("Meta+KeyD"); await until(async () => (await panes(p)).length === 2, 10000);
+    const c6 = (await focused(p)).term; await settle(p, c6); await quiet(c6);
+    await p.locator(`.wt-pane[data-term-pane="${c6}"] .wt-ph [data-pane-act="close"]`).click();
+    ok(await until(async () => !(await listed(c6))) && (await panes(p)).length === 1, "with A armed, Close on B closes B");
+    await p.waitForTimeout(500);
+    ok((await list(p)).some((t) => t.id === c5 && t.running), "and A runs on: arming A never stops it by B's Close");
+    ok(await until(async () => (await focused(p))?.term === c5 && await p.evaluate(() => !!document.activeElement?.closest(".wt-pane.focus .wt-xterm"))), "the pane left has the keys");
+    await p.keyboard.press("Meta+KeyW"); await p.waitForTimeout(150); await p.keyboard.press("Meta+KeyW");
+    ok(await until(async () => !(await listed(c5)), 8000), "⌘W twice stops a working shell");
+    // a Close that fails (a 409 or 404): the page says why and the tab stays
+    const c7 = await newShell(), nt7 = (await tabs(p)).length;
+    await p.route(/\/api\/terminals\/[^/]+\/close$/, (r) => r.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "refused for the test", code: "test" }) }));
+    await p.keyboard.press("Meta+KeyW");
+    ok(await seen(p.locator(".toast", { hasText: "refused for the test" }), 3000) && (await tabs(p)).length === nt7 && (await listed(c7)), "a refused Close: the page says why, the tab stays");
+    await p.unroute(/\/api\/terminals\/[^/]+\/close$/);
+    // a 404 (it had already gone: a shell that ended well, another window's Close) is what Close asked for: the tab goes, no error
+    await p.route(/\/api\/terminals\/[^/]+\/close$/, (r) => r.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "no such terminal", code: "missing" }) }));
+    await p.keyboard.press("Meta+KeyW");
+    ok(await until(async () => (await tabs(p)).length === nt7 - 1) && !(await p.locator(".toast", { hasText: "no such terminal" }).count()), "a Close answered 404 (already gone): the tab goes, with no error");
+    await p.unroute(/\/api\/terminals\/[^/]+\/close$/);
+    await p.evaluate((id) => fetch(`/api/terminals/${id}/close`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), c7);
+    await until(async () => !(await listed(c7)), 5000);
+    // Close the ended ones: offered only with some ended, and every ended one goes
+    const gone1 = await p.evaluate(() => fetch("/api/terminals", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project: "orbit", command: "exit 3", cols: 80, rows: 24 }) }).then((r) => r.json()).then((j) => j.terminal.id));
+    await until(async () => (await list(p)).some((t) => t.id === gone1 && !t.running) && p.evaluate((id) => crewTerminals.list.some((t) => t.id === id && !t.running), gone1), 8000);
+    const withEnded = await cmenu(selTab);
+    ok(withEnded.at(-1)?.act === "closeEnded" && /Close the ended ones \(\d+\)/.test(withEnded.at(-1).text), "with an ended terminal, the tab's menu offers Close the ended ones", JSON.stringify(withEnded));
+    await p.locator('[data-term-ctx] [data-term-ctx-mi="closeEnded"]').click();
+    ok(await until(async () => !(await list(p)).some((t) => !t.running)) && (await listed(c1)), "Close the ended ones takes every ended terminal off the list, and only those");
+    // ⋯ keeps Close tab and Close pane for the layout only
+    const more = await items(p);
+    ok(more.includes("closeTab") && more.includes("closePane"), "⋯ still has Close tab and Close pane (they keep the terminal running)", JSON.stringify(more));
+    await shot(p, "chrome-close-1440.png"); }
 
   // the terminal's own actions: Launch, Send for review, Restart, Remove, Stop, Retry
   let lid = null;
@@ -303,7 +409,7 @@ try {
     await p.locator("[data-term-launchpop] [data-open-in=right]").click();
     await p.locator("[data-term-launchpop] #termCmd").fill("echo split-launch; exec cat"); await p.locator("[data-term-launchpop] #termCmd").press("Enter");
     ok(await until(async () => (await panes(p)).length === before + 1 && (await tabs(p)).length === tabs0 && !(await p.locator("[data-term-launchpop]").count()), 10000), "Open in › Split right: it opens beside the focused pane, in the same tab");
-    await p.keyboard.press("Meta+KeyW"); await until(async () => (await panes(p)).length === before);
+    await viaMenu(p, "closePane"); await until(async () => (await panes(p)).length === before);
     await p.keyboard.press("Alt+Meta+KeyN"); await seen(p.locator("[data-term-launch-cancel]"), 3000); await p.locator("[data-term-launch-cancel]").click();
     ok(await until(async () => !(await p.locator("[data-term-launchpop]").count())), "Cancel closes the popover"); }
   // the popover never outlives a move elsewhere: a session row, a tab chord, Go to; Tab stays inside it; Esc closes it
@@ -414,6 +520,10 @@ try {
   {
     const ctxE = await context(), e = await ctxE.newPage(); e.on("pageerror", (x) => errors.push(`ended: ${x}`));
     await e.goto(`${base}/?window=studio#/missions`); await e.waitForTimeout(500);
+    // ⌘W and ⇧⌘W never close Studio: on a page with no terminal the browser's default is prevented, and the page stays
+    await e.evaluate(() => { window.__w = []; addEventListener("keydown", (x) => { if (x.code === "KeyW") window.__w.push(x.defaultPrevented); }, true); });
+    for (const k of ["Meta+KeyW", "Shift+Meta+KeyW"]) await e.keyboard.press(k);
+    ok(JSON.stringify(await e.evaluate(() => window.__w)) === "[true,true]" && /#\/missions/.test(e.url()) && !e.isClosed(), "⌘W and ⇧⌘W on the Missions page: prevented, the page stays", JSON.stringify(await e.evaluate(() => window.__w)));
     await e.evaluate(async () => { for (const t of (await (await fetch("/api/terminals")).json()).terminals) if (t.running) await fetch(`/api/terminals/${t.id}/kill`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }); });
     await until(async () => !(await list(e)).some((t) => t.running), 10000);
     const all = await list(e), exited = all.filter((t) => t.state === "exited").length;
@@ -471,6 +581,12 @@ try {
   await r.locator('[data-term-menu-pop] [data-term-mi="splitRight"]').click();
   ok(await until(async () => (await panes(r)).length === 2), "and its items work on a narrow screen");
   await shot(r, "chrome-390-zh.png");
+  // the right-click menu at 390 px, in Traditional Chinese: inside the screen, no sideways scroll
+  await r.locator(".wt-stage .wt-pane .wt-xterm .xterm-screen").last().click({ button: "right" }); await seen(r.locator("[data-term-ctx]"), 3000);
+  const cfit = await r.evaluate(() => { const m = document.querySelector("[data-term-ctx]").getBoundingClientRect(); return { l: m.left, r: m.right, b: m.bottom, vw: innerWidth, vh: innerHeight, sw: document.documentElement.scrollWidth }; });
+  ok(cfit.l >= 0 && cfit.r <= cfit.vw && cfit.b <= cfit.vh && cfit.sw <= cfit.vw + 1, "at 390 px the right-click menu fits the screen, no sideways scroll", JSON.stringify(cfit));
+  ok(/關閉/.test(await r.locator('[data-term-ctx] [data-term-ctx-mi="close"]').innerText()) && /貼上/.test(await r.locator('[data-term-ctx] [data-term-ctx-mi="paste"]').innerText()), "and speaks Traditional Chinese (關閉, 貼上)");
+  await r.keyboard.press("Escape");
   await ctxP.close();
   ok(!errors.length, "no page errors", errors.join(" | "));
 } finally {

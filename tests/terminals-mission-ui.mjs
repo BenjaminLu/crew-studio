@@ -10,11 +10,13 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 //   search: mission:, folder: and repo: (project: is no filter any more);
 //   the Mission page: a Terminals dock (its running terminals, each a state mark, label and folder; a pane's open button
 //   opens it on the Terminals page) and Open a terminal, which opens the launcher preset to that Mission; a done Mission
-//   offers none.
+//   offers none; the dock's tabs each have an × (Close: the terminal stops and leaves the list, the page stays), a
+//   right-click menu (tab, pane), + starts a shell in the lead's folder on the dock itself, and closing the last terminal
+//   leaves the dock's empty state.
 // Stub server, temporary data, plain commands and login shells only.
 //   TERMINALS_MISSION_SHOTS=<dir>  also write screenshots there
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,6 +41,8 @@ const repo = (name, remote, branch = "main") => { const r = join(ck, name); mkdi
   if (remote) execFileSync("git", ["remote", "add", "origin", remote], { cwd: r }); if (branch !== "main") execFileSync("git", ["checkout", "-q", "-b", branch], { cwd: r }); return r; };
 const ledger = repo("ledger", "https://github.com/acme/ledger.git", "crew/reconcile"), orbit = repo("orbit-app"), notes = join(tmp, "notes"), search = join(tmp, "search"), stranger = join(tmp, "stranger");
 for (const d of [notes, search, stranger]) mkdirSync(d, { recursive: true });
+// a stand-in Claude Code for a Mission's lead (the dock's lead): a prompt that reads lines; HOME is a temporary folder
+writeFileSync(join(bin, "claude"), "#!/bin/sh\nprintf '> '\nwhile read line; do printf '> '; done\n"); chmodSync(join(bin, "claude"), 0o755);
 const P = (id, path) => ({ id, name: id, path, base: "main", sensitive: [], proposed: null, proposedAt: null, approvedAt: null, enabled: true });
 writeFileSync(join(data, "projects.json"), JSON.stringify([P("ledger", ledger), P("orbit", orbit)]));
 seedMission(data, { id: "M-01", title: "Payments migration", folders: [notes], prs: ["acme/ledger#212"] });
@@ -199,6 +203,79 @@ try {
   await p.locator("[data-mission-menu]").click();
   ok(await p.locator("[data-mission-term-open]").count() === 0 && await p.locator("[data-mission-term-none]").count() === 1, "a done Mission: no Open a terminal, and it says it has none");
   await p.keyboard.press("Escape");
+
+  // ---------- the dock: × and Close, the right-click menu, + (a shell here), the empty state ----------
+  { const J = { "content-type": "application/json" };
+    const api = (path, b) => p.evaluate(async ([path, b, J]) => { const r = await fetch(path, { method: "POST", headers: J, body: JSON.stringify(b ?? {}) }); return { status: r.status, j: await r.json() }; }, [path, b, J]);
+    // Search revamp, with only its lead (a stand-in Claude Code) and one shell running
+    for (const t of (await list()).terminals.filter((t) => t.mission === "M-02" && t.running)) await api(`/api/terminals/${t.id}/kill`);
+    await until(async () => !(await list()).terminals.some((t) => t.mission === "M-02" && t.running), 8000);
+    const led = await api("/api/terminals/lead", { mission: "M-02", cols: 100, rows: 30 }), leadId = led.j?.terminal?.id;
+    const sh1 = (await post({ mission: "M-02", cwd: orbit, preset: "shell" })).j.terminal.id;
+    ok(led.status === 200 && leadId && sh1, "a lead and a shell run on Search revamp", JSON.stringify(led).slice(0, 300));
+    await until(async () => (await list()).terminals.filter((t) => [leadId, sh1].includes(t.id) && t.running && t.state !== "working").length === 2, 10000);
+    await p.evaluate(() => { location.hash = "#/mission/M-02"; }); await seen(p.locator(`[data-dock-tab="${sh1}"]`), 15000); await p.waitForTimeout(300);
+    const hash0 = await p.evaluate(() => location.hash), dockTabs = () => p.$$eval("[data-mission-dock] [data-dock-tab]", (es) => es.map((e) => e.dataset.dockTab));
+    const listed = async (id) => (await list()).terminals.some((t) => t.id === id);
+    const cmenu = async (sel) => { await p.locator(sel).first().click({ button: "right" }); await seen(p.locator("[data-term-ctx]"), 3000);
+      return p.$$eval("[data-term-ctx] [data-term-ctx-mi]", (es) => es.map((e) => ({ act: e.dataset.termCtxMi, off: e.disabled, href: e.getAttribute("href") }))); };
+    const tabsWithX = await p.$$eval("[data-mission-dock] [data-dock-tab-w]", (es) => es.map((e) => [e.dataset.dockTabW, !!e.querySelector("[data-dock-tab-close]")]));
+    ok(tabsWithX.length === 2 && tabsWithX.every(([, x]) => x), "each of the dock's tabs has its × (Close)", JSON.stringify(tabsWithX));
+    // a dock tab's menu: Rename…, Copy folder path, Open on the Terminals page, Restart, Close (Close the ended ones: some ended)
+    const tabItems = await cmenu(`[data-dock-tab="${sh1}"]`);
+    ok(JSON.stringify(tabItems.map((x) => x.act)) === JSON.stringify(["renameTab", "copyPath", "openPage", "restart", "close", "closeEnded"]) && tabItems[2].href === `#/terminals/${sh1}`,
+      "right-click a dock tab: Rename…, Copy folder path, Open on the Terminals page, Restart, Close (and Close the ended ones, with some ended)", JSON.stringify(tabItems));
+    const kbds = await p.$$eval("[data-term-ctx] [data-term-ctx-mi]", (es) => es.filter((e) => e.querySelector("kbd")).map((e) => e.dataset.termCtxMi));
+    ok(JSON.stringify(kbds) === JSON.stringify(["close"]), "in the dock's tab menu only Close shows its chord (the dock's two keys are New tab and Close)", JSON.stringify(kbds));
+    await p.locator('[data-term-ctx] [data-term-ctx-mi="renameTab"]').click(); await seen(p.locator(`[data-dock-naming="${sh1}"] input`), 3000);
+    await p.locator(`[data-dock-naming="${sh1}"] input`).fill("logs"); await p.keyboard.press("Enter");
+    ok(await until(async () => (await p.locator(`[data-dock-tab="${sh1}"] .ms-row-t`).innerText()) === "logs"), "Rename… names the dock tab");
+    // the pane's own menu: the Terminals page's, without the splits
+    await p.locator(`[data-dock-tab="${sh1}"]`).click(); await seen(p.locator(`[data-dock-pane="${sh1}"] .xterm-screen`), 8000); await p.waitForTimeout(300);
+    const bodyItems = await cmenu(`[data-dock-pane="${sh1}"] .xterm-screen`);
+    ok(JSON.stringify(bodyItems.map((x) => x.act)) === JSON.stringify(["copy", "paste", "selectAll", "clear", "newTab", "close"]) && bodyItems[0].off, "right-click the dock's terminal: Copy, Paste, Select all, Clear, New tab in this folder, Close (no splits)", JSON.stringify(bodyItems));
+    await p.keyboard.press("Escape");
+    ok(await until(async () => !(await p.locator("[data-term-ctx]").count()) && await p.evaluate((id) => !!document.activeElement?.closest(`[data-dock-pane="${id}"] .xterm`), sh1)), "Esc gives the keys back to the dock's terminal");
+    // +: a button, a shell in the lead's folder on this Mission, on the dock with the keys; no jump
+    const plus = p.locator("[data-mission-dock] [data-mission-term-open]");
+    ok(await plus.evaluate((e) => e.tagName) === "BUTTON", "the dock's + is a button now, no link to the Terminals page");
+    const before = (await list()).terminals.map((t) => t.id); await plus.click();
+    const sh2 = await until(async () => (await list()).terminals.find((t) => !before.includes(t.id))?.id);
+    const t2 = (await list()).terminals.find((t) => t.id === sh2), leadT = (await list()).terminals.find((t) => t.id === leadId);
+    ok(t2 && t2.mission === "M-02" && t2.cwd === leadT?.cwd && t2.kind === "shell", "+ starts a shell on this Mission in the lead's folder", JSON.stringify({ t2: t2 && [t2.mission, t2.cwd, t2.kind], lead: leadT?.cwd }));
+    ok(await until(async () => (await p.locator(`[data-dock-tab="${sh2}"][aria-selected="true"]`).count()) === 1 && await p.evaluate((id) => !!document.activeElement?.closest(`[data-dock-pane="${id}"] .xterm`), sh2), 10000)
+      && await p.evaluate(() => location.hash) === hash0, "its tab is chosen and its terminal has the keys, on the same page", await p.evaluate(() => location.hash));
+    // ×: an idle shell closes at once, here
+    await until(async () => (await list()).terminals.some((t) => t.id === sh2 && t.state !== "working"), 8000);
+    await p.locator(`[data-dock-tab-close="${sh2}"]`).click();
+    ok(await until(async () => !(await listed(sh2)) && !(await dockTabs()).includes(sh2)) && await p.evaluate(() => location.hash) === hash0, "a dock tab's × closes its terminal (it leaves the list), without leaving the page");
+    ok(await until(async () => (await p.locator("[data-mission-dock] [data-dock-tab][aria-selected=true]").count()) === 1), "another tab is chosen in its place");
+    // ⌘T from anywhere on the Mission page: a shell here, as +; ⌘W with the focus in the dock: Close on the terminal it shows
+    await p.evaluate(() => document.activeElement?.blur()); await p.locator("body").click({ position: { x: 5, y: 5 } });
+    const before3 = (await list()).terminals.map((t) => t.id); await p.keyboard.press("Meta+KeyT");
+    const sh3 = await until(async () => (await list()).terminals.find((t) => !before3.includes(t.id))?.id);
+    const t3 = (await list()).terminals.find((t) => t.id === sh3);
+    ok(t3 && t3.mission === "M-02" && t3.kind === "shell" && await until(async () => (await p.locator(`[data-dock-tab="${sh3}"][aria-selected="true"]`).count()) === 1 && await p.evaluate((id) => !!document.activeElement?.closest(`[data-dock-pane="${id}"] .xterm`), sh3), 10000)
+      && await p.evaluate(() => location.hash) === hash0, "⌘T on the Mission page opens a shell on the dock with the keys, as +; the page stays", JSON.stringify(t3 && [t3.mission, t3.kind]));
+    await until(async () => (await list()).terminals.some((t) => t.id === sh3 && t.state !== "working"), 8000);
+    await p.evaluate(() => { window.__w = null; addEventListener("keydown", (e) => { if (e.code === "KeyW") window.__w = e.defaultPrevented; }, true); });
+    await p.keyboard.press("Meta+KeyW");
+    ok(!!sh3 && await until(async () => !(await listed(sh3)) && !(await dockTabs()).includes(sh3)) && await p.evaluate(() => window.__w) === true && await p.evaluate(() => location.hash) === hash0,
+      "⌘W in the dock's terminal closes it, as its ×; the key never reaches the browser", JSON.stringify(await p.evaluate(() => window.__w)));
+    // ⌘W with the focus off the dock closes nothing (and still never the window)
+    await p.locator("body").click({ position: { x: 5, y: 5 } }); const n4 = (await dockTabs()).length; await p.keyboard.press("Meta+KeyW"); await p.waitForTimeout(500);
+    ok((await dockTabs()).length === n4, "⌘W with the focus off the dock closes nothing");
+    // Grid: a pane's × is Close too (it used to only hide the pane)
+    await p.evaluate(() => crewTerminals.dockLayout("grid")); await seen(p.locator(`[data-dock-close="${sh1}"]`), 5000);
+    await p.locator(`[data-dock-close="${sh1}"]`).click();
+    ok(await until(async () => !(await listed(sh1))), "Grid: a pane's × closes its terminal, not only the pane");
+    await p.evaluate(() => crewTerminals.dockLayout("one"));
+    // the last one (the lead): the dock shows its empty state, with 開工 (Start), not a blank pane
+    await until(async () => (await list()).terminals.some((t) => t.id === leadId && t.state !== "working"), 8000);
+    await p.locator(`[data-dock-tab-close="${leadId}"]`).click();
+    ok(await until(async () => !(await listed(leadId)) && (await p.locator("[data-mission-dock] [data-mission-term-none]").count()) === 1 && (await p.locator('[data-mission-start-lead="dock"]').count()) === 1, 10000),
+      "closing the last terminal leaves the dock's empty state, with Start", await p.evaluate(() => document.querySelector("[data-mission-dock]")?.outerHTML.slice(0, 300)));
+    ok(await p.evaluate(() => location.hash) === hash0, "and the page never moved"); }
 
   // ---------- 390 px: the launcher fits ----------
   { const m = await context({ width: 390, height: 844 }), q2 = await m.newPage(); q2.on("pageerror", (e) => errors.push(`phone-size: ${e}`));

@@ -811,6 +811,15 @@ $$("#themeSeg button").forEach((b) => b.addEventListener("click", () => setTheme
 // a nav item may open another route than its own name (Crew opens the team page, #/team)
 $$(".nav-item").forEach((b) => b.addEventListener("click", () => { location.hash = b.dataset.href || `#/${b.dataset.view}`; }));
 $("#sideTog").addEventListener("click", () => setSide(!document.body.classList.contains("side-collapsed")));
+// ⌘W (and ⇧⌘W; Ctrl+W, Ctrl+Shift+W off a Mac) never closes Studio: in its app window (Chrome --app) the key reaches the
+// page, and the browser would close the whole window. Prevented on every page, whatever has the focus, and never stopped,
+// so the Terminals page and a Mission's dock still read it as Close (public/term-keys.js). The W key by its character, or
+// by its position when the layout types no Latin letter there (an AZERTY ⌘Z, the same key, stays undo)
+addEventListener("keydown", (e) => {
+  const mac = /Mac|iPhone|iPad/i.test(navigator.userAgentData?.platform || navigator.platform || ""), k = String(e.key || "");
+  const w = k.toLowerCase() === "w" || (e.code === "KeyW" && !/^[a-z]$/i.test(k));
+  if (w && !e.altKey && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) e.preventDefault();
+}, true);
 addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "\\") { e.preventDefault(); setSide(!document.body.classList.contains("side-collapsed")); } });
 addEventListener("hashchange", route);
 // Studio runs in an app window with no back button: a link that leaves Studio always opens in a new window (target=_blank,
