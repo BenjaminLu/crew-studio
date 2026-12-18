@@ -256,6 +256,14 @@ body .wt-new .seg.wt-openin{flex-direction:row}
 .wt-pop kbd,.wt-help kbd{font:11px var(--f-mono, ui-monospace, monospace);padding:1px 5px;border-radius:4px;border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);white-space:nowrap}
 kbd.off{opacity:.4;text-decoration:line-through}
 .wt-msep{height:1px;background:var(--border);margin:4px 2px}
+/* the right-click menu (a tab, a terminal's body; this page and a Mission's dock): the ⋯ menu's look, at the pointer */
+.wt-ctx{position:fixed;right:auto;top:0;left:0;z-index:90;width:min(280px,calc(100vw - 16px))}
+.wt-ctx-h{padding:6px 10px 4px;font-size:12px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* an armed Close (the terminal works: a second Close stops it), in the menu or by the × */
+.wt-ctx .fm-item[data-armed]{color:var(--warn);background:var(--warn-soft)}
+.wt-armpop{position:fixed;z-index:90;max-width:min(300px,calc(100vw - 16px));padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--warn-soft);color:var(--warn);font-size:12.5px;font-weight:550;box-shadow:0 8px 24px rgba(0,0,0,.14)}
+.wt-dname{width:240px;padding:6px}
+.wt-dname input{width:100%;font:inherit;font-size:13px}
 .wt-minfo{display:flex;flex-direction:column;gap:4px;padding:6px 10px 4px;font-size:12px;min-width:0}
 .wt-mtitle{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px}
 .wt-mtitle .badge{margin-left:auto}

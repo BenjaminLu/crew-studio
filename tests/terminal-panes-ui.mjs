@@ -74,7 +74,7 @@ try {
   ok(await until(async () => (await panes(p)).length === 1 && /#\/terminals\/T-/.test(p.url())), "a shell starts in a tab of its own");
   await seen(p.locator(".wt-xterm .xterm-rows"), 10000); await p.waitForTimeout(400);
   const t1 = (await focused(p)).term;
-  ok(await hasItem(p, "appWindow") && await chord(p, "newTab") === "⌥T" && await chord(p, "closePane") === "⌥W", "in a browser tab the menu offers a Studio window and names ⌥T ⌥W (⌘T ⌘W are the browser's)");
+  ok(await hasItem(p, "appWindow") && await chord(p, "newTab") === "⌥T" && /\(⌥W\)$/.test(await p.locator('.wt-ph [data-pane-act="close"]').first().getAttribute("title")), "in a browser tab the menu offers a Studio window and names ⌥T, the pane's Close ⌥W (⌘T ⌘W are the browser's)");
   ok(await chord(p, "splitRight") === "⌘D", "and the chords no browser keeps as they are (⌘D)");
   await p.locator(".wt-xterm").click(); await spy(p);
   await p.keyboard.press("Meta+KeyD");
@@ -117,9 +117,9 @@ try {
   ok(await until(async () => (await tabs(p))[0].sel && (await panes(p)).length === 3), "⌘1 goes to the first tab");
   await p.keyboard.press("Shift+Meta+BracketRight");
   ok(await until(async () => (await tabs(p))[1].sel), "⇧⌘] goes to the next");
-  // ⌥W closes the pane; its terminal keeps running (Stop is what stops it); the last pane closes its tab
-  await p.keyboard.press("Alt+KeyW");
-  ok(await until(async () => (await tabs(p)).length === 1 && (await tabs(p))[0].sel), "⌥W closes the last pane, and with it the tab");
+  // ⋯ › Close pane closes the pane; its terminal keeps running (Close, ⌥W here, is what stops it); the last pane closes its tab
+  await menu(p); await p.locator('[data-term-menu-pop] [data-term-mi="closePane"]').click();
+  ok(await until(async () => (await tabs(p)).length === 1 && (await tabs(p))[0].sel), "⋯ › Close pane closes the last pane, and with it the tab");
   ok((await list(p)).some((t) => t.id === t4 && t.running), "the terminal it showed keeps running");
   await spy(p); await p.keyboard.press("F2"); await p.waitForTimeout(150);
   ok(!(await p.locator("#termName").count()) && (await reached(p)).includes("F2"), "F2 is the shell's (htop, mc), not a rename", JSON.stringify(await reached(p)));
@@ -162,8 +162,10 @@ try {
   await w.locator(".wt-xterm").first().click();
   await w.keyboard.press("Meta+KeyT");
   ok(await until(async () => (await tabs(w)).length === 2), "⌘T opens a tab");
+  // Close: the new shell, idle at its prompt, stops at once and its tab goes
+  await until(() => w.evaluate(() => !crewTerminals.list.some((t) => t.running && t.state === "working")), 8000);
   await w.keyboard.press("Meta+KeyW");
-  ok(await until(async () => (await tabs(w)).length === 1), "⌘W closes it");
+  ok(await until(async () => (await tabs(w)).length === 1), "⌘W closes it (Close: the shell stops, its tab goes)");
   await spy(w); await w.keyboard.press("Alt+KeyT"); await w.keyboard.press("Alt+KeyW"); await w.waitForTimeout(200);
   ok((await tabs(w)).length === 1 && (await reached(w)).includes("KeyT+A") && (await reached(w)).includes("KeyW+A"), "in a Studio window ⌥T and ⌥W are the shell's (Option as Meta), not a tab", JSON.stringify(await reached(w)));
   await w.reload(); await w.waitForTimeout(400);
@@ -192,8 +194,9 @@ try {
   ok(await until(async () => (await tabs(q))[0].sel), "Ctrl+Tab goes to the next tab (round to the first)");
   await q.keyboard.press("Control+Alt+Digit3");
   ok(await until(async () => (await tabs(q))[2].sel), "Ctrl+Alt+3 goes to the third");
+  await until(() => q.evaluate(() => !crewTerminals.list.some((t) => t.running && t.state === "working")), 8000);
   await q.keyboard.press("Control+Shift+KeyW");
-  ok(await until(async () => (await tabs(q)).length === 2), "Ctrl+Shift+W closes the pane and its tab");
+  ok(await until(async () => (await tabs(q)).length === 2), "Ctrl+Shift+W closes its terminal (Close), and with it the tab");
   ok(!(await reached(q)).some((k) => /^(Equal|Minus|KeyT|KeyW|Tab|Digit3)/.test(k)), "none of those chords reached xterm", JSON.stringify(await reached(q)));
   await spy(q); await q.keyboard.press("Control+KeyC"); await q.waitForTimeout(150);
   ok((await reached(q)).some((k) => k === "KeyC+C"), "Ctrl+C is the shell's: it reaches xterm", JSON.stringify(await reached(q)));
