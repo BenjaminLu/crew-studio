@@ -2,8 +2,8 @@ import "./lib/isolated-env.mjs"; // first: tests never read the operator's .env
 import { checkedTempDir, assertTempRepo } from "./lib/git-hygiene.mjs"; // repositories only in checked temp folders
 // The review room beyond the merge card (docs/units/review-room.md, "Subjects"): a Task's local branch once Studio's review
 // passed at its head (also a tainted Task that ends ready on its branch, never published), and a GitHub pull request read
-// by its URL. A pull request is read only for a registered project connected to GitHub (the grant's repository), with GET
-// only; its head's commits are fetched into a bare repository Studio owns under its data folder (never the project's
+// by its URL. A pull request of a registered project connected to GitHub is read with its grant (the grant's repository), with GET
+// only (any other one is read read-only too: tests/review-room-pr-any.ts); its head's commits are fetched into a bare repository Studio owns under its data folder (never the project's
 // checkout, nothing pushed); its reviewers' comments reach the skill's materials as fenced, neutralised text; Check for new
 // commits says when its head moved; approved, merged or closed it shows so and stays readable; a merged one still takes paid pages, a closed one none. Every
 // paid run is an explainer run (baton's page) the captain confirms, on the subject's tutor seat; its ledger entry and round
@@ -173,7 +173,9 @@ const explainRec = (E: any, run: string) => E.trusted(run).entries.filter((x: an
   writeFileSync(join(H.data, "projects.json"), JSON.stringify([{ id: "proj", name: "project", path: local, base: "main", sensitive: [], proposed: null, proposedAt: null, approvedAt: null, enabled: true, github: grant },
     { id: "plain", name: "plain", path: scratch, base: "main", sensitive: [], proposed: null, proposedAt: null, approvedAt: null, enabled: true }]));
   const adapter = new GitHubPrAdapter(grant, () => "fake-test-token", 15_000, H.data);
-  const room = installReviewRoom(E, { dataDir: H.data, projects: new Projects(H.data), github: (p: any) => p.github?.repository === grant.repository ? adapter : null });
+  // a repository no project is connected to is read read-only (tests/review-room-pr-any.ts): here GitHub hides it and there is no gh login
+  const elsewhere = githubSimulator(bare, "someone/else");
+  const room = installReviewRoom(E, { dataDir: H.data, projects: new Projects(H.data), github: (p: any) => p.github?.repository === grant.repository ? adapter : null, githubApi: elsewhere.origin, ghToken: () => null });
   E.actions.prep = async (x: any) => { Object.assign(x.ctx, { project: "proj", repo: local, worktree: local, baseCommit: must(local, ["rev-parse", "main"]), head: A, pr: { adapter: "github", id: "1", url: "https://github.com/fixture/project/pull/1", head: A } }); x.save(); return "ok"; };
   const host = E.start({ workflow: "pr-host", params: {} }); await until(() => E.cards.list({ run: host.id, open: true }).length > 0, 20000);
   const script: any[][] = [], prompts: { text: string }[] = [], tutor = scriptedTutor(script, prompts), baseProvider = E.deps.provider, X = room.explain;
@@ -187,8 +189,8 @@ const explainRec = (E: any, run: string) => E.trusted(run).entries.filter((x: an
   const codes = await Promise.all(bad.map(async (u) => (await refused(() => room.openPr(u)))?.code));
   ok(codes.every((c) => c === "bad_url") && bad.every((u) => !parsePrUrl(u)) && parsePrUrl("https://github.com/fixture/project/pull/1")?.n === 1, "a malformed address, another host, an issue, a query or a sub-page is refused as not a pull request URL", JSON.stringify(codes));
   const other = await refused(() => room.openPr("https://github.com/someone/else/pull/1"));
-  ok(other?.code === "not_connected" && /not the GitHub repository of a registered project connected to GitHub/.test(other.message), "a repository no registered project is connected to is refused, saying why", other?.message);
-  ok(sim.calls.length === 0, "a refused address reads nothing on GitHub", JSON.stringify(sim.calls));
+  ok(other?.code === "no_access" && /not public/.test(other.message) && elsewhere.calls.every((c) => c.method === "GET"), "a repository no registered project is connected to is read only, without the grant; one GitHub hides with no gh login is refused, saying why", other?.message);
+  ok(sim.calls.length === 0, "a refused address reads nothing of the connected repository on GitHub", JSON.stringify(sim.calls));
 
   // ---- a connected repository's pull request: read with GET, its commits into Studio's own cache ----
   sim.transformNext("GET", (v: any) => ({ ...v, head: { ...v.head, ref: EVIL_REF } }), "/pulls/1");
@@ -317,7 +319,7 @@ const explainRec = (E: any, run: string) => E.trusted(run).entries.filter((x: an
   ok(localState() === localBefore && remoteRefs() === remoteNow && sim.calls.every((c) => c.method === "GET"),
     "through all of it: the project's checkout untouched, nothing pushed by Studio, every GitHub call a GET");
   for (const r of E.list()) if (!["succeeded", "failed", "cancelled"].includes(r.status)) await E.cancel(r.id, "cleanup");
-  sim.stop(); H.stop();
+  sim.stop(); elsewhere.stop(); H.stop();
 }
 
 // ========== an external pull request with the project's approved crew: its first paid run makes one host Task ==========

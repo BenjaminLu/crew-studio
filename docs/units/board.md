@@ -595,8 +595,8 @@ card or changes merge readiness. Unit spec: [review-room.md](review-room.md).
 The review room is not only the merge card's. A Task page shows "Open review room" once Studio's review passed at the
 Task's head (`#/room/R-n`): on its way to the merge card, and on a tainted Task that ends ready on its local branch,
 never published ("· new commits" when the head moved since the captain last looked). The Review Room's home (`#/room`)
-and a connected project's page take a pull request's URL (`https://github.com/<owner>/<repo>/pull/<n>`, a repository of a
-registered project connected to GitHub only; anything else is refused with the reason) and open its room
+and a connected project's page take a pull request's URL (`https://github.com/<owner>/<repo>/pull/<n>`, any repository: a
+connected project's read with its grant, any other one read-only, anonymously or through the captain's gh login) and open its room
 (`#/room/PR-…`): its state on GitHub (open, draft, approved at this head and by whom, merged, closed, from a fork), how
 many commits came since the last page, "Check for new commits" (an explicit read, never a polling loop), and the
 reviewers' notes. Merged or closed, the room stays readable and takes no turn; a merged one still makes paid pages, a closed one none. A pull request no Studio Task made runs on the project's approved crew reviewer (its first confirmed run makes a small host Task; no approved crew: "Approve this project's crew first"). Unit spec: [review-room.md](review-room.md), "Subjects".

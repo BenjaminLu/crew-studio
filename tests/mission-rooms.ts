@@ -48,7 +48,9 @@ const adapter: any = { grant: { repository: "acme/kit" }, async remoteRead(kind:
 const H = await harness([bundledText("workflows/v2/review-room-doc-host.wf.yaml")!]), E = H.engine;
 writeFileSync(join(H.data, "projects.json"), JSON.stringify([{ id: "kit", name: "kit", path: work, base: "main", sensitive: [], proposed: null, proposedAt: null, approvedAt: null, enabled: true, github: { mode: "simulator", repository: "acme/kit" } }]));
 installStaffingGuard(E, new StaffingStore(H.data), (pid: string) => ({ namespace: "git" as const, id: pid, identity: `mission-${pid}` }));
-const install = () => installReviewRoom(E, { dataDir: H.data, projects: new Projects(H.data), github: () => adapter, dirRemote: () => `file://${bare}`, ghToken: () => null });
+// a repository no project is connected to is read read-only (tests/review-room-pr-any.ts): here GitHub hides every one, and there is no gh login
+const hidden = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json({ message: "Not Found" }, { status: 404 }) });
+const install = () => installReviewRoom(E, { dataDir: H.data, projects: new Projects(H.data), github: () => adapter, githubApi: `http://127.0.0.1:${hidden.port}`, dirRemote: () => `file://${bare}`, ghToken: () => null });
 const RR = install(), X = RR.explain, script: any[][] = [], tutor = scriptedTutor(script);
 E.deps.selectProvider = async (_x: any, p: any) => ({ ...tutor(p.provider, p.model), reasoningEffort: p.effort ?? null }) as any;
 (E.deps as any).usableModels = () => [{ provider: "codex", model: "c-1", efforts: ["medium"], verified: true, runnable: true, isDefault: true }];
@@ -228,7 +230,7 @@ try {
     const mat = async (kind: string, ref: string, title = "t", m = mid) => (await post(`/api/missions/${m}/materials`, { add: { kind, ref, title } })).json.materials.at(-1).id as string;
     const open = (id: string, body: any = {}, m = mid) => post(`/api/missions/${m}/materials/${id}/room`, body), kept = (id: string, m = mid) => S.get(m)!.materials.find((x) => x.id === id)!;
     const row = async (id: string, m = mid) => (await get(`/api/missions/${m}`)).json.materials.find((x: any) => x.id === id);
-    const realFetch = globalThis.fetch, fetches: string[] = []; globalThis.fetch = (async (u: any) => { fetches.push(String(u)); throw new Error("no network"); }) as any;
+    const realFetch = globalThis.fetch, fetches: string[] = []; globalThis.fetch = (async (u: any, i: any) => { if (String(u?.url ?? u).startsWith(`http://127.0.0.1:${hidden.port}/`)) return realFetch(u, i); fetches.push(String(u)); throw new Error("no network"); }) as any;
     try {
       const m1 = await mat("file", fileA), m2 = await mat("file", f("b", "README.md")), m3 = await mat("link", "https://example.com/doc/spec", "Spec"), m4 = await mat("file", f("folder.md")), m5 = await mat("file", f("notes.md")), m6 = await mat("file", join(H.data, "inner.md"));
       const [x, y] = await Promise.all([open(m1), open(m1)]);
@@ -314,7 +316,7 @@ try {
       const g0 = asked, pr = await open(await mat("pr", "acme/kit#7")), g1 = asked, prl = await mat("link", `${PULL.html_url}/files#diff-1`), prlr = await open(prl);
       ok(pr.json.room === P.id && prlr.json.room === P.id && g1 > g0, "a pull request and a link to one open its room", JSON.stringify([pr, prlr])); { const g = asked; await open(prl); ok(asked === g, "a later click asks GitHub nothing"); }
       ok((await open(await mat("link", "https://github.com/acme/kit/tree/main"))).json.room === D.id, "a link to a directory opens its room");
-      { const r = await open(await mat("pr", "acme/other#1")); ok(r.status === 400 && r.json.code === "not_connected", "a repository no project is connected to: why, and its code", JSON.stringify(r)); }
+      { const r = await open(await mat("pr", "acme/other#1")); ok(r.status === 400 && r.json.code === "no_access", "a repository no project is connected to that GitHub hides, with no gh login: why, and its code", JSON.stringify(r)); }
       { // GitHub cannot be read at the first open: the captain is told why; any other error's text stays in Studio's log
         const read = adapter.remoteRead, err = console.error, said: string[] = []; console.error = (...a: any[]) => { said.push(a.map(String).join(" ")); };
         const failing = async (e: any) => { adapter.remoteRead = async () => { throw e; }; const id = await mat("pr", "acme/kit#8"), r = await open(id); return { ...r, bound: !!kept(id).room }; };
@@ -359,5 +361,5 @@ try {
         ok(snapshot() === files && readFileSync(missionFile, "utf8") === file && asked === g0, "and reading writes nothing and asks GitHub nothing"); }
       const none = createMissionRoutes({ ...deps, rooms: () => null } as any) as any; ok(none.read(mid).materials.every((v: any) => v.facts === null), "with no review room installed the page still reads");
     } finally { globalThis.fetch = realFetch; } }
-} finally { for (const r of E.list()) if (!["succeeded", "failed", "cancelled"].includes(r.status)) await E.cancel(r.id, "cleanup"); H.stop(); }
+} finally { for (const r of E.list()) if (!["succeeded", "failed", "cancelled"].includes(r.status)) await E.cancel(r.id, "cleanup"); H.stop(); hidden.stop(true); }
 end();
