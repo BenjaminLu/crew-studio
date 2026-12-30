@@ -680,7 +680,7 @@ const SESSION = sessionToken(DATA);
 // the project rows of Settings' Projects entry and the projects index, and each project's page: read only (src/project-overview.ts)
 // one Finder dialog at a time, whether it was opened by Add local project or by a Mission's materials
 const folderPicker = createFolderPicker();
-const projectOverview = createProjectOverview({ dataDir: DATA, projects: new Projects(DATA), engine: runtime.engine, session: SESSION, worktrees, artifacts: m3.store, protectedRoots: PROTECTED, prepareLocalProject: runtime.prepareLocalProject, folderPicker });
+const projectOverview = createProjectOverview({ dataDir: DATA, projects: new Projects(DATA), engine: runtime.engine, session: SESSION, worktrees, artifacts: m3.store, protectedRoots: PROTECTED, registerLocalProject: runtime.registerLocalProject, folderPicker });
 // Missions: a goal the captain drives and the Tasks and PRs that serve it (src/mission-routes.ts)
 // a new Mission's document: GitHub read with Studio's token (env, settings or gh), textutil through the picker's runner
 const missionRoutes = createMissionRoutes({ dataDir: DATA, session: SESSION, picker: folderPicker,

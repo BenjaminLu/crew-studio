@@ -61,9 +61,11 @@ A room has one subject and keeps one identity across that subject's heads (`ROOM
   (`not_reviewed`); a branch whose head later moves keeps its room, and a paid run needs the review passed at the new head.
 - **A pull request on GitHub** (`#/room/PR-<12 hex of the repository>-<n>`), opened by pasting its URL on the Review Room's
   home (`#/room`) or a connected project's page (`POST /api/review-room/open-pr {url}`, the desktop captain only). Only
-  `https://github.com/<owner>/<repo>/pull/<n>` (no other host, scheme, path, query or fragment), and only a repository that a
-  registered, enabled project is connected to (its grant's repository; the grant is verified as for any GitHub use): anything
-  else is refused with the reason (`bad_url`, `not_connected`) before GitHub is read.
+  `https://github.com/<owner>/<repo>/pull/<n>` (no other host, scheme, path, query or fragment; anything else is `bad_url`
+  before GitHub is read). The room only reads, so reading needs no grant: a repository that a registered, enabled project is
+  connected to is read with that project's grant (verified as for any GitHub use; one that does not verify is `not_connected`),
+  and **any other repository** is read read-only, as a directory is (below, "A pull request of no registered project"). The
+  room's id is the same either way, so a repository connected later keeps its room.
 - **A directory of any GitHub repository** (`#/room/DIR-<12 hex of the repository>-<12 hex of its ref and path>`), opened by
   pasting its address on the Review Room's home (`POST /api/review-room/open-dir {url}`, the desktop captain only). Below.
 - **A document** (`#/room/DOC-<12 hex of its name, or of a Mission material's identity>`): a proposal (a design doc, a PRD, a spec) the captain uploads or pastes on
@@ -72,7 +74,22 @@ A room has one subject and keeps one identity across that subject's heads (`ROOM
 The paste box says, before anything is pasted, what opening the room starts: baton, by itself, one run on the room's
 tutor model, once per head; Studio only reads GitHub. Open sends the address only.
 
-**Reading a pull request.** Studio reads the pull request with GET only, through the project's own adapter (`remoteRead`:
+**A pull request of no registered project.** A pull request whose repository no registered project is connected to is read
+by a read-only reader (`GitHubPullReader`, `src/adapters/github.ts`): GET of the pull request, its reviews, comments and files,
+the issues it links and the checks at its head (`pullReadSuffix`, the same allowlist the granted adapter reads them with), and
+nothing that pushes, comments, reviews or merges. GitHub's API is read anonymously first (a public repository); refused there
+(401, 403 or 404), Studio asks the captain's gh login (`gh auth token`, never stored) and reads with it; the first read decides
+which, and the commits are fetched the same way (`git fetch` of `refs/pull/<n>/head` and the base branch, no hooks, the token
+only in that process's environment) into the same cache a connected project's pull request uses, under the same size cap and
+time limit. A pull request neither can read is refused (`no_access`): "it is not public (or not there), and no GitHub login (gh
+auth login) is there to read it", or "… and your GitHub login (gh) cannot read it either", in English and Traditional Chinese.
+Its room has no project (`subject.project: null`). Its tutor is chosen as a directory's is (the captain's pick, else Studio's
+Automatic pick, no crew needed), and its paid runs are hosted on the directory host (`review-room-dir-host`, params `dir`: the
+pull request's URL, `room`: its id; no project, no crew; its receipt names the confirmed member). Everything else (the state on
+GitHub, the reviewers' notes, Check for new commits, merged or closed) is as for any pull request. When its repository is
+connected later, the next read gives the room that project, and its runs go to the project's crew reviewer as below.
+
+**Reading a pull request.** Studio reads a connected project's pull request with GET only, through the project's own adapter (`remoteRead`:
 the pull request, its reviews, review comments, issue comments and files, at most three pages of 100 each, `PR_PAGES`; at
 most 300 files kept; `truncated` says when a list had more), and fetches `refs/pull/<n>/head` (a fork's head too) and the
 base branch into a bare repository Studio owns, `data/review-room/cache/<hash>.git` (`GitHubPrAdapter.fetchPull`: the
@@ -191,7 +208,8 @@ the Task's review node, held through an **auxiliary owner** (`engine.auxOwner`):
 (also once it ended) and the node's record and visit are unchanged; it never starts or finishes a step, edge, card or check,
 and the job queue admits its job on a Task that ended only for an auxiliary owner of that same Task.
 
-A pull request no Studio Task made (a contributor's, a fork's) runs on the **project's approved crew reviewer**: the
+A pull request no Studio Task made (a contributor's, a fork's) of a connected project runs on the **project's approved crew reviewer** (one of no
+registered project runs as a directory's does: "A pull request of no registered project", above): the
 reviewer role of the project's approved staffing of a code workflow (code-firstmate, else the first code workflow with a
 reviewer role; a Studio team that covers it derives the staffing first). The room offers that member; the captain's first
 confirmed paid run makes a **host Task** once for that pull request (`ensureHost`), from the source-owned `review-room-host`
@@ -477,8 +495,8 @@ Quality first: a skill's run is not one model round.
 - **Materials, read once, read-only**, into the run's workspace (`materials/`): the pull request's title and description,
   the diff base..head (3 MB at most), the diffstat, the commits with their messages, the head of every changed text file
   (300 KB each, 3 MB in all), reviews and comments, check runs and commit statuses at the head and the issues the description
-  links (GitHub GET only, when the room's repository is a connected project; the adapter's `issue` read is one issue by
-  number, at most eight). A README lists them and says which text is untrusted; untrusted text is fenced. The skill reads them
+  links (GitHub GET only: a connected project's adapter, else the read-only reader of a pull request of no registered project;
+  the `issue` read is one issue by number, at most eight). A README lists them and says which text is untrusted; untrusted text is fenced. The skill reads them
   with `mat_list/mat_read/mat_search`, its own supporting files with `skill_*` (a copy), and writes only `out/` (`out_*`;
   `out_write` with `append: true` adds to the end of a text file, `out_write_base64` for a picture or a video; every write
   counts against one 60 MB cap, `CREW_REVIEW_EXPLAIN_OUT_BYTES`, a script's included). The diff is fenced as untrusted; the
@@ -721,8 +739,8 @@ lasts ten minutes and lives in Studio's memory only: a restart forgets it, and t
 
 The offer carries the level (`independence: {level: vendor | model | same, adaptive, outside, en, zh}`) and the header shows it
 as "Tutor: … — Different vendor from the author" (or "Same vendor as the author, different model", or the same-model text, with
-why, and "Not in this project's crew" when it is not). With no pick, a pull request no Task made runs on the project's crew reviewer and a
-directory on its Automatic pick (Subjects, above). A page's tutor is read again after what is usable is refreshed, so a tutor changed since the
+why, and "Not in this project's crew" when it is not). With no pick, a pull request no Task made runs on the project's crew reviewer (of no
+registered project: the Automatic pick) and a directory on its Automatic pick (Subjects, above). A page's tutor is read again after what is usable is refreshed, so a tutor changed since the
 offer asks to confirm again.
 
 **Verified by Studio.** Before the paid run, Studio reads what this machine has again (the offer may change: a changed offer
@@ -896,10 +914,10 @@ Done when (each line proved by the named suite; `bun run test:review-room` runs 
    the review node …", "the Task did not move …", "a tainted Task ready on its branch …", "the branch's head moved past the
    reviewed one …", "a ready-on-branch head with no tainted-ready ledger entry …", "an auxiliary owner owns its node …", "the
    job queue admits a job on an ended Task only for an auxiliary owner …".
-8. A pull request URL is accepted only in its exact form and only for a connected project's repository; GitHub is only read,
-   the head's commits go only into Studio's cache, seeded from the project's clone and bounded by its cap. —
-   review-room-anywhere "a malformed address …", "a repository no registered project is connected to …", "a refused address
-   reads nothing …", "the head's commits are in a bare repository …", "the size watch stops a fetch …", "a fetch over the size
+8. A pull request URL is accepted only in its exact form; a connected project's repository is read with its grant; GitHub is
+   only read, the head's commits go only into Studio's cache, seeded from the project's clone and bounded by its cap. —
+   review-room-anywhere "a malformed address …", "a repository no registered project is connected to is read only …", "a
+   refused address reads nothing of the connected repository …", "the head's commits are in a bare repository …", "the size watch stops a fetch …", "a fetch over the size
    cap is refused …", "over the cap while a run of this repository is reading the cache, the cache stays", "over the cap the
    cache goes …", "an empty pull request cache is first seeded from the project's own clone …"; review-room-ui "Open sends the
    address only …".
@@ -924,6 +942,10 @@ Done when (each line proved by the named suite; `bun run test:review-room` runs 
 12. The subject is on the record. — review-room-anywhere "the run's round record sits under the review node and its ledger
     entry names the branch and the head", "the run's ledger entry carries the pull request's URL …", "the run is on the host's
     ledger with the pull request and its head".
+12a. A pull request of a repository no registered project is connected to has a room too, with no project, under the same id:
+    read anonymously when public, else through the captain's gh login, else refused with why (en and zh); GET only, nothing
+    written; its commits in the same cache; its tutor the Automatic pick with no crew; its runs on the directory host. —
+    review-room-pr-any (each rule).
 13. A directory of any GitHub repository has a room: its address checked; a public repository read anonymously, another
     through the captain's gh login, else refused with why; its ref resolved and pinned at that commit; its parts and README
     known; no diff or pull request state; its runs on a host Task with no crew, the receipt naming the confirmed member; its
@@ -1021,7 +1043,8 @@ Tests: `tests/review-baton.ts`; `tests/review-room.ts` (a real code-firstmate Ta
 `tests/review-room-admission.ts` (a staffed Task: the seat's receipt and native admission, the adaptive tutor on one vendor, two
 vendors and one model, a member that is not usable, verification before the run, the tutor picker);
 `tests/review-room-anywhere.ts` (two real code-firstmate Tasks, one tainted; the GitHub simulator with a bare repository, a
-host Task, a scripted skill); `tests/review-room-directory.ts` (a local bare repository standing in for GitHub);
+host Task, a scripted skill); `tests/review-room-pr-any.ts` (the GitHub simulator for a repository no project is registered for, with
+and without the captain's gh login); `tests/review-room-directory.ts` (a local bare repository standing in for GitHub);
 `tests/review-room-document.ts` (neutral sample proposals: Markdown, pasted text, HTML, a baton page, a PDF);
 `tests/mission-rooms.ts` (in `bun run test:missions`); `tests/review-room-zones.ts`; `tests/review-room-explain.ts`; `tests/review-room-attach.ts`; `tests/review-room-explain-scripts.ts` (a made-up skill package's
 real scripts in the real sandbox); `tests/review-room-download.ts` (a room seeded on disk, `tests/lib/review-room-download-fixture.mjs`,

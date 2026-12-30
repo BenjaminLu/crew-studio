@@ -1,8 +1,9 @@
 // The review room (docs/units/review-room.md): one room per change, where the captain reads a skill's page about it (baton by
 // default, src/domain/review-explain.ts) and asks the room's tutor about it before answering its merge card. A room has one of
 // five subjects, each one room across its heads: a merge card (SC-n), a Task's local branch once Studio's review passed at its
-// head (R-n), a GitHub pull request of a connected project read by its URL (PR-<repository hash>-<n>: GitHub is only read, with
-// GET, and the head's objects are fetched into a bare repository Studio owns under its data folder), or a GitHub directory read
+// head (R-n), a GitHub pull request read by its URL (PR-<repository hash>-<n>: a connected project's through its grant, any other one the
+// captain's gh login can read as a directory is read; GitHub is only read, with GET, and the head's objects are fetched into a
+// bare repository Studio owns under its data folder), or a GitHub directory read
 // at one commit (DIR-…), or a document the captain uploaded or pasted (DOC-…: a proposal, kept byte for byte, each version a
 // head by its sha256). The room never answers the merge card and never changes merge readiness: the card only shows a summary
 // of it (baton's versions and what they cost). The paid runs (a page, a question) are the explainer's, on the room tutor's seat.
@@ -20,7 +21,7 @@ import { copyFileSync, mkdtempSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { ArtifactStore } from "../artifacts";
 import { cleanText } from "./issue-triage";
-import type { GitHubPrAdapter } from "../adapters/github";
+import { GitHubPullReader, type GitHubPrAdapter } from "../adapters/github";
 import type { Projects } from "../doors";
 import { git, gitArgv, gitEnv, must } from "../git";
 import { helper, normPath } from "../review-read";
@@ -140,15 +141,18 @@ const untrusted = (t: unknown, max: number) => glyph(cleanText(t, max));
 const login = (u: any) => { const l = String(u?.login ?? ""); return /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(\[bot\])?$/.test(l) ? l : "someone"; };
 const ghUrl = (u: unknown, repository: string) => { const t = String(u ?? ""); return t.toLowerCase().startsWith(`https://github.com/${repository.toLowerCase()}/`) && !/[\s"<>]/.test(t) ? t.slice(0, 300) : null; };
 export function installReviewRoom(engine: Engine, o: { dataDir: string;
-  /** the registered projects (a pull request is read only for a project connected to GitHub with that repository) */
+  /** the registered projects (a pull request of a project connected to GitHub with that repository is read with its grant) */
   projects?: Projects;
   /** the GitHub adapter of a connected project (production: its grant's adapter, verified; tests: the simulator's) */
   github?: (project: any) => GitHubPrAdapter | null;
+  /** where a pull request of a repository no project is connected to is read (production: https://api.github.com; tests: the simulator) */
+  githubApi?: string;
   /** the Library (src/artifacts.ts): where a room's read-only snapshot is kept; production passes Studio's own store */
   artifacts?: ArtifactStore;
-  /** where a directory room's repository is fetched from (tests: a local bare repository; production: https://github.com/<repo>.git) */
+  /** where a directory room's repository, or a pull request no project is connected to, is fetched from (tests: a local bare
+   *  repository; production: https://github.com/<repo>.git) */
   dirRemote?: (repository: string) => string;
-  /** the captain's GitHub token for a private repository's directory (production: `gh auth token`; tests stub it) */
+  /** the captain's GitHub token for a private repository's directory or pull request (production: `gh auth token`; tests stub it) */
   ghToken?: () => string | null }) {
   const live = new Map<string, number>();
   /** the rooms reading their repository's cache now (a host being made, a run going): an over-cap cache is not removed under them */
@@ -185,10 +189,11 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   const docKeyOf = (id: string): Key => { const k: Key = { id, kind: "doc", run: null, node: null, file: docFile(id), dir: join(docDir, `${id}-images`), stat: `doc:${id}`, open: () => !!load(k)?.doc?.sha256 }; return k; };
   const dirHostInto = (k: Key, room: Room | null) => { const made = room?.host ? engine.get(room.host) : null, host = made && isDirHostRun(made) && made.params?.dir === room?.subject?.url ? made : null;
     k.run = host?.id ?? null; k.node = host ? HOST_NODE : null; return host; };
-  /** a pull request room's host: the Task that published it, else the host Task Studio made for it on its first paid turn */
-  const hostInto = (k: Key, room: Room | null) => { const url = room?.subject?.url, made = room?.host ? engine.get(room.host) : null;
-    const host = (url ? hostOf(url) : null) ?? (made && isHostRun(made) && made.params?.pr === url ? made : null);
-    k.run = host?.id ?? null; k.node = host ? (isHostRun(host) ? HOST_NODE : reviewNode(host).id) : null; return host; };
+  /** a pull request room's host: the Task that published it, else the host Task Studio made for it on its first paid turn (a
+   *  connected project's: review-room-host, on its crew; a pull request of no registered project: the directory host, no crew) */
+  const hostInto = (k: Key, room: Room | null) => { const url = room?.subject?.url, made = room?.host ? engine.get(room.host) : null, free = !room?.subject?.project;
+    const host = (url ? hostOf(url) : null) ?? (made && (free ? isDirHostRun(made) && made.params?.room === k.id && made.params?.dir === url : isHostRun(made) && made.params?.pr === url) ? made : null);
+    k.run = host?.id ?? null; k.node = host ? (isHostRun(host) || isFreeHostRun(host) ? HOST_NODE : reviewNode(host).id) : null; return host; };
   /** host false: the Task that hosts a pull request's, a directory's or a document's runs is not looked for (run and node stay null) */
   const keyOf = (id: string, host = true): Key => {
     if (!ROOM_ID.test(id)) throw refuse("No such review room", "not_found");
@@ -407,16 +412,21 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
     let tutors: any[] = []; if (open) { try { const o0: any = offerOf(k); tutors = tutorsOf(s?.run && !isHostRun(s.run) && !isFreeHostRun(s.run) ? s.run : null, "error" in o0 ? null : { provider: o0.provider, model: o0.model }, [...(r?.tutor ? [r.tutor] : []), ...(d ? [d] : [])]); } catch {} }
     return { tutors, tutorProviders: open ? tutorProviders() : [], tutorChoice: { room: r?.tutor ? { provider: r.tutor.provider, model: r.tutor.model } : null, studio: d, source: c?.source ?? "auto" } }; };
   /** the tutor a turn of this room runs on: the captain's pick (the room's, else Studio's default), else Studio's own (Automatic) */
-  const tutorFor = (k: Key, s: S): Tutor => { const c = choiceOf(load(k)); return c ? chosenTutor(s.run, s.node, c, k.kind) : k.kind === "dir" || k.kind === "doc" ? autoDirTutor(k.kind) : s.run ? seatPick(s.run, s.node) : crewTutor(crewPick(load(k)?.subject?.project)); };
+  const tutorFor = (k: Key, s: S): Tutor => { const c = choiceOf(load(k)); if (c) return chosenTutor(s.run, s.node, c, k.kind);
+    if (k.kind === "dir" || k.kind === "doc") return autoDirTutor(k.kind);
+    if (s.run && !isFreeHostRun(s.run)) return seatPick(s.run, s.node);
+    // a pull request no Task made: its project's crew reviewer; a pull request of no registered project has no crew, like a directory
+    const project = load(k)?.subject?.project; return project ? crewTutor(crewPick(project)) : autoDirTutor("pr"); };
   /** a directory room's tutor when the captain picked none (Automatic): a model this machine runs now and has verified, the
    *  machine's default first. There is no change and no author: independence does not apply, and is not claimed. */
-  const autoDirTutor = (kind: "dir" | "doc" = "dir"): Tutor => {
+  const autoDirTutor = (kind: "dir" | "doc" | "pr" = "dir"): Tutor => {
     const usable = usableNow(), list = tutorsOf(null, null).filter((u) => u.runnable);
     const u = list.find((x) => usable?.some((y) => y.provider === x.provider && y.model === x.model && y.isDefault)) ?? list[0];
-    const what = kind === "doc" ? { en: "document", zh: "文件" } : { en: "directory", zh: "目錄" };
+    const what = kind === "doc" ? { en: "document", zh: "文件" } : kind === "pr" ? { en: "pull request", zh: " pull request " } : { en: "directory", zh: "目錄" };
     if (!u) throw refuse(`No model this machine runs now and has verified can be this ${what.en}'s tutor: sign in, or pick a tutor / 這台機器目前沒有已驗證、能用的模型可當這個${what.zh}的導師：請登入，或選一位導師`, "no_tutor");
     return { pick: { provider: u.provider, model: u.model, effort: u.effort ?? null } as AgentPick, level: null as unknown as Level, adaptive: true, outside: true,
       label: kind === "doc" ? { en: "Automatic: Studio picked it from the models this machine runs. A document has no change and no author in Studio, so independence does not apply.", zh: "自動：Studio 從這台機器能跑的模型中挑的。文件在 Studio 裡沒有改動也沒有作者，所以不談獨立程度。" }
+        : kind === "pr" ? { en: "Automatic: Studio picked it from the models this machine runs. The pull request's repository is no registered project, so there is no crew; its author is outside Studio, so independence is not measured.", zh: "自動：Studio 從這台機器能跑的模型中挑的。這個 pull request 的儲存庫不是已註冊的專案，所以沒有船員；作者不在 Studio 裡，所以不衡量獨立程度。" }
         : { en: "Automatic: Studio picked it from the models this machine runs. A directory has no change and no author, so independence does not apply.", zh: "自動：Studio 從這台機器能跑的模型中挑的。目錄沒有改動也沒有作者，所以不談獨立程度。" } }; };
   /** the seat a turn runs on: the hosting Task's reviewer (tutorPick); on a review-room-host Task, the project's approved crew reviewer */
   const crewTutor = (pick: AgentPick): Tutor => ({ pick, level: null as unknown as Level, adaptive: false, outside: false,
@@ -453,17 +463,18 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   const fresh = (k: Key, s: { run: any; head: string; base: string }): Room => ({ schema: 1, run: s.run?.id ?? "", card: k.id, node: k.node ?? "", head: s.head, base: s.base, turns: [], board: [], sources: [], check: { questions: [] },
     ...(k.kind === "merge" ? {} : { subject: subjectRecord(k, s, null), seen: { head: s.head, at: new Date().toISOString() }, heads: [{ head: s.head, base: s.base, at: new Date().toISOString() }] }) });
   async function ensureHost(k: Key, by: string) {
-    const room0 = keptRoom(k)!, free = k.kind === "dir" || k.kind === "doc", project = free ? null : room0.subject?.project ?? null;
+    // free: a host with no project and no crew (a directory's, a document's, a pull request's of no registered project)
+    const room0 = keptRoom(k)!, project = k.kind === "dir" || k.kind === "doc" ? null : room0.subject?.project ?? null, free = !project;
     if (engine.grants.open("sandbox-off", project)) throw refuse(free ? "The tutor runs only in the round sandbox: an open sandbox-off grant is in effect; end it first" : "The tutor runs only in the round sandbox: this project has an open sandbox-off grant; end it first", "sandbox");
     if (localUnrestricted()) throw refuse("The tutor runs only in the round sandbox: Studio is in local unrestricted mode (CREW_LOCAL_UNRESTRICTED)", "sandbox");
     if (live.has(k.id)) throw refuse("The room's host is being made: try again in a moment / 審查室的主機正在建立，請稍候再試", "busy");
-    const had = room0.host ? engine.get(room0.host) : null; if (had && (k.kind === "dir" ? isDirHostRun(had) : k.kind === "doc" ? isDocHostRun(had) && had.params?.room === k.id : isHostRun(had))) return;
+    const had = room0.host ? engine.get(room0.host) : null; if (had && (k.kind === "dir" ? isDirHostRun(had) : k.kind === "doc" ? isDocHostRun(had) && had.params?.room === k.id : free ? isDirHostRun(had) && had.params?.room === k.id : isHostRun(had))) return;
     live.set(k.id, -1);
     try {
       if (k.kind === "doc") {
         try { const h = engine.start({ workflow: DOC_HOST_WORKFLOW, text: `Review room host for the document ${room0.subject?.name ?? k.id}`, params: { doc: String(room0.subject?.name ?? "").slice(0, 160), room: k.id }, by } as any); room0.host = h.id; save(k, room0); }
         catch (e: any) { throw refuse(`The tutor's host could not start: ${String(e?.message ?? e).slice(0, 300)}`, e?.code ?? "no_host"); }
-      } else if (k.kind === "dir") {
+      } else if (k.kind === "dir" || free) {
         try { const h = engine.start({ workflow: DIR_HOST_WORKFLOW, text: `Review room host for ${room0.subject?.url}`, params: { dir: String(room0.subject?.url ?? ""), room: k.id }, by } as any); room0.host = h.id; save(k, room0); }
         catch (e: any) { throw refuse(`The tutor's host could not start: ${String(e?.message ?? e).slice(0, 300)}`, e?.code ?? "no_host"); }
       } else {
@@ -511,6 +522,9 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
   }
   const isBot = (x: Note) => x.kind === "comment" && /\[bot\]$/i.test(x.author);
   // ---------- a pull request by its URL: read on GitHub (GET only), its head's objects fetched into Studio's own cache ----------
+  /** what a pull request is read with: a connected project's adapter (its grant), or the read-only reader of any repository */
+  type PrReader = { grant: { repository: string }; remoteRead: (kind: any, target: string, page?: number, signal?: AbortSignal, fresh?: boolean) => Promise<any>;
+    fetchPull: (n: string, base: string, cache: string, f?: { signal?: AbortSignal; timeoutMs?: number; maxBytes?: number }) => Promise<{ head: string; base: string }> };
   const connected = (repository: string) => { for (const p of o.projects?.list() ?? []) { const gr: any = (p as any).github; if (gr?.repository && String(gr.repository).toLowerCase() === repository.toLowerCase() && (p as any).enabled !== false) return p; } return null; };
   const refreshing = new Map<string, Promise<any>>();
   /** what a room being made keeps of its Mission's start (nothing when it was opened without one) */
@@ -519,9 +533,12 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
    *  commits. Bounded (a few pages a list, a fetch with a time limit and a size cap); only on the captain's action. */
   async function readPr(url: string, start?: RoomStart | null): Promise<string> {
     const p = parsePrUrl(url); if (!p) throw refuse("Paste a pull request's address: https://github.com/<owner>/<repo>/pull/<number> / 請貼上 pull request 的網址：https://github.com/<owner>/<repo>/pull/<number>", "bad_url");
-    const project: any = connected(p.repository); if (!project) throw refuse(`github.com/${p.repository} is not the GitHub repository of a registered project connected to GitHub; Studio reads only those / github.com/${p.repository} 不是已註冊且連到 GitHub 的專案的儲存庫；Studio 只讀這些`, "not_connected");
-    let a: GitHubPrAdapter | null = null; try { a = o.github?.(project) ?? null; } catch (e: any) { throw refuse(`The project's GitHub connection does not verify: ${String(e?.message ?? e).slice(0, 200)}`, "not_connected"); }
-    if (!a || String(a.grant.repository).toLowerCase() !== p.repository.toLowerCase()) throw refuse(`The project's GitHub connection is not available for ${p.repository}`, "not_connected");
+    // a connected project's pull request is read with its grant, exactly as before; any other one read only, as a directory is
+    // (anonymously, else with the captain's gh login), the room then has no project
+    const project: any = connected(p.repository); let a: PrReader | null = null;
+    if (project) { try { a = o.github?.(project) ?? null; } catch (e: any) { throw refuse(`The project's GitHub connection does not verify: ${String(e?.message ?? e).slice(0, 200)}`, "not_connected"); }
+      if (!a || String(a.grant.repository).toLowerCase() !== p.repository.toLowerCase()) throw refuse(`The project's GitHub connection is not available for ${p.repository}`, "not_connected"); }
+    else a = freeReader(p.repository, p.n);
     const repository = a.grant.repository, n = String(p.n), id = prRoomId(repository, p.n), canonical = `https://github.com/${repository}/pull/${n}`;
     const running = refreshing.get(id); if (running) return running;
     const job = (async () => {
@@ -555,8 +572,9 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
           draft: pull.draft === true, author: login(pull.user), headRef: untrusted(pull.head?.ref ?? "", 200), headRepo: untrusted(pull.head?.repo?.full_name ?? "", 200), baseRef: String(pull.base.ref), head: fetched?.head ?? prior?.pr?.head ?? pull.head.sha, base,
           files: files.out.slice(0, 300).map((f: any) => ({ path: normPath(String(f?.filename ?? "")) ?? "?", status: /^[a-z]{1,12}$/.test(String(f?.status)) ? f.status : "?", added: Number(f?.additions) || 0, removed: Number(f?.deletions) || 0 })),
           notes, checkedAt: now, attemptedAt: now, truncated: [reviews, inline, comments, files].some((x) => x.more), stale: failed ? { head: pull.head.sha, error: failed, at: now } : null };
-        const room: Room = prior ?? { ...fresh(k, { run: host, head: snap.head, base }), subject: { kind: "pr", room: id, url: canonical, repository, number: p.n, project: project.id, task: host?.id ?? null }, ...startOf(start) };
-        room.pr = snap; room.run = host?.id ?? ""; room.node = k.node ?? ""; room.subject = { ...room.subject!, task: host?.id ?? null };
+        const room: Room = prior ?? { ...fresh(k, { run: host, head: snap.head, base }), subject: { kind: "pr", room: id, url: canonical, repository, number: p.n, project: project?.id ?? null, task: host?.id ?? null }, ...startOf(start) };
+        // the project as it is now: a repository connected later gives its room (the same id) its project and crew from this read on
+        room.pr = snap; room.run = host?.id ?? ""; room.node = k.node ?? ""; room.subject = { ...room.subject!, project: project?.id ?? null, task: host?.id ?? null };
         if (fetched && !(room.heads ?? []).some((h) => h.head === snap.head)) room.heads = [...(room.heads ?? []), { head: snap.head, base, at: snap.checkedAt }];
         save(k, room); notify(k); if (wasOpen && (snap.merged || snap.state === "closed")) finish(self, k, snap.merged ? "The pull request was merged" : "The pull request was closed"); return id;
       } finally { clearTimeout(timer); }
@@ -576,6 +594,40 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
     const timer = setTimeout(() => { try { p.kill(9); } catch {} }, ms);
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]); clearTimeout(timer);
     return { ok: code === 0, out, err: err.replace(/AUTHORIZATION:[^\n]*/gi, "").slice(0, 400) }; };
+  /** A pull request of a repository no registered project is connected to, read only (docs/units/review-room.md): GitHub's API
+   *  anonymously first (a public repository), else with the captain's gh login, the first read deciding which; its commits
+   *  fetched the same way, into the cache a connected project's pull request uses (one fetch at a time per cache). It reads the
+   *  pull request, its reviews, comments, files, linked issues and checks; it has nothing that pushes, comments, reviews or merges. */
+  const pullFetching = new Map<string, Promise<unknown>>();
+  const freeReader = (repository: string, n?: number): PrReader => {
+    let token: string | null | undefined; const api = o.githubApi ?? "https://api.github.com";
+    const anon = new GitHubPullReader(repository, () => null, api), authed = new GitHubPullReader(repository, () => token ?? null, api);
+    const denied = (e: any) => /^GitHub (?:401|403|404)\b/.test(String(e?.message ?? ""));
+    const what = n ? `pull request #${n} of github.com/${repository}` : `github.com/${repository}`;
+    const noAccess = (withLogin: boolean) => refuse(`Studio cannot read ${what}: it is not public (or not there), and ${withLogin ? "your GitHub login (gh) cannot read it either" : "no GitHub login (gh auth login) is there to read it"} / Studio 讀不到 ${what}：它不是公開的（或不存在），${withLogin ? "你的 GitHub 登入（gh）也讀不到" : "也沒有 GitHub 登入（gh auth login）可以讀"}`, "no_access");
+    const remoteRead = async (kind: any, target: string, page = 1, signal?: AbortSignal, fresh?: boolean) => {
+      if (token !== undefined) return (token ? authed : anon).remoteRead(kind, target, page, signal, fresh);
+      try { const v = await anon.remoteRead(kind, target, page, signal, fresh); token = null; return v; } catch (e) { if (!denied(e)) throw e; }
+      const t = ghToken(); if (!t) throw noAccess(false); token = t;
+      try { return await authed.remoteRead(kind, target, page, signal, fresh); } catch (e) { if (denied(e)) { token = undefined; throw noAccess(true); } throw e; } };
+    const fetchPull = async (num: string, base: string, cache: string, f: { timeoutMs?: number; maxBytes?: number } = {}) => {
+      if (!/^[1-9][0-9]{0,8}$/.test(num) || typeof base !== "string" || !base || base.length > 240 || base.startsWith("-")) throw new Error("invalid pull request fetch target");
+      const prior = pullFetching.get(cache) ?? Promise.resolve(); let done!: () => void; const mine = new Promise<void>((r) => (done = r)), chain = prior.then(() => mine); pullFetching.set(cache, chain);
+      await prior.catch(() => {});
+      try {
+        mkdirSync(cache, { recursive: true, mode: 0o700 }); if (!existsSync(join(cache, "HEAD"))) must(cache, ["-c", "core.hooksPath=/dev/null", "init", "--bare", "-q", "--template=", "."]);
+        if (!git(cache, ["check-ref-format", "--branch", base]).ok) throw new Error("invalid pull request fetch target");
+        const remote = o.dirRemote?.(repository) ?? `https://github.com/${repository}.git`, max = f.maxBytes ?? PR_CACHE_BYTES();
+        const got = await remoteGit(cache, ["fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--", remote, `+refs/pull/${num}/head:refs/crew/pull/${num}/head`, `+refs/heads/${base}:refs/crew/pull/${num}/base`], token ?? null, Math.max(1000, Math.min(600_000, f.timeoutMs ?? PR_FETCH_MS)));
+        const size = git(cache, ["count-objects", "-v"]).out.split("\n").reduce((t, l) => { const m = /^(size|size-pack|size-garbage): (\d+)$/.exec(l); return t + (m ? Number(m[2]) * 1024 : 0); }, 0);
+        if (size > max) throw Object.assign(new Error(`the pull request's repository is larger than the review room keeps (${Math.round(max / 1024 ** 2)} MB)`), { overCap: true });
+        if (!got.ok) throw new Error("Studio could not fetch the pull request's commits from GitHub");
+        const head = git(cache, ["rev-parse", "--verify", `refs/crew/pull/${num}/head^{commit}`]).out, tip = git(cache, ["rev-parse", "--verify", `refs/crew/pull/${num}/base^{commit}`]).out;
+        if (!SHA.test(head) || !SHA.test(tip)) throw new Error("the fetched pull request head or base is invalid");
+        git(cache, ["update-ref", `refs/crew/seen/${head}`, head]); return { head, base: tip };
+      } finally { done(); if (pullFetching.get(cache) === chain) pullFetching.delete(cache); } };
+    return { grant: Object.freeze({ repository }), remoteRead, fetchPull };
+  };
   const reading = new Map<string, Promise<string>>();
   /** Read a GitHub directory: its address checked, the repository's refs listed (anonymously, else with the captain's gh token),
    *  the ref the address names resolved and pinned (a branch, a tag, a commit, or the default branch), its objects fetched
@@ -814,7 +866,9 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
       try { if (self && !explainer.running(k.id)) autoSave(self, k); } catch {} },
     github: (k, room) => { const repo = room?.subject?.repository; let p: any = repo ? connected(repo) : null;
       if (!p) { const run = k.run ? engine.get(k.run) : null, pid = run?.params?.project; if (pid && run?.ctx?.pr?.adapter === "github") p = (o.projects as any)?.get?.(pid) ?? null; }
-      if (!p) return null; const a = o.github?.(p) ?? null; return a && (!repo || String(a.grant.repository).toLowerCase() === String(repo).toLowerCase()) ? a : null; } });
+      // a pull request of no registered project: its checks and linked issues read as the pull request itself was (read only)
+      if (!p) return k.kind === "pr" && repo ? freeReader(repo) : null;
+      const a = o.github?.(p) ?? null; return a && (!repo || String(a.grant.repository).toLowerCase() === String(repo).toLowerCase()) ? a : null; } });
   const docView = (d: DocSnap) => ({ name: d.name, title: d.title, type: d.type, sha256: d.sha256, bytes: d.bytes, at: d.at, chars: d.chars, pages: d.pages ?? null, truncated: d.truncated, baton: d.type === "baton" });
   const libraryView = (r: Room | null) => r?.library && library().get(r.library.artifact) ? { artifact: r.library.artifact, versions: r.library.versions } : null;
   return (self = {
@@ -828,6 +882,7 @@ export function installReviewRoom(engine: Engine, o: { dataDir: string;
     /** A Task's entry to the room on its reviewed branch (the Task page): once Studio's review passed at its head, or a room exists. */
     taskEntry(run: any) {
       if (isDocHostRun(run)) { const id = String(run.params?.room ?? ""); return ROOM_ID.test(id) && id.startsWith("DOC-") ? { href: `#/room/${id}`, host: true, pr: null, doc: String(run.params?.doc ?? ""), reviewed: true, head: null, branch: null, local: false, versions: 0, moved: false } : null; }
+      if (isDirHostRun(run) && /^PR-/.test(String(run.params?.room ?? ""))) { const id = String(run.params.room), p = parsePrUrl(run.params?.dir); return ROOM_ID.test(id) && p && prRoomId(p.repository, p.n) === id ? { href: `#/room/${id}`, host: true, pr: p.url, reviewed: true, head: null, branch: null, local: false, versions: 0, moved: false } : null; }
       if (isDirHostRun(run)) { const id = String(run.params?.room ?? ""); return ROOM_ID.test(id) && id.startsWith("DIR-") ? { href: `#/room/${id}`, host: true, pr: null, dir: String(run.params?.dir ?? ""), reviewed: true, head: null, branch: null, local: false, versions: 0, moved: false } : null; }
       if (isHostRun(run)) { const p = parsePrUrl(run.params?.pr); return p ? { href: `#/room/${prRoomId(p.repository, p.n)}`, host: true, pr: p.url, reviewed: true, head: null, branch: null, local: false, versions: 0, moved: false } : null; }
       try { if (!run?.ctx?.repo || !reviewNode(run)) return null; const k = keyOf(run.id), head = String(run.ctx.taintedReady?.head ?? run.ctx.head ?? ""), ok = SHA.test(head) && reviewed(run, head), room = load(k);

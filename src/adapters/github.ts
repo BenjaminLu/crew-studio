@@ -178,6 +178,49 @@ async function boundedResponse(response: Response, cap: number) { return new Tex
 
 async function abortableDelay(ms: number, signal?: AbortSignal) { signal?.throwIfAborted(); await new Promise<void>((resolve, reject) => { const onAbort = () => { clearTimeout(timer); signal?.removeEventListener("abort", onAbort); reject(new Error("remote operation owner cancelled")); }; const timer = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms); signal?.addEventListener("abort", onAbort, { once: true }); if (signal?.aborted) onAbort(); }); }
 
+/** What reading one pull request takes, as API paths under /repos/<owner>/<repo> (the review room, src/domain/review-room.ts):
+ *  the pull request, its reviews, inline and issue comments and files (pages of 100), one issue it links, and the check runs
+ *  and statuses at a commit. null: not one of these. Shared by the granted adapter and the read-only GitHubPullReader. */
+export type PullReadKind = "pull" | "reviews" | "inline-comments" | "issue-comments" | "pull-files" | "issue" | "checks" | "statuses";
+export function pullReadSuffix(kind: string, target: string, page: number): string | null {
+  if (!Number.isInteger(page) || page < 1 || page > 50) return null;
+  const n = /^[1-9][0-9]*$/.test(target);
+  if (kind === "pull" && n && page === 1) return `/pulls/${target}`;
+  if ((kind === "reviews" || kind === "inline-comments") && n) return `/pulls/${target}/${kind === "reviews" ? "reviews" : "comments"}?per_page=100&page=${page}`;
+  if (kind === "issue-comments" && n) return `/issues/${target}/comments?per_page=100&page=${page}`;
+  if (kind === "pull-files" && n) return `/pulls/${target}/files?per_page=100&page=${page}`;
+  if (kind === "issue" && n && page === 1) return `/issues/${target}`;
+  if ((kind === "checks" || kind === "statuses") && sha.test(target)) return `/commits/${target}/${kind === "checks" ? "check-runs?filter=all&" : "status?"}per_page=100&page=${page}`;
+  return null;
+}
+/** A pull request of any GitHub repository, read only: the review room's pull request of a repository no registered project
+ *  is connected to (docs/units/review-room.md). GET of what pullReadSuffix names and nothing else: no grant, no push, no
+ *  comment, review or merge endpoint, no arbitrary path. token: the captain's GitHub token (their gh login), or null to read
+ *  anonymously (a public repository). apiOrigin is GitHub's API, or a loopback simulator in tests. */
+export class GitHubPullReader {
+  readonly grant: { readonly repository: string };
+  private tokenValue: string | null = null;
+  constructor(repository: string, private readonly token: () => string | null, readonly apiOrigin = "https://api.github.com", readonly timeoutMs = 15_000) {
+    if (!slug.test(repository) || repository.length > 140) throw new Error("invalid GitHub repository");
+    if (apiOrigin !== "https://api.github.com" && !/^http:\/\/(?:127\.0\.0\.1|\[::1\]):[0-9]{1,5}$/.test(apiOrigin)) throw new Error("GitHub API origin must be api.github.com or a loopback simulator");
+    if (!Number.isFinite(timeoutMs) || timeoutMs < 50 || timeoutMs > 60_000) throw new Error("invalid GitHub request timeout");
+    this.grant = Object.freeze({ repository });
+    registerSecretValues(() => [this.tokenValue]);
+  }
+  async remoteRead(kind: PullReadKind, target: string, page = 1, signal?: AbortSignal, _fresh?: boolean): Promise<any> {
+    signal?.throwIfAborted();
+    const suffix = pullReadSuffix(kind, target, page); if (!suffix) throw new Error("GitHub read target is not allowlisted");
+    const t = this.token()?.trim() || null; if (t && /[\r\n]/.test(t)) throw new Error("GitHub authentication is required"); if (t) this.tokenValue = t;
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    let response: Response | null = null;
+    try {
+      response = await fetch(`${this.apiOrigin}/repos/${this.grant.repository}${suffix}`, { method: "GET", headers: githubHeaders(t), redirect: "error", signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal });
+      if (!response.ok) { if (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0") throw new Error("GitHub 403 rate-limited"); throw new Error(`GitHub ${response.status}`); }
+      return JSON.parse(await boundedResponse(response, /^\/pulls\/[1-9][0-9]*\/files\?/.test(suffix) ? 32_000_000 : 1_000_000));
+    } catch (e: any) { throw new Error(/^GitHub \d+(?: rate-limited)?$/.test(e?.message) ? e.message : "GitHub read failed or timed out"); }
+    finally { await disposeOwnedResponse(response, controller); clearTimeout(timer); }
+  }
+}
 export class GitHubPrAdapter implements PrAdapter {
   readonly id = "github" as const;
   private readOwners=new AsyncLocalStorage<GitHubPoller>();
@@ -282,13 +325,9 @@ export class GitHubPrAdapter implements PrAdapter {
     let suffix: string;
     if (kind === "repository" && target === this.grant.repository && page === 1) suffix = "";
     else if (kind === "base" && target === this.grant.base && page === 1) suffix = `/git/ref/heads/${encodeURIComponent(target)}`;
-    else if (kind === "pull" && /^[1-9][0-9]*$/.test(target) && page === 1) suffix = `/pulls/${target}`;
-    else if (["reviews","inline-comments","issue-comments"].includes(kind) && /^[1-9][0-9]*$/.test(target)) suffix = kind==="issue-comments"?`/issues/${target}/comments?per_page=100&page=${page}`:`/pulls/${target}/${kind==="reviews"?"reviews":"comments"}?per_page=100&page=${page}`;
-    // the files a pull request changes (the review room reads a pull request by its URL: src/domain/review-room.ts)
-    else if (kind === "pull-files" && /^[1-9][0-9]*$/.test(target)) suffix = `/pulls/${target}/files?per_page=100&page=${page}`;
+    // a pull request, its reviews, comments and files, an issue it links, and the checks at a commit (pullReadSuffix)
+    else if (pullReadSuffix(kind, target, page)) suffix = pullReadSuffix(kind, target, page)!;
     // the open issues of the granted repository, oldest first (src/domain/issue-triage.ts snapshots them)
-    // one issue (or pull request) of the granted repository by its number: the review room's explainer reads the issues a pull request links
-    else if (kind === "issue" && /^[1-9][0-9]*$/.test(target) && page === 1) suffix = `/issues/${target}`;
     else if (kind === "issues" && target === this.grant.repository) suffix = `/issues?state=open&sort=created&direction=asc&per_page=50&page=${page}`;
     // what triage checks before investigating (read only): the recently closed issues (one page) and the open pull requests
     else if (kind === "closed-issues" && target === this.grant.repository && page === 1) suffix = `/issues?state=closed&sort=updated&direction=desc&per_page=50&page=1`;
@@ -298,7 +337,6 @@ export class GitHubPrAdapter implements PrAdapter {
     else if (kind === "ref" && ref(target) && this.branchAllowed(target, approvedHead) && page === 1) suffix = `/git/ref/heads/${encodeURIComponent(target)}`;
     else if (kind === "protection" && target === this.grant.base && page === 1) suffix = `/branches/${encodeURIComponent(target)}/protection`;
     else if (kind === "policy" && target === this.grant.base && page === 1) suffix = `/branches/${encodeURIComponent(target)}/protection/required_status_checks`;
-    else if ((kind === "checks" || kind === "statuses") && sha.test(target)) suffix = `/commits/${target}/${kind === "checks" ? "check-runs?filter=all&" : "status?"}per_page=100&page=${page}`;
     else throw new Error("GitHub read target is not allowlisted");
     return this.readResponse(suffix, signal,fresh);
   }

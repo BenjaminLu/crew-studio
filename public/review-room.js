@@ -216,7 +216,7 @@ function tutorDefault() {
     open ? dropdown("default", { "aria-label": T("Studio's default tutor", "Studio 的預設導師"), "data-tutor-picker": "default" }, { anchor: "[data-tutor-default-open]", tutors: list, providers: RR.list?.providers || [], cur, busy, onPick: set, redrawIt: rerenderAny,
       top: { key: "auto", label: T("Automatic", "自動"), sub: T("the most independent it can run", "挑能跑、最獨立的") }, note: null }) : null);
 }
-// ---------- a pull request by its URL: Studio reads it on GitHub (GET only) for a project connected to GitHub ----------
+// ---------- a pull request by its URL: Studio reads it on GitHub (GET only): a connected project's with its grant, any other one your gh login can read ----------
 const PR = { url: new Map(), busy: new Set(), err: new Map(), checking: new Set(), offer: new Map(), shown: new Map() };
 /** a switch changed: what a paste starts is asked again */
 const dropPasteOffers = () => { PR.offer.clear(); PR.shown.clear(); };
@@ -242,8 +242,8 @@ function prBox(where, repository) {
         oninput: (e) => PR.url.set(where, e.target.value), "aria-label": repository ? T("Pull request URL", "Pull request 網址") : T("Pull request or directory URL", "Pull request 或目錄的網址") })),
     pasteLine((PR.url.get(where) || "").trim()),
     h("button", { type: "submit", class: "btn primary", "data-pr-open": where, disabled: busy }, busy ? T("Reading it on GitHub…", "正在讀取 GitHub…") : T("Open its review room", "開啟它的審查室")),
-    h("p", { class: "faint" }, repository ? T("Only a pull request of a registered project connected to GitHub. Studio only reads it on GitHub and copies its commits into its own folder; nothing is written to GitHub or to your checkout.", "只限已註冊且連到 GitHub 的專案的 pull request。Studio 只在 GitHub 上讀取，並把它的 commit 複製到 Studio 自己的資料夾；不寫任何東西到 GitHub 或你的本機儲存庫。")
-      : T("A pull request of a registered project connected to GitHub; or a directory of any GitHub repository (a public one as it is, a private one through your gh login), read at one commit. Studio only reads GitHub and copies the commits into its own folder; nothing is written to GitHub or to your checkout.", "已註冊且連到 GitHub 的專案的 pull request；或任何 GitHub 儲存庫的一個目錄（公開的直接讀，私人的用你的 gh 登入），固定在一個 commit。Studio 只讀 GitHub，並把 commit 複製到 Studio 自己的資料夾；不寫任何東西到 GitHub 或你的本機儲存庫。")),
+    h("p", { class: "faint" }, repository ? T("Studio only reads the pull request on GitHub and copies its commits into its own folder; nothing is written to GitHub or to your checkout.", "Studio 只在 GitHub 上讀取這個 pull request，並把它的 commit 複製到 Studio 自己的資料夾；不寫任何東西到 GitHub 或你的本機儲存庫。")
+      : T("A pull request, or a directory read at one commit, of any GitHub repository: a public one as it is, a private one through your gh login. Studio only reads GitHub and copies the commits into its own folder; nothing is written to GitHub or to your checkout.", "任何 GitHub 儲存庫的 pull request，或固定在一個 commit 的目錄：公開的直接讀，私人的用你的 gh 登入。Studio 只讀 GitHub，並把 commit 複製到 Studio 自己的資料夾；不寫任何東西到 GitHub 或你的本機儲存庫。")),
     err ? h("p", { class: "rr-err", role: "alert", "data-pr-error": where }, err) : null);
 }
 const rerenderAny = () => { if (S.route?.name === "room" || S.route?.name === "project") render(); };
