@@ -177,5 +177,5 @@ export function installFirstmate(engine:Engine,projects:Projects,options:{protec
  /** Studio's own proposal of work drawn from untrusted text (an issue triage's work package): the same proposal and dispatch
   *  card, with the Task marked tainted. Not a model tool: no tool spec names it. */
  const proposeTainted=async(args:any,owner:Parameters<NativeMainTools['call']>[2])=>{if(!owner.live())throw new NativeToolFailure('owner_ended','The primary request ended.','主要對話請求已結束。');if(!plain(args))throw new NativeToolFailure('invalid_params','Use workflow, version, title, text and safe declared params.','請使用 workflow、version、text 與安全的已宣告參數。','list_workflows');return prepare(args,owner,undefined,{tainted:true});};
- return{...tools,resumeHeld,resumePending,proposeTainted,prepareLocalProject:registration.prepareLocal};
+ return{...tools,resumeHeld,resumePending,proposeTainted,registerLocalProject:registration.registerLocal};
 }

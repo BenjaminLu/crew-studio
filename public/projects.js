@@ -90,9 +90,9 @@ function localProjectForm() {
   }},h("h2",{},T("Add local project","新增本機專案")),
     h("label",{for:"project-local-path"},T("Local Git repository path","本機 Git 儲存庫路徑")),choose?h("div",{class:"pj-pathrow"},path,choose):path,
     h("label",{for:"project-local-name"},T("Project name (optional)","專案名稱（選填）")),name,
-    h("p",{class:"faint"},T("Use an existing Git repository with a named branch. Studio checks its real root and base, then asks you to confirm. It does not modify files or start tasks. GitHub access and crew are configured separately.","請選擇已有具名分支的 Git 儲存庫。Studio 會檢查實際根目錄與基準分支，再請你確認。不會修改檔案或啟動任務；GitHub 權限與船員配置另外設定。")),
+    h("p",{class:"faint"},T("Use an existing Git repository with a named branch. Studio checks its real root and base, then adds it. It does not modify files or start tasks. GitHub access and crew are configured separately.","請選擇已有具名分支的 Git 儲存庫。Studio 會檢查實際根目錄與基準分支，然後新增。不會修改檔案或啟動任務；GitHub 權限與船員配置另外設定。")),
     a.error?h("div",{class:"err",role:"alert"},a.error):null,
-    h("div",{class:"actions"},h("button",{class:"btn primary",type:"submit",disabled:a.busy},a.busy?T("Checking…","檢查中…"):T("Review project","檢查並確認")),h("button",{class:"btn",type:"button","data-cancel-add-project":"1",disabled:a.busy,onclick:()=>{PJ.adding=null;soft();}},T("Cancel","取消"))));
+    h("div",{class:"actions"},h("button",{class:"btn primary",type:"submit",disabled:a.busy},a.busy?T("Checking…","檢查中…"):T("Add project","新增專案")),h("button",{class:"btn",type:"button","data-cancel-add-project":"1",disabled:a.busy,onclick:()=>{PJ.adding=null;soft();}},T("Cancel","取消"))));
 }
 function viewIndex() {
   if (PJ.side === null && !PJ.sideErr) { loadSide(true); }
